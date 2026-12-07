@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>조립기 셰이더 미리보기</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin:0; background:#060b18; color:#cfe3ff; font:14px/1.5 system-ui, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
+  .wrap { max-width:960px; margin:0 auto; padding:24px; }
+  h1 { font-size:18px; margin:0 0 4px; }
+  p.sub { margin:0 0 16px; color:#7f97bd; }
+  canvas { display:block; width:100%; aspect-ratio:4/1.15; border-radius:12px; border:1px solid #1c2a48; }
+  .labels { display:grid; grid-template-columns:repeat(4,1fr); text-align:center; color:#7f97bd; margin-top:6px; font-size:12px; }
+  .controls { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:10px 20px; margin-top:20px; padding:16px; background:#0c1428; border:1px solid #1c2a48; border-radius:12px; }
+  label { display:flex; flex-direction:column; gap:4px; font-size:12px; color:#9fb4d8; }
+  input[type=range] { width:100%; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>조립기 — 도형·셰이더만으로 그린 장치</h1>
+  <p class="sub">이미지 파일 없이 SDF 셰이더 하나로 그렸어요. 아래 슬라이더는 큰 타일(오른쪽)에 적용돼요.</p>
+  <canvas id="c"></canvas>
+  <div class="labels"><span>대기 (비활성)</span><span>가동 중</span><span>선택됨</span><span>조작용 (슬라이더)</span></div>
+  <div class="controls">
+    <label>가동 (Active) <input id="active" type="range" min="0" max="1" step="0.01" value="1"></label>
+    <label>선택 (Selected) <input id="selected" type="range" min="0" max="1" step="0.01" value="1"></label>
+    <label>진행도 (Progress) — 0이면 자동 순환 <input id="progress" type="range" min="0" max="1" step="0.01" value="0"></label>
+    <label>강조 색 (Accent) <input id="accent" type="color" value="#38d6ff"></label>
+  </div>
+</div>
+<script id="fs" type="x-shader/x-fragment">#version 300 es
+precision highp float;
+uniform vec2  uRes;        // 현재 뷰포트 크기(px)
+uniform vec2  uOrigin;     // 뷰포트 원점(px)
+uniform float uTime;
+uniform vec3  uAccent;
+uniform float uActive, uSelected, uProgress;
+out vec4 outColor;
+
+// ---------- SDF 도형 ----------
+float sdRoundBox(vec2 p, vec2 b, float r) {
+  vec2 q = abs(p) - b + r;
+  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+// 픽셀 크기만큼 부드럽게 채우기 (안티앨리어싱)
+float fillAA(float d) { float w = fwidth(d); return clamp(0.5 - d / w, 0.0, 1.0); }
+
+float sdBody(vec2 p)  { return sdRoundBox(p, vec2(0.74), 0.16); }
+float sdPorts(vec2 p) {
+  vec2 a = abs(p);
+  float h = sdRoundBox(vec2(a.x - 0.80, p.y), vec2(0.09, 0.17), 0.04); // 좌우 포트
+  float v = sdRoundBox(vec2(p.x, a.y - 0.80), vec2(0.17, 0.09), 0.04); // 상하 포트
+  return min(h, v);
+}
+float sdPanel(vec2 p) { return sdRoundBox(p, vec2(0.47), 0.12); }
+
+// 구(원자) 하나: 입체 음영 + 하이라이트. 결과는 rgb, a = 커버리지
+vec4 sphere(vec2 p, vec2 c, float r, vec3 base) {
+  vec2 q = (p - c) / r;
+  float d = length(q);
+  float cov = fillAA((length(p - c) - r));
+  if (d > 1.0) return vec4(0.0, 0.0, 0.0, cov * 0.0);
+  vec3 n = vec3(q, sqrt(max(0.0, 1.0 - d * d)));
+  vec3 L = normalize(vec3(-0.5, 0.6, 0.8));
+  float diff = max(dot(n, L), 0.0);
+  float spec = pow(max(dot(reflect(-L, n), vec3(0,0,1)), 0.0), 24.0);
+  float rim  = pow(1.0 - n.z, 3.0);
+  vec3 col = base * (0.25 + 0.95 * diff) + vec3(spec) * 0.9 + base * rim * 0.6;
+  return vec4(col, cov);
+}
+
+// 가운데 아이콘: 원자 4개 묶음 (장치마다 이 함수만 바꾸면 됨)
+vec3 icon(vec2 p, vec3 col, float act) {
+  float t = uTime * mix(0.0, 0.8, act);
+  float cs = cos(t * 0.6), sn = sin(t * 0.6);
+  vec2 q = mat2(cs, -sn, sn, cs) * p;                   // 천천히 회전
+  q *= 1.0 + 0.03 * sin(uTime * 3.0) * act;          // 살짝 숨쉬기
+  // 뒤 → 앞 순서로 그림
+  vec4 s;
+  s = sphere(q, vec2( 0.00,  0.16), 0.10, vec3(0.62, 0.45, 1.00)); col = mix(col, s.rgb, s.a);
+  s = sphere(q, vec2(-0.12,  0.03), 0.12, vec3(0.25, 0.55, 1.00)); col = mix(col, s.rgb, s.a);
+  s = sphere(q, vec2( 0.12,  0.03), 0.12, vec3(1.00, 0.62, 0.22)); col = mix(col, s.rgb, s.a);
+  s = sphere(q, vec2( 0.00, -0.11), 0.12, vec3(1.00, 0.32, 0.36)); col = mix(col, s.rgb, s.a);
+  return col;
+}
+
+void main() {
+  vec2 uv = (gl_FragCoord.xy - uOrigin) / uRes;
+  vec2 p = (uv * 2.0 - 1.0) * 1.15;              // 가장자리 여백 = 발광이 번질 공간
+
+  float act = uActive, selected = uSelected;
+  float pulse = 0.75 + 0.25 * sin(uTime * 3.0);
+  vec3 accent = uAccent;
+
+  float dBody = sdBody(p), dPorts = sdPorts(p);
+  float dOuter = min(dBody, dPorts);
+
+  vec3 col = vec3(0.0);
+  float alpha = 0.0;
+
+  // 1) 바닥 그림자
+  float dSh = min(sdBody(p - vec2(0.03, -0.06)), sdPorts(p - vec2(0.03, -0.06)));
+  float sh = (1.0 - smoothstep(-0.04, 0.14, dSh)) * 0.55;
+  alpha = sh;
+
+  // 2) 선택 외곽 발광
+  float edge = 1.0 - smoothstep(0.92, 1.12, max(abs(p.x), abs(p.y)));   // 사각형 끝에서 0으로
+  float halo = exp(-max(dOuter, 0.0) * 14.0) * selected * (0.6 + 0.4 * pulse) * edge;
+  col += accent * halo * 1.2;
+  alpha = max(alpha, halo * 0.8);
+
+  // 3) 포트 (금속 + 발광 띠)
+  float fPorts = fillAA(dPorts);
+  vec3 portCol = mix(vec3(0.10, 0.13, 0.19), vec3(0.20, 0.25, 0.34), uv.y);
+  vec2 a = abs(p);
+  float stripH = fillAA(sdRoundBox(vec2(a.x - 0.85, p.y), vec2(0.018, 0.11), 0.015));
+  float stripV = fillAA(sdRoundBox(vec2(p.x, a.y - 0.85), vec2(0.11, 0.018), 0.015));
+  portCol += accent * max(stripH, stripV) * mix(0.35, 2.2, act);
+  col = mix(col, portCol, fPorts);
+  alpha = max(alpha, fPorts);
+
+  // 4) 몸체 (그라데이션 금속 + 베벨)
+  float fBody = fillAA(dBody);
+  vec3 bodyCol = mix(vec3(0.09, 0.12, 0.19), vec3(0.20, 0.25, 0.35), uv.y);
+  vec2 e = vec2(0.002, 0.0);
+  vec2 n = normalize(vec2(sdBody(p + e.xy) - sdBody(p - e.xy), sdBody(p + e.yx) - sdBody(p - e.yx)) + 1e-5);
+  float bevel = smoothstep(-0.07, 0.0, dBody);
+  bodyCol += bevel * dot(n, normalize(vec2(-0.6, 0.8))) * 0.22;
+  // 볼트 4개
+  vec2 bq = a - vec2(0.60);
+  float bolt = fillAA(length(bq) - 0.035);
+  bodyCol = mix(bodyCol, vec3(0.32, 0.38, 0.48), bolt);
+  bodyCol = mix(bodyCol, vec3(0.08, 0.10, 0.14), fillAA(length(bq) - 0.013));
+  // 아래쪽 상태등
+  float status = fillAA(sdRoundBox(p - vec2(0.0, -0.645), vec2(0.13, 0.024), 0.02));
+  bodyCol = mix(bodyCol, accent * mix(0.25, 2.4, act * pulse), status);
+  col = mix(col, bodyCol, fBody);
+  alpha = max(alpha, fBody);
+
+  // 5) 안쪽 패널 (움푹 + 어두움 + 은은한 색)
+  float dPanel = sdPanel(p);
+  float fPanel = fillAA(dPanel);
+  vec3 panelCol = vec3(0.035, 0.05, 0.09) + accent * 0.10 * (1.0 - length(p) / 0.7) * act;
+  float inner = smoothstep(-0.14, 0.0, sdPanel(p + vec2(0.0, 0.05)));  // 위쪽 안그림자
+  panelCol *= 1.0 - inner * 0.6;
+  panelCol = icon(p, panelCol, act);
+  col = mix(col, panelCol, fPanel);
+
+  // 6) 패널 테두리 발광 + 진행도
+  float ad = abs(dPanel);
+  float line = 1.0 - smoothstep(0.010, 0.010 + fwidth(dPanel) * 1.5, ad);
+  float glow = exp(-ad * 22.0);
+  float rimI = mix(0.18, 1.0, act) * mix(1.0, pulse, act);
+  col += accent * (line * 1.6 + glow * 0.45) * rimI;
+
+  float prog = uProgress;
+  float ang = fract(atan(p.x, p.y) / 6.2831853 + 1.0);   // 위에서 시계 방향 0..1
+  float pm = step(ang, prog) * step(0.001, prog);
+  col += mix(accent, vec3(1.0), 0.55) * line * pm * 2.0;
+
+  // HDR → 화면용 톤매핑 (유니티에선 Bloom이 대신함)
+  vec3 mapped = 1.0 - exp(-col * 1.25);
+  outColor = vec4(mapped, alpha);   // 프리멀티플라이드
+}
+</script>
+<script>
+const canvas = document.getElementById('c');
+const gl = canvas.getContext('webgl2', { premultipliedAlpha: true, antialias: false });
+const vsSrc = `#version 300 es
+in vec2 pos; void main(){ gl_Position = vec4(pos,0.,1.); }`;
+function sh(type, src){ const s=gl.createShader(type); gl.shaderSource(s,src); gl.compileShader(s);
+  if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; }
+const prog = gl.createProgram();
+gl.attachShader(prog, sh(gl.VERTEX_SHADER, vsSrc));
+gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, document.getElementById('fs').textContent.trim()));
+gl.linkProgram(prog); gl.useProgram(prog);
+const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,1,-1,-1,1,1,1]), gl.STATIC_DRAW);
+const loc = gl.getAttribLocation(prog,'pos'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+const U = n => gl.getUniformLocation(prog, n);
+const u = { res:U('uRes'), origin:U('uOrigin'), time:U('uTime'), accent:U('uAccent'), active:U('uActive'), selected:U('uSelected'), progress:U('uProgress') };
+gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+
+const $ = id => document.getElementById(id);
+function hex(h){ return [1,3,5].map(i => parseInt(h.slice(i,i+2),16)/255); }
+
+function resize(){
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.round(canvas.clientWidth * dpr);
+  canvas.height = Math.round(canvas.clientHeight * dpr);
+}
+window.addEventListener('resize', resize); resize();
+
+function bg(){
+  gl.disable(gl.SCISSOR_TEST);
+  gl.viewport(0,0,canvas.width,canvas.height);
+  gl.clearColor(0.024,0.043,0.094,1); gl.clear(gl.COLOR_BUFFER_BIT);
+}
+function tile(i, active, selected, progress, accent, t){
+  const W = canvas.width, H = canvas.height;
+  const size = Math.min(W/4, H) * 0.98;
+  const cx = W/4 * (i + 0.5), cy = H/2;
+  const x = Math.round(cx - size/2), y = Math.round(cy - size/2), s = Math.round(size);
+  gl.viewport(x, y, s, s);
+  gl.uniform2f(u.res, s, s); gl.uniform2f(u.origin, x, y);
+  gl.uniform1f(u.time, t); gl.uniform3fv(u.accent, accent);
+  gl.uniform1f(u.active, active); gl.uniform1f(u.selected, selected); gl.uniform1f(u.progress, progress);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+}
+const startOverride = new URLSearchParams(location.search).get('t');
+function frame(now){
+  const t = startOverride !== null ? parseFloat(startOverride) : now / 1000;
+  const accent = hex($('accent').value);
+  const cycle = (t * 0.25) % 1;
+  bg();
+  tile(0, 0.0, 0.0, 0.0, accent, t);
+  tile(1, 1.0, 0.0, cycle, accent, t);
+  tile(2, 1.0, 1.0, cycle, accent, t);
+  const p = parseFloat($('progress').value);
+  tile(3, parseFloat($('active').value), parseFloat($('selected').value), p > 0 ? p : cycle, accent, t);
+  if (startOverride === null) requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

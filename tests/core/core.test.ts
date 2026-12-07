@@ -174,6 +174,30 @@ describe('손으로 만들기', () => {
   });
 });
 
+it('새 게임을 시나리오 없이 공간 왜곡 1단계 해금까지 플레이한다', () => {
+  const g = newGame(), p = E.mainPlace(), [up, down, asm] = [33, 53, 45];
+  /** 누르고, 옮기고, 넘치는 낱개는 버리는 손 */
+  const hand = () => {
+    for (const c of [up, down]) {
+      startMaking(g, c);
+      if (!g.levels.connection && g.rt[c]!.queue.length) dragItem(g, c, 0, asm);
+    }
+    if (g.rt[asm]!.queue.length >= 3) dragItem(g, asm, 0, null);
+    tick(g, 0.1);
+  };
+  const until = (e: number) => { for (let i = 0; g.energy < e; i++) { if (i > 40000) throw new Error(`막혔다: ${g.energy} / ${e}`); hand(); } };
+  const buy = (id: string, e: number) => { until(e); expect(buyNode(g, id), id).toBe(true); };
+  const put = (i: number, d: Device) => { until(price(d)); expect(E.place(g, p, i, d)).toBeNull(); };
+  buy('connection', 10);
+  E.connect(g, p, up, asm); E.connect(g, p, down, asm);
+  for (const [id, e] of [['manual_electron_generator', 15], ['recipe_hydrogen', 25], ['void_pouch', 80], ['auto_generators', 150], ['assembler', 250]] as const) buy(id, e);
+  put(0, { kind: 'gen_up', rot: 0 }); put(1, { kind: 'gen_up', rot: 0 }); put(2, { kind: 'gen_down', rot: 0 });
+  put(4, { kind: 'assembler', rot: 0, recipe: 'proton' }); put(6, { kind: 'void_in', rot: 0 });
+  for (const [a, b] of [[0, 4], [1, 4], [2, 4], [4, 6]]) expect(E.connect(g, p, a, b)).toBeNull();
+  buy('warp_1', 1000);
+  expect(g.time / 60).toBeLessThan(90);
+});
+
 describe('판과 공허주머니', () => {
   it('자동 수소 줄이 공허주머니를 채우고, 가득 차면 멈춘다', () => {
     const g = SCENARIOS.auto.make();

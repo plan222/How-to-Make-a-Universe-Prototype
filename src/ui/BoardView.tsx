@@ -1,0 +1,308 @@
+import { useEffect, useRef } from 'preact/hooks';
+import { SYMBOL, isManual } from '../core/data';
+import { RESULT, fits, hasOutput, inPorts, links, portSide, supplyId, type Design, type Grid } from '../core/design';
+import { starPercent } from '../core/analysis';
+import * as E from '../core/edit';
+import { acceptsItem, analysisOf, dragItem } from '../core/game';
+import { fmt } from '../core/format';
+import { store } from '../app/store';
+import { RES_COLOR, chipText, deviceLook } from '../render/colors';
+import { portsOf, resImage } from '../render/icons';
+import { Renderer, type Seg, type Tile } from '../render/renderer';
+import { BAD_COLOR, borderPort, buildItems, buildTiles, buildWires, ghostTile, item, queuePos, route, segments, type Pt } from './scene';
+import { px } from './px';
+
+interface Drag {
+  kind: 'item' | 'area' | 'fill' | 'wire';
+  from: Pt; now: Pt; moved: boolean;
+  cell: number; index: number; done: Set<number>; warned: boolean;
+}
+const images = new Map<string, HTMLImageElement>();
+function image(url: string) {
+  let i = images.get(url);
+  if (!i) { i = new Image(); i.src = url; images.set(url, i); }
+  return i;
+}
+
+/** 격자 하나. 메인 판과 펼침 창이 같은 조작을 쓴다 */
+export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cell: number; margin: number; onSupply?: (port: number) => void }) {
+  const glRef = useRef<HTMLCanvasElement>(null), txRef = useRef<HTMLCanvasElement>(null);
+  const drag = useRef<Drag | null>(null), mouse = useRef<Pt | null>(null);
+  const place = () => (main ? store.main : store.open!);
+  const active = () => main === !store.open && !store.screen && !store.dialog;
+  const grid = (): Grid => E.gridAt(store.game, place());
+  const size = grid().size, span = (size + margin * 2) * cell;
+
+  const pos = (e: PointerEvent | MouseEvent): Pt => { const r = glRef.current!.getBoundingClientRect(); return { x: ((e.clientX - r.left) / r.width) * (size + margin * 2) - margin, y: ((e.clientY - r.top) / r.height) * (size + margin * 2) - margin }; };
+  const cellAt = (p: Pt) => (p.x >= 0 && p.y >= 0 && p.x < size && p.y < size ? Math.floor(p.y) * size + Math.floor(p.x) : -1);
+  const portAt = (p: Pt): number | null => {
+    if (main) return null;
+    for (const id of [supplyId(0), supplyId(1), supplyId(2), RESULT]) { const q = borderPort(size, id, 0.42); if (Math.hypot(p.x - q.x, p.y - q.y) < 0.45) return id; }
+    return null;
+  };
+  const areaOf = (d: Drag) => {
+    const out: number[] = [], c = (v: number) => Math.max(0, Math.min(size - 1, Math.floor(v)));
+    for (let y = c(Math.min(d.from.y, d.now.y)); y <= c(Math.max(d.from.y, d.now.y)); y++)
+      for (let x = c(Math.min(d.from.x, d.now.x)); x <= c(Math.max(d.from.x, d.now.x)); x++) out.push(y * size + x);
+    return out;
+  };
+  const itemAt = (p: Pt) => {
+    const i = cellAt(p), d = i >= 0 ? grid().cells[i] : null;
+    if (!main || !d || !isManual(d.kind)) return null;
+    let best = -1, near = 0.13;
+    store.game.rt[i]!.queue.forEach((_, k) => { const q = queuePos(store.game, d.kind, k), r = Math.hypot((p.x % 1) - q.x, (p.y % 1) - q.y); if (r < near) { near = r; best = k; } });
+    return best >= 0 ? { cell: i, index: best } : null;
+  };
+  const wireAt = (p: Pt) => {
+    let best: ReturnType<typeof links>[number] | null = null, near = 0.12;
+    for (const l of links(grid())) {
+      const r = route(grid(), l);
+      for (let i = 1; i < r.length; i++) {
+        const a = r[i - 1], b = r[i], dx = b.x - a.x, dy = b.y - a.y, len = dx * dx + dy * dy;
+        const t = len ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len)) : 0;
+        const d = Math.hypot(p.x - a.x - dx * t, p.y - a.y - dy * t);
+        if (d < near) { near = d; best = l; }
+      }
+    }
+    return best;
+  };
+  /** 놓은 자리에서 가장 가까운 입력 */
+  const nearPort = (p: Pt, i: number) => {
+    const d = grid().cells[i];
+    if (!d) return -1;
+    const lx = (p.x % 1) - 0.5, ly = (p.y % 1) - 0.5;
+    if (Math.hypot(lx, ly) < 0.22) return -1;
+    const side = Math.abs(lx) > Math.abs(ly) ? (lx > 0 ? 1 : 3) : ly > 0 ? 2 : 0;
+    return inPorts(d).find((q) => portSide(d, q) === side) ?? -1;
+  };
+  const fill = (d: Drag, i: number) => {
+    if (i < 0 || d.done.has(i) || !store.placing) return;
+    d.done.add(i);
+    const f = E.place(store.game, place(), i, store.placing);
+    if (f && !(f === 'occupied' && d.done.size > 1) && !d.warned) { d.warned = true; store.fail(f); }
+    store.notify();
+  };
+
+  const down = (e: PointerEvent) => {
+    if (main && store.open && !store.screen && !store.dialog) { store.closeAll(); return; }
+    if (!active()) return;
+    if (e.button === 2) { store.setTool('select'); return; }
+    if (e.button !== 0) return;
+    const p = pos(e), i = cellAt(p);
+    mouse.current = p;
+    glRef.current!.setPointerCapture(e.pointerId);
+    const base: Drag = { kind: 'area', from: p, now: p, moved: false, cell: i, index: -1, done: new Set(), warned: false };
+    if (store.pasting && store.clip) {
+      const f = E.paste(store.game, place(), store.clip, Math.floor(p.x), Math.floor(p.y));
+      if (f) store.fail(f);
+      store.notify();
+    } else if (store.tool === 'place' && store.placing) { drag.current = { ...base, kind: 'fill' }; fill(drag.current, i); }
+    else if (store.tool === 'wire') {
+      const port = portAt(p), from = port ?? i;
+      // 빈 곳에서 끌면 영역 선택이다. 여럿을 골라 한꺼번에 이을 때 쓴다
+      const source = port !== null ? port !== RESULT : i >= 0 && !!grid().cells[i];
+      drag.current = source ? { ...base, kind: 'wire', cell: from } : base;
+    }
+    else if (store.tool === 'demolish') drag.current = base;
+    else {
+      const port = portAt(p);
+      if (port !== null && port !== RESULT) { onSupply?.(-port - 2); return; }
+      const it = itemAt(p);
+      drag.current = it ? { ...base, kind: 'item', ...it } : base;
+    }
+  };
+  const move = (e: PointerEvent) => {
+    const p = pos(e), d = drag.current;
+    mouse.current = p;
+    if (!d) return;
+    if (d.kind === 'fill') {
+      // 빠르게 끌어도 사이 칸을 건너뛰지 않는다
+      const n = Math.ceil(Math.hypot(p.x - d.now.x, p.y - d.now.y) * 3) || 1;
+      for (let k = 1; k <= n; k++) fill(d, cellAt({ x: d.now.x + ((p.x - d.now.x) * k) / n, y: d.now.y + ((p.y - d.now.y) * k) / n }));
+    }
+    d.now = p;
+    if (Math.hypot(p.x - d.from.x, p.y - d.from.y) * cell > 5) d.moved = true;
+  };
+  const up = (e: PointerEvent) => {
+    const d = drag.current, g = store.game;
+    drag.current = null;
+    if (!d) return;
+    const p = pos(e), i = cellAt(p);
+    d.now = p;
+    if (d.kind === 'item') {
+      if (d.moved && i >= 0) {
+        if (!g.main.cells[i]) dragItem(g, d.cell, d.index, null);
+        else if (!dragItem(g, d.cell, d.index, i) && i !== d.cell) store.toast('이 장치는 지금 그것을 받지 않는다', 'warn');
+      } else if (!d.moved) store.sel = [d.cell];
+    } else if (d.kind === 'wire') {
+      if (!d.moved) {
+        const w = wireAt(p);
+        if (w && !w.auto) E.disconnect(g, place(), w);
+        else if (w?.auto) store.toast('맞닿아 이어진 연결은 장치를 돌리면 끊긴다');
+        else store.sel = i >= 0 && grid().cells[i] ? [i] : [];
+      } else {
+        const port = portAt(p), to = port === RESULT ? RESULT : i;
+        if (to !== -1 || port === RESULT) {
+          // 여럿을 골라 둔 채로 그중 하나에서 끌면 한꺼번에 잇는다
+          const many = store.sel.includes(d.cell) && store.sel.length > 1;
+          const from = many ? store.sel.filter((s) => s !== to && grid().cells[s] && hasOutput(grid().cells[s]!)) : [d.cell];
+          let err: string | null = null;
+          for (const f of from) err = E.connect(g, place(), f, to, to >= 0 ? nearPort(p, to) : -1) ?? err;
+          if (err) store.toast(err, 'warn');
+        }
+      }
+    } else if (d.kind === 'area') {
+      const region = d.moved && (store.tool === 'demolish' || store.has('warp_1'));
+      const list = region ? areaOf(d) : i >= 0 ? [i] : [];
+      if (store.tool === 'demolish') store.fail(E.remove(g, place(), list));
+      else {
+        const w = store.tool === 'wire' && !d.moved ? wireAt(p) : null;
+        if (w && !w.auto) E.disconnect(g, place(), w);
+        else store.sel = list.filter((c) => grid().cells[c]);
+      }
+    }
+    store.notify();
+  };
+  const dbl = (e: MouseEvent) => {
+    if (!active() || store.tool !== 'select') return;
+    const i = cellAt(pos(e));
+    if (i >= 0 && grid().cells[i]?.kind === 'warp') store.openCell(i);
+  };
+
+  useEffect(() => {
+    const r = new Renderer(glRef.current!), ctx = txRef.current!.getContext('2d')!;
+    let raf = 0;
+    const frame = (now: number) => {
+      raf = requestAnimationFrame(frame);
+      if (!main && !store.open) return;
+      draw(r, ctx, now);
+    };
+    raf = requestAnimationFrame(frame);
+    return () => { cancelAnimationFrame(raf); r.dispose(); };
+  }, [size, cell]);
+
+  function draw(r: Renderer, ctx: CanvasRenderingContext2D, now: number) {
+    const g = store.game, gr = grid(), p = place(), on = active();
+    if (gr.size !== size) return;
+    const dpr = Math.min(devicePixelRatio || 1, 2), W = Math.round(span * dpr);
+    r.resize(W, W);
+    const res = main ? g.last : analysisOf(g, gr as Design).grid;
+    const m = mouse.current, hover = on && m ? cellAt(m) : -1, d = drag.current;
+    const hx = hover >= 0 ? hover % size : 0, hy = hover >= 0 ? Math.floor(hover / size) : 0;
+    const sel = new Set(main === !store.open ? store.sel : []);
+    const tiles = buildTiles(g, gr, res, main, margin, sel);
+    const focus = new Set(sel);
+    if (hover >= 0 && gr.cells[hover]) focus.add(hover);
+    const showAll = store.showWires || (on && store.tool === 'wire');
+    const wires: Seg[] = buildWires(gr, res.links, margin, showAll, focus);
+    const items = main ? buildItems(g, margin, d?.kind === 'item' && d.moved ? { cell: d.cell, index: d.index } : null) : [];
+    const extra: Tile[] = [];
+    const labels: { x: number; y: number; text: string; warn?: boolean }[] = [];
+
+    if (on && hover >= 0 && store.pasting && store.clip) {
+      const at = E.clipCells(store.clip, size, hx, hy);
+      store.clip.cells.forEach((c, k) => {
+        const ok = at[k] >= 0 && !gr.cells[at[k]] && fits(gr, c.d);
+        extra.push(ghostTile(hx + c.x + 0.5 + margin, hy + c.y + 0.5 + margin, deviceLook(c.d, null), portsOf(c.d), isManual(c.d.kind), ok));
+      });
+      const cost = E.clipCost(p, store.clip);
+      labels.push({ x: hx + store.clip.w / 2, y: hy - 0.12, text: cost ? `비용 ${fmt(cost, store.settings.notation)}` : '무료', warn: cost > g.energy });
+    } else if (on && hover >= 0 && store.tool === 'place' && store.placing && !gr.cells[hover]) {
+      const cost = E.placeCost(g, p, store.placing);
+      extra.push(ghostTile(hx + 0.5 + margin, hy + 0.5 + margin, deviceLook(store.placing, null), portsOf(store.placing), isManual(store.placing.kind), cost <= g.energy && fits(gr, store.placing)));
+      labels.push({ x: hx + 0.5, y: hy - 0.06, text: cost ? `비용 ${fmt(cost, store.settings.notation)}` : '무료', warn: cost > g.energy });
+    }
+    if (d?.kind === 'wire' && d.moved) {
+      const src = d.cell >= 0 ? gr.cells[d.cell] : (d.cell !== RESULT && gr.supply?.[-d.cell - 2]) || null;
+      if (src) {
+        const many = sel.has(d.cell) && sel.size > 1, port = portAt(d.now), to = port === RESULT ? RESULT : hover;
+        const fine = to === RESULT ? port === RESULT : to >= 0 && to !== d.cell && 'port' in E.pickPort(g, gr, d.cell, to);
+        for (const f of many ? [...sel] : [d.cell]) {
+          if (f >= 0 && !hasOutput(gr.cells[f]!)) continue;
+          const a = f >= 0 ? route(gr, { from: f, to: f, port: 0 })[0] : borderPort(size, f, 0.12);
+          wires.push(...segments([a, d.now], fine ? '#e8f2ff' : to >= 0 && gr.cells[to] && to !== d.cell ? BAD_COLOR : '#8fb4e8', margin, { flow: 1, width: 0.022 }));
+        }
+      }
+    }
+    if (d?.kind === 'item' && d.moved) {
+      const q = g.rt[d.cell]?.queue[d.index];
+      if (q) {
+        items.push({ res: q, tile: item(q, d.now.x + margin, d.now.y + margin, 0.36) });
+        g.main.cells.forEach((c, i) => { if (c && acceptsItem(g, i, q)) { const t = tiles.find((x) => Math.floor(x.x - margin) === i % size && Math.floor(x.y - margin) === Math.floor(i / size)); if (t) t.selected = 0.5 + 0.5 * Math.sin(now / 160) ** 2; } });
+        if (hover >= 0 && !gr.cells[hover]) labels.push({ x: hx + 0.5, y: hy + 0.1, text: '놓으면 버린다' });
+      }
+    }
+    r.draw({ size, margin, time: now / 1000, grid: true, hover: hover >= 0 ? { x: hx, y: hy } : null, tiles: [...tiles, ...extra], wires, items: items.map((x) => x.tile) });
+
+    // 글자는 위에 겹친 2D 캔버스에 쓴다
+    const cv = ctx.canvas;
+    if (cv.width !== W) { cv.width = W; cv.height = W; }
+    const k = cell * dpr;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, W, W);
+    ctx.setTransform(k, 0, 0, k, margin * k, margin * k);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const text = (s: string, x: number, y: number, h: number, color: string, w = 700) => {
+      ctx.font = `${w} 100px "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif`;
+      ctx.save(); ctx.translate(x, y); ctx.scale(h / 100, h / 100); ctx.fillStyle = color; ctx.fillText(s, 0, 4); ctx.restore();
+    };
+    const badge = (s: string, x: number, y: number, h: number, color: string) => {
+      ctx.font = '700 100px system-ui, sans-serif';
+      const w = (ctx.measureText(s).width / 100) * h + h * 0.7;
+      ctx.fillStyle = 'rgba(6,12,28,.88)'; ctx.strokeStyle = color; ctx.lineWidth = 0.012;
+      ctx.beginPath(); ctx.roundRect(x - w / 2, y - h * 0.72, w, h * 1.44, h * 0.4); ctx.fill(); ctx.stroke();
+      text(s, x, y, h, color);
+    };
+    gr.cells.forEach((c, i) => {
+      if (!c) return;
+      const x = i % size, y = Math.floor(i / size), o = res.cells[i]?.out?.res;
+      if (c.kind === 'warp') { text(String(c.design!.tier), x + 0.5, y + 0.5, 0.21, '#f2f8ff'); if (o) badge(SYMBOL[o], x + 0.78, y + 0.22, 0.105, RES_COLOR[o]); }
+      if (c.kind === 'assembler' && c.recipe) badge(SYMBOL[c.recipe], x + 0.78, y + 0.22, 0.12, RES_COLOR[c.recipe]);
+      if (c.kind === 'void_out' && c.res) badge(SYMBOL[c.res], x + 0.78, y + 0.22, 0.12, RES_COLOR[c.res]);
+      if (c.kind === 'storage' && o) badge(SYMBOL[o], x + 0.78, y + 0.22, 0.12, RES_COLOR[o]);
+      if (c.kind === 'star' && main) badge(`${starPercent(g.rt[i]!.star).toFixed(1)}%`, x + 0.5, y + 0.83, 0.12, '#ffd98a');
+    });
+    for (const it of items) { const s = chipText(it.res); if (s) text(s, it.tile.x - margin, it.tile.y - margin, it.tile.scale * 0.42, '#fff'); }
+    if (d && d.kind === 'area' && d.moved && (store.tool === 'demolish' || store.has('warp_1'))) {
+      const list = areaOf(d), x0 = list[0] % size, y0 = Math.floor(list[0] / size), last = list[list.length - 1], bad = store.tool === 'demolish';
+      ctx.strokeStyle = bad ? '#ff6b78' : '#cfe3ff'; ctx.fillStyle = bad ? 'rgba(255,70,90,.14)' : 'rgba(140,190,255,.13)'; ctx.lineWidth = 0.025;
+      const w = (last % size) - x0 + 1, h = Math.floor(last / size) - y0 + 1;
+      ctx.fillRect(x0, y0, w, h); ctx.strokeRect(x0, y0, w, h);
+      if (bad) labels.push({ x: x0 + w / 2, y: y0 + h / 2 + 0.14, text: `환불 ${fmt(list.reduce((s, c) => s + E.refundOf(g, p, c), 0), store.settings.notation)}` });
+    } else if (on && store.tool === 'demolish' && hover >= 0 && gr.cells[hover]) labels.push({ x: hx + 0.5, y: hy - 0.02, text: `환불 ${fmt(E.refundOf(g, p, hover), store.settings.notation)}` });
+
+    if (!main) {
+      for (const id of [supplyId(0), supplyId(1), supplyId(2), RESULT]) {
+        const q = borderPort(size, id, 0.42), port = -id - 2, rs = id === RESULT ? res.out?.res ?? null : gr.supply![port];
+        const color = rs ? RES_COLOR[rs] : '#5d78a8', ang = id === RESULT || port === 2 ? 0 : port === 0 ? Math.PI / 2 : -Math.PI / 2;
+        const hot = on && m && portAt(m) === id;
+        ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(ang);
+        ctx.beginPath(); ctx.moveTo(-0.3, -0.21); ctx.lineTo(0.14, -0.21); ctx.lineTo(0.34, 0); ctx.lineTo(0.14, 0.21); ctx.lineTo(-0.3, 0.21); ctx.closePath();
+        ctx.fillStyle = hot ? 'rgba(60,100,170,.9)' : 'rgba(12,22,48,.94)'; ctx.strokeStyle = color; ctx.lineWidth = 0.022; ctx.fill(); ctx.stroke(); ctx.restore();
+        const chip = rs && chipText(rs);
+        if (chip) text(chip, q.x, q.y, 0.19, color);
+        else if (rs) { const im = image(resImage(rs)); if (im.complete) ctx.drawImage(im, q.x - 0.19, q.y - 0.19, 0.38, 0.38); } else if (id !== RESULT) text('+', q.x, q.y, 0.26, '#9db8e6');
+        const lx = port === 0 || port === 1 ? q.x + 0.5 : q.x, ly = port === 0 || port === 1 ? q.y : q.y - 0.34;
+        text(id === RESULT ? '결과' : '공급', lx, ly, 0.15, '#9db8e6', 600);
+      }
+    } else {
+      store.floats = store.floats.filter((f) => now - f.born < 900);
+      for (const f of store.floats) {
+        const t = Math.max(0, (now - f.born) / 900);
+        ctx.globalAlpha = 1 - t * t;
+        text(f.text, (f.cell % size) + 0.5, Math.floor(f.cell / size) + 0.1 - t * 0.35, 0.24, '#ffd84a');
+        ctx.globalAlpha = 1;
+      }
+    }
+    for (const l of labels) badge(l.text, l.x, Math.max(-margin + 0.16, l.y), 0.16, l.warn ? '#ff8a94' : '#dbe9ff');
+  }
+
+  return (
+    <div class="board" style={px({ width: span, height: span })} data-testid={main ? 'board' : 'inner-board'}>
+      <canvas ref={glRef} style={px({ width: span, height: span, cursor: store.tool === 'select' ? 'default' : 'crosshair' })}
+        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={() => { if (!drag.current) mouse.current = null; }}
+        onPointerCancel={() => { drag.current = null; }} onDblClick={dbl} onContextMenu={(e) => e.preventDefault()} />
+      <canvas ref={txRef} class="text" style={px({ width: span, height: span })} />
+    </div>
+  );
+}

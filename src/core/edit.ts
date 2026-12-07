@@ -39,7 +39,7 @@ function put(g: Game, p: Place, next: Grid) {
   if (p.root === 'main') g.main = rebuild(g.main, 0);
   else p.root.draft = rebuild(p.root.draft, 0) as Design;
   // 청사진과 이어지지 않은 겹은 바깥 겹의 일부다
-  for (let d = layers(p) - 1; d >= 0; d--) { p.dirty[d] = true; if (linkedBp(g, p, d) !== undefined) break; }
+  for (let d = layers(p) - 1; d >= 0; d--) { p.dirty[d] = true; if (bpOf(g, linkedBp(g, p, d))) break; }
   if (p.root === 'main') refresh(g);
 }
 /** 열린 창의 수 */

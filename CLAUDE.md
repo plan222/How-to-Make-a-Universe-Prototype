@@ -33,7 +33,7 @@ src/ui/      Preact 패널과 입력 처리
 src/app/     게임 루프, 저장, 시나리오
 ```
 
-명령 (M0 에서 만든다): `npm run dev` · `npm test` · `npm run typecheck` · `npm run build` · `npm run test:e2e`
+명령: `npm run dev` · `npm test` · `npm run typecheck` · `npm run build` · `npm run test:e2e`
 
 ## 코드 규칙
 

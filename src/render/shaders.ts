@@ -51,8 +51,7 @@ vec4 icon(int id, vec2 p, vec3 c, float act, float t) {
   vec4 o = vec4(0.0);
   if (id == 1) {
     vec2 a = abs(p);
-    float d = max(a.x * 0.866 + a.y * 0.5, a.x) - 0.25 * 1.0;
-    d = max(a.x, a.x * 0.5 + a.y * 0.866) - 0.25;
+    float d = max(a.x, a.x * 0.5 + a.y * 0.866) - 0.25;
     float ang = atan(p.y, p.x);
     float face = ang > 0.5236 && ang < 2.618 ? 1.25 : (ang > -1.5708 && ang <= 0.5236 ? 0.5 : 0.82);
     float e = min(sdSeg(p, vec2(0), vec2(0, -0.29)), min(sdSeg(p, vec2(0), vec2(0.25, 0.144)), sdSeg(p, vec2(0), vec2(-0.25, 0.144))));
@@ -179,7 +178,7 @@ void main() {
   vec3 panel = vec3(0.03, 0.045, 0.085) + accent * 0.10 * max(0.0, 1.0 - length(p) / 0.75) * mix(0.5, 1.0, act);
   panel *= 1.0 - smoothstep(-0.14, 0.0, dPanel + 0.05 * p.y) * 0.5;
   if (manual && id == 0) panel += accent * 0.5 * lineAA(abs(sdRoundBox(p, vec2(0.46), 0.08)), 0.006); // 낱개 받을 자리
-  vec4 ic = icon(id, manual ? p * 1.55 : p * 0.74, accent, act, t);
+  vec4 ic = icon(id, manual ? p * 1.1 : p * 0.74, accent, act, t);
   ic.rgb *= mix(1.0, 0.42, dim);
   if (manual && id != 0) ic.a *= 0.55;
   panel = mix(panel, ic.rgb, ic.a);
@@ -226,8 +225,8 @@ void main() {
   float line = 1.0 - smoothstep(v2.x, v2.x + w, d);
   if (v2.w > 0.5) line *= step(0.45, fract(s * 5.0));
   float f = fract(s * 2.2 - uTime * 1.5) - 0.5;
-  float dot_ = (1.0 - smoothstep(0.05, 0.05 + w, length(vec2(f / 2.2, d)))) * v2.y;
-  vec3 c = v1.rgb * (line * 0.95 + exp(-d * 26.0) * 0.22) + mix(v1.rgb, vec3(1), 0.6) * dot_ * 1.7;
+  float dot_ = (1.0 - smoothstep(0.032, 0.032 + w, length(vec2(f / 2.2, d)))) * v2.y;
+  vec3 c = v1.rgb * (line * 0.95 + exp(-d * 26.0) * 0.14) + mix(v1.rgb, vec3(1), 0.6) * dot_ * 1.7;
   float a = max(max(line * 0.95, dot_), exp(-d * 26.0) * 0.15);
   outColor = vec4(c, a) * v2.z;
 }`;

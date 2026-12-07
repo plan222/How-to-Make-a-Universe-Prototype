@@ -25,5 +25,5 @@ export function portsOf(d: Device): [number, number, number, number] {
 }
 export function deviceImage(d: Device, out: Res | null = null): string {
   const look = deviceLook(d, out);
-  return shot(`${d.kind},${look.color}`, { scale: 1, icon: look.icon, color: rgb(look.color), act: 1, kind: d.kind.startsWith('manual') ? 1 : 0, ports: portsOf(d) }, 0.06);
+  return shot(`${d.kind},${look.color}`, { scale: 1, icon: look.icon, color: rgb(look.color), act: 1, kind: d.kind.startsWith('manual') ? 1 : 0, ports: portsOf(d) }, 0);
 }

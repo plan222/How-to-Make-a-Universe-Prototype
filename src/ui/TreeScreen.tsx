@@ -1,0 +1,81 @@
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { NODES, NODE, describe, levelOf, nextCost } from '../core/tree';
+import { buyNode, have, nodeState } from '../core/game';
+import { useStore } from '../app/store';
+import { Cost } from './bits';
+import { px } from './px';
+
+const COL = 206, ROW = 112, W = 176, H = 92, PAD = 28;
+/** [열, 줄]. 위부터 공간 왜곡 줄 · 원소 줄 · 생산량 줄 (UI 9.5) */
+const POS: Record<string, [number, number]> = {
+  connection: [0, 3], output_queue: [1, 2], manual_electron_generator: [1, 3], carry_speed: [1, 4], recipe_hydrogen: [2, 3],
+  auto_generators: [3, 3], void_pouch: [3, 5], assembler: [4, 3], void_io_speed: [4, 6], void_capacity: [4, 7], storage: [5, 5],
+  assembly_ratio_1: [5, 4], warp_1: [5, 1], warp_interior: [6, 0], recipe_helium: [5, 3], recipe_nitrogen: [10, 4], assembly_ratio_2: [10, 5],
+  quark_production: [6, 6], electron_production: [6, 7],
+};
+for (let t = 2; t <= 10; t++) POS[`warp_${t}`] = [4 + t, 1];
+['lithium', 'beryllium', 'boron', 'carbon', 'oxygen', 'neon', 'magnesium', 'silicon', 'sulfur', 'argon', 'calcium', 'titanium', 'chromium', 'iron']
+  .forEach((r, i) => { POS[`recipe_${r}`] = [6 + i, 3]; });
+POS.star_assembler = [20, 2];
+// 데이터에 새 노드가 생겨도 화면에서 빠지지 않게 맨 아래에 둔다
+NODES.filter((n) => !POS[n.id]).forEach((n, i) => { POS[n.id] = [7 + i, 7]; });
+
+const cols = Math.max(...Object.values(POS).map((p) => p[0])) + 1, rows = Math.max(...Object.values(POS).map((p) => p[1])) + 1;
+const xy = (id: string) => ({ x: PAD + POS[id][0] * COL, y: PAD + POS[id][1] * ROW });
+const LINKS = NODES.flatMap((n) => [...n.requires.all, ...n.requires.any].map((r) => ({ from: r.node, to: n.id })));
+
+function ancestors(id: string, out = new Set<string>()): Set<string> {
+  if (out.has(id)) return out;
+  out.add(id);
+  for (const r of [...NODE[id].requires.all, ...NODE[id].requires.any]) ancestors(r.node, out);
+  return out;
+}
+
+export function TreeScreen() {
+  const s = useStore(), g = s.game, [hover, setHover] = useState<string | null>(null);
+  const box = useRef<HTMLDivElement>(null), grab = useRef<{ x: number; y: number; l: number; t: number } | null>(null);
+  const path = hover ? ancestors(hover) : null;
+  useEffect(() => {
+    // 지금 살 수 있는 쪽이 보이게 연다
+    const open = NODES.filter((n) => ['ready', 'poor'].includes(nodeState(g, n.id))).map((n) => xy(n.id).x);
+    if (open.length) box.current!.scrollLeft = Math.min(...open.filter((x) => x >= Math.max(...open) - 900)) - 300;
+  }, []);
+  const buy = (id: string, many: boolean) => {
+    let n = 0;
+    while (buyNode(g, id)) { n++; if (!many) break; }
+    if (!n) {
+      const st = nodeState(g, id);
+      s.toast(st === 'locked' ? '선행 노드를 먼저 사야 한다' : st === 'done' ? '이미 샀다' : '자원이 모자란다', 'warn');
+    }
+    s.notify();
+  };
+  return (
+    <section class="full tree" ref={box} data-testid="tree"
+      onWheel={(e) => { if (!e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX) && box.current!.scrollHeight <= box.current!.clientHeight + 2) box.current!.scrollLeft += e.deltaY; }}
+      onPointerDown={(e) => { if ((e.target as Element).closest('.node')) return; grab.current = { x: e.clientX, y: e.clientY, l: box.current!.scrollLeft, t: box.current!.scrollTop }; }}
+      onPointerMove={(e) => { const k = grab.current; if (k && e.buttons) { box.current!.scrollLeft = k.l - e.clientX + k.x; box.current!.scrollTop = k.t - e.clientY + k.y; } else grab.current = null; }}>
+      <div class="sheet" style={px({ width: cols * COL + PAD * 2, height: rows * ROW + PAD })}>
+        <svg width={cols * COL + PAD * 2} height={rows * ROW + PAD}>
+          {LINKS.map((l) => {
+            const a = xy(l.from), b = xy(l.to), x1 = a.x + W, y1 = a.y + H / 2, x2 = b.x, y2 = b.y + H / 2, m = x2 - 15;
+            const on = path?.has(l.to) && path.has(l.from);
+            return <path key={`${l.from}-${l.to}`} class={on ? 'hot' : levelOf(g.levels, l.from) ? 'lit' : ''} d={`M${x1} ${y1}H${m}V${y2}H${x2}`} />;
+          })}
+        </svg>
+        {NODES.map((n) => {
+          const p = xy(n.id), st = nodeState(g, n.id), cost = nextCost(g.levels, n), lv = levelOf(g.levels, n.id);
+          return (
+            <button key={n.id} data-node={n.id} class={`node ${st} ${path?.has(n.id) ? 'hot' : ''} ${n.id === 'star_assembler' ? 'final' : ''}`} style={px({ left: p.x, top: p.y, width: W, height: H })}
+              title={describe(n)} onPointerEnter={() => setHover(n.id)} onPointerLeave={() => setHover(null)}
+              onClick={(e) => buy(n.id, e.shiftKey && n.maxLevel > 1)} onContextMenu={(e) => { e.preventDefault(); if (cost) { g.pinned = g.pinned === n.id ? null : n.id; s.notify(); } }}>
+              <b>{n.name}{n.maxLevel > 1 && <em>Lv.{lv}</em>}{g.pinned === n.id && <i>고정</i>}</b>
+              <small>{describe(n)}</small>
+              {cost ? <Cost list={cost.map((c) => ({ ...c, have: st === 'locked' ? undefined : have(g, c.res) }))} /> : <span class="cost done">{n.maxLevel > 1 ? '최대 레벨' : '해금함'}</span>}
+            </button>
+          );
+        })}
+      </div>
+      <p class="legend">누르면 바로 산다 · Shift+클릭 살 수 있는 만큼 · 오른쪽 클릭 다음 목표로 고정 · T 닫기</p>
+    </section>
+  );
+}

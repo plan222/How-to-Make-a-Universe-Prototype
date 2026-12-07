@@ -1,0 +1,38 @@
+export type Notation = 'sci' | 'eng' | 'kor';
+const UNITS: [number, string][] = [
+  [60, '나유타'], [56, '아승기'], [52, '항하사'], [48, '극'], [44, '재'], [40, '정'], [36, '간'], [32, '구'],
+  [28, '양'], [24, '자'], [20, '해'], [16, '경'], [12, '조'], [8, '억'], [4, '만'],
+];
+const sig3 = (x: number) => (x >= 100 ? Math.round(x).toLocaleString('en-US') : String(Number(x.toPrecision(3))));
+
+/** 10^6 미만은 쉼표 숫자, 이상은 고른 표기 (UI 12.3) */
+export function fmt(x: number, n: Notation = 'sci'): string {
+  if (!Number.isFinite(x)) return '∞';
+  if (x < 0) return `-${fmt(-x, n)}`;
+  if (x < 1e-3) return '0';
+  if (x < 100) return String(Number(x.toFixed(x < 10 ? 2 : 1)));
+  if (Math.floor(x) < 1e6) return Math.floor(x).toLocaleString('en-US');
+  if (n === 'kor') {
+    for (const [e, u] of UNITS) {
+      // 반올림으로 10000만 이 되는 것을 막으려고 경계를 조금 낮춘다
+      if (x >= 10 ** e * 0.99995) return `${sig3(x / 10 ** e)}${u}`;
+    }
+  }
+  const [m, e] = x.toExponential(2).split('e');
+  const exp = Number(e);
+  if (n === 'eng') {
+    const shift = exp % 3;
+    return `${(Number(m) * 10 ** shift).toFixed(2 - shift)}e${exp - shift}`;
+  }
+  return `${m}e${exp}`;
+}
+/** 구매 가격처럼 내림하면 안 되는 작은 정수 · 수량 */
+export const fmtRate = (x: number, n: Notation) => `${fmt(x, n)}/초`;
+
+export function fmtTime(sec: number): string {
+  if (!Number.isFinite(sec) || sec > 3600 * 24 * 365) return '아주 오래';
+  if (sec < 60) return `${Math.max(1, Math.ceil(sec))}초`;
+  if (sec < 3600) return `${Math.ceil(sec / 60)}분`;
+  if (sec < 86400) return `${Math.floor(sec / 3600)}시간 ${Math.floor((sec % 3600) / 60)}분`;
+  return `${Math.floor(sec / 86400)}일`;
+}

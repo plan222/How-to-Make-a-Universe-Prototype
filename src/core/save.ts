@@ -1,0 +1,67 @@
+import { RESOURCES, type Res } from './data';
+import { intern, type Design, type Device, type Grid, type Wire } from './design';
+import { applyLevels, makeGame, newRuntime, type Flight, type Game, type Runtime } from './game';
+import { NODE } from './tree';
+
+export const SAVE_VERSION = 1;
+type SavedDevice = Omit<Device, 'design'> & { design?: number };
+interface SavedGrid { size: number; cells: (SavedDevice | null)[]; wires: readonly Wire[]; tier?: number; supply?: readonly (Res | null)[] }
+interface Saved {
+  version: number;
+  /** 설계는 한 번씩만 적고 번호로 가리킨다. 안쪽 것이 먼저 온다 */
+  designs: SavedGrid[];
+  main: SavedGrid;
+  blueprints: { id: number; name: string; design: number }[];
+  rt: (Runtime | null)[];
+  flights: Flight[];
+  energy: number; levels: Record<string, number>; void: Game['void']; nextBp: number; registered: Res[];
+  pinned: string | null; time: number; endedAt: number | null;
+}
+
+export function serialize(g: Game): string {
+  const designs: SavedGrid[] = [];
+  const index = new Map<Design, number>();
+  const grid = (x: Grid): SavedGrid => ({ ...x, cells: x.cells.map((c) => c && { ...c, design: c.design ? ref(c.design) : undefined }) });
+  const ref = (d: Design): number => {
+    let i = index.get(d);
+    if (i === undefined) { const s = grid(d); i = designs.push(s) - 1; index.set(d, i); }
+    return i;
+  };
+  const s: Saved = {
+    version: SAVE_VERSION, main: grid(g.main), blueprints: g.blueprints.map((b) => ({ id: b.id, name: b.name, design: ref(b.design) })),
+    designs, rt: g.rt, flights: g.flights, energy: g.energy, levels: g.levels, void: g.void, nextBp: g.nextBp,
+    registered: g.registered, pinned: g.pinned, time: g.time, endedAt: g.endedAt,
+  };
+  return JSON.stringify(s);
+}
+
+/** 읽을 수 없으면 예외를 던진다 */
+export function deserialize(text: string): Game {
+  const s = JSON.parse(text) as Saved;
+  if (s.version !== SAVE_VERSION) throw new Error(`저장 버전이 다르다: ${s.version}`);
+  if (!Number.isFinite(s.energy) || !Number.isFinite(s.time)) throw new Error('저장이 손상되었다');
+  const made: Design[] = [];
+  const grid = (x: SavedGrid): Grid => {
+    if (x.cells.length !== x.size * x.size) throw new Error('격자 크기가 맞지 않는다');
+    return {
+      ...x, cells: x.cells.map((c) => {
+        if (!c) return null;
+        const { design, ...rest } = c;
+        if (c.kind === 'warp' && !made[design!]) throw new Error('없는 설계를 가리킨다');
+        return c.kind === 'warp' ? { ...rest, design: made[design!] } : (rest as Device);
+      }),
+    };
+  };
+  for (const d of s.designs) made.push(intern(grid(d) as Design));
+  const main = grid(s.main);
+  const known = new Set<string>(RESOURCES);
+  const g = makeGame({
+    main, rt: main.cells.map((c, i) => (c ? { ...newRuntime(), ...s.rt[i] } : null)), flights: s.flights ?? [], energy: s.energy,
+    levels: Object.fromEntries(Object.entries(s.levels).filter(([id]) => NODE[id])), void: s.void,
+    blueprints: s.blueprints.map((b) => ({ id: b.id, name: b.name, design: made[b.design] })), nextBp: s.nextBp,
+    registered: s.registered.filter((r) => known.has(r)), pinned: s.pinned && NODE[s.pinned] ? s.pinned : null, time: s.time, endedAt: s.endedAt,
+  });
+  applyLevels(g);
+  g.events = [];
+  return g;
+}

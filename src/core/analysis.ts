@@ -1,0 +1,324 @@
+import { GEN_RES, MAKE_ENERGY, RECIPES, STAR_GOAL, isManual, type Amounts, type Res, type Stats } from './data';
+import { RESULT, links, supplyId, supplyPort, type Design, type Grid, type Link } from './design';
+import { BIG, solve, type Edge, type Unit } from './solver';
+
+/** 장치가 초당 일으키는 일 */
+export interface Effects {
+  energy: number;
+  made: Amounts;
+  voidIn: Amounts;
+  voidOut: Amounts;
+  stored: Amounts;
+  /** 안에 든 항성 조립기 중 가장 빨리 차는 한 대의 초당 유입 */
+  star: number;
+}
+export const noEffects = (): Effects => ({ energy: 0, made: {}, voidIn: {}, voidOut: {}, stored: {}, star: 0 });
+export function addAmounts(to: Amounts, from: Amounts, k: number) {
+  for (const r in from) { const v = from[r as Res]! * k; if (v !== 0) to[r as Res] = (to[r as Res] ?? 0) + v; }
+}
+export function addEffects(to: Effects, f: Effects, k: number, sumStar = false) {
+  to.energy += f.energy * k;
+  addAmounts(to.made, f.made, k); addAmounts(to.voidIn, f.voidIn, k);
+  addAmounts(to.voidOut, f.voidOut, k); addAmounts(to.stored, f.stored, k);
+  to.star = sumStar ? to.star + f.star * k : Math.max(to.star, f.star * k);
+}
+
+export interface Mode { needs: { port: number; res: Res; rate: number }[]; out: number; fx: Effects }
+/** 공간 왜곡 장치를 밖에서 본 모습. 안을 다시 돌리지 않는다 (PRD 6.7) */
+export interface Analysis { outRes: Res | null; modes: Mode[]; grid: GridResult }
+
+export type Reason = 'ok' | 'noOutput' | 'noRecipe' | 'noRes' | 'short' | 'blocked' | 'voidFull' | 'voidEmpty' | 'empty' | 'noInput';
+export interface CellStatus {
+  act: number;
+  reason: Reason;
+  short?: { res: Res; need: number; got: number };
+  ins: { res: Res; rate: number }[];
+  out: { res: Res; rate: number } | null;
+}
+export interface LinkStatus extends Link { res: Res | null; flow: number; bad: null | 'mixed' | 'unused' | 'loop' }
+export interface GridResult {
+  cells: (CellStatus | null)[];
+  links: LinkStatus[];
+  fx: Effects;
+  /** 칸마다 일으킨 일 (메인 판에서 보관함 · 항성에 나눠 넣으려고) */
+  cellFx: (Effects | null)[];
+  out: { res: Res; rate: number } | null;
+  supply: number[];
+  /** 낱개로 들어와 있던 재료를 쓴 속도: 칸 → 키 → 초당 */
+  bufUse: Map<number, Record<string, number>>;
+}
+
+export interface Env extends Stats { voidFull: boolean }
+/** 메인 판에서만 있는 것 */
+export interface MainInput {
+  dt: number;
+  /** 칸 → 보관함 내용물 */
+  store(cell: number): Amounts;
+  /** 칸 → 낱개로 받아 둔 재료. 공간 왜곡 장치는 `p포트`, 나머지는 자원 이름 */
+  buf(cell: number): Record<string, number>;
+  /** 수동 조립기가 지금 자동 흐름에서 받을 수 있는 초당 양 */
+  manualWants(cell: number): Amounts;
+  voidStock: Amounts;
+  voidRoom: number;
+}
+
+const SUPPLY_MAX = 1e75;
+const UNBOUNDED = 1e70;
+
+let caches = new Map<string, WeakMap<Design, Analysis>>();
+export function analyze(d: Design, env: Env): Analysis {
+  const key = `${env.quark_production},${env.electron_production},${env.assembly_ratio},${env.void_io_speed},${env.voidFull}`;
+  let cache = caches.get(key);
+  if (!cache) {
+    if (caches.size > 8) caches = new Map();
+    caches.set(key, (cache = new WeakMap()));
+  }
+  let hit = cache.get(d);
+  if (!hit) cache.set(d, (hit = compute(d, env)));
+  return hit;
+}
+
+function compute(d: Design, env: Env): Analysis {
+  const all = d.supply.map((r) => (r ? SUPPLY_MAX : 0));
+  const full = evaluate(d, env, all);
+  // 항성 · 보관함으로 곧장 흘러가는 공급은 끝없이 먹는다. 나머지 장치의 가동률과 엮지 않고 따로 흐르게 한다
+  const open = [0, 1, 2].filter((p) => full.supply[p] > UNBOUNDED);
+  const outRes = full.out?.res ?? null;
+  const toMode = (g: GridResult, ports: number[]): Mode => ({
+    needs: ports.filter((p) => g.supply[p] > 0).map((p) => ({ port: p, res: d.supply[p]!, rate: g.supply[p] })),
+    out: g.out?.rate ?? 0, fx: g.fx,
+  });
+  if (!open.length) return { outRes, modes: [toMode(full, [0, 1, 2])], grid: full };
+  const base = evaluate(d, env, all.map((x, p) => (open.includes(p) ? 0 : x)));
+  const modes = [toMode(base, [0, 1, 2])];
+  for (const p of open) {
+    const g = evaluate(d, env, all.map((x, q) => (open.includes(q) && q !== p ? 0 : x)));
+    const fx = noEffects();
+    addEffects(fx, g.fx, 1, true);
+    addEffects(fx, base.fx, -1, true);
+    modes.push({ needs: [{ port: p, res: d.supply[p]!, rate: g.supply[p] }], out: Math.max(0, (g.out?.rate ?? 0) - (base.out?.rate ?? 0)), fx });
+  }
+  return { outRes, modes, grid: base };
+}
+
+/** 장치가 내는 자원 */
+export function outResAt(g: Grid, i: number, env: Env, store?: (c: number) => Amounts, seen: number[] = []): Res | null {
+  if (i < 0) return g.supply?.[supplyPort(i)] ?? null;
+  const d = g.cells[i];
+  if (!d) return null;
+  if (GEN_RES[d.kind]) return GEN_RES[d.kind]!;
+  if (d.kind === 'assembler') return d.recipe ?? null;
+  if (d.kind === 'void_out') return d.res ?? null;
+  if (d.kind === 'warp') return analyze(d.design!, env).outRes;
+  if (d.kind === 'storage') {
+    if (!seen.includes(i)) for (const l of links(g).filter((x) => x.to === i).sort((a, b) => Number(a.auto) - Number(b.auto))) { const r = outResAt(g, l.from, env, store, [...seen, i]); if (r) return r; }
+    if (store) { const s = store(i); for (const r in s) if (s[r as Res]! > 0) return r as Res; }
+  }
+  return null;
+}
+
+/** 격자 하나의 흐름을 구한다. supply 는 공급구마다 들어올 수 있는 초당 양 */
+export function evaluate(g: Grid, env: Env, supply: number[] = [0, 0, 0], main?: MainInput): GridResult {
+  const units: Unit[] = [];
+  const meta: { cell: number; fx?: Effects; needs?: { port: number; res: Res }[]; buf?: string }[] = [];
+  const edges: Edge[] = [];
+  const edgeLink: number[] = [];
+  const unitsOf: number[][] = g.cells.map(() => []);
+  const add = (cell: number, u: Unit, m: Omit<(typeof meta)[number], 'cell'> = {}) => {
+    units.push(u); meta.push({ cell, ...m });
+    if (cell >= 0 && m.buf === undefined) unitsOf[cell].push(units.length - 1);
+    return units.length - 1;
+  };
+  const resAt = g.cells.map((_, i) => outResAt(g, i, env, main?.store));
+
+  // 공허주머니에서 꺼내려는 양이 들어 있는 양보다 많으면 모두 같은 비율로 줄인다
+  const draw: Amounts = {};
+  let pour = 0;
+  if (main) for (const d of g.cells) {
+    if (d?.kind === 'void_out' && d.res) addAmounts(draw, { [d.res]: env.void_io_speed }, 1);
+    if (d?.kind === 'void_in') pour += env.void_io_speed;
+    if (d?.design) for (const m of analyze(d.design, env).modes) addAmounts(draw, m.fx.voidOut, 1);
+  }
+  const drawLimit = (a: Amounts) => {
+    let k = 1;
+    if (main) for (const r in a) if (draw[r as Res]! > 0) k = Math.min(k, (main.voidStock[r as Res] ?? 0) / 0.5 / draw[r as Res]!);
+    return k;
+  };
+  const pourLimit = main ? Math.min(1, main.voidRoom / 0.5 / Math.max(pour, 1e-9)) : env.voidFull ? 0 : 1;
+
+  g.cells.forEach((d, i) => {
+    if (!d) return;
+    const fx = noEffects();
+    switch (d.kind) {
+      case 'gen_up': case 'gen_down': case 'gen_electron':
+        add(i, { needs: [], out: d.kind === 'gen_electron' ? env.electron_production : env.quark_production, max: 1 }, { fx });
+        break;
+      case 'assembler': {
+        if (!d.recipe) break;
+        const rate = env.assembly_ratio * Math.max(env.quark_production, env.electron_production);
+        const r = Object.entries(RECIPES[d.recipe]!) as [Res, number][];
+        fx.made[d.recipe] = rate;
+        fx.energy = rate * MAKE_ENERGY[d.recipe]!;
+        add(i, { needs: r.map(([, n]) => n * rate), out: rate, max: 1 }, { fx, needs: r.map(([res]) => ({ port: -1, res })) });
+        break;
+      }
+      case 'void_out':
+        if (!d.res) break;
+        fx.voidOut[d.res] = env.void_io_speed;
+        add(i, { needs: [], out: env.void_io_speed, max: drawLimit(fx.voidOut) }, { fx });
+        break;
+      case 'void_in': add(i, { needs: [env.void_io_speed], out: 0, max: pourLimit }); break;
+      case 'storage': {
+        const r = resAt[i];
+        add(i, { needs: [BIG], out: 0, max: 1, store: { stock: main && r ? main.store(i)[r] ?? 0 : 0 } });
+        break;
+      }
+      case 'star': add(i, { needs: [BIG], out: 0, max: 1 }); break;
+      case 'manual_assembler': {
+        const w = main?.manualWants(i) ?? {};
+        for (const r in w) if (w[r as Res]! > 0) add(i, { needs: [w[r as Res]!], out: 0, max: 1 }, { needs: [{ port: -1, res: r as Res }] });
+        break;
+      }
+      case 'warp':
+        for (const m of analyze(d.design!, env).modes) {
+          if (!m.out && !m.needs.length && !m.fx.energy && !m.fx.star && !Object.keys(m.fx.stored).length && !Object.keys(m.fx.voidIn).length) continue;
+          add(i, { needs: m.needs.map((x) => x.rate), out: m.out, max: drawLimit(m.fx.voidOut) }, { fx: m.fx, needs: m.needs });
+        }
+        break;
+    }
+  });
+  const supplyUnit = supply.map((s, p) => (g.supply?.[p] && s > 0 ? add(supplyId(p), { needs: [], out: s, max: 1 }) : -1));
+  const resultUnit = g.tier !== undefined ? add(RESULT, { needs: [BIG], out: 0, max: 1 }) : -1;
+
+  /** 받는 쪽에서 이 자원을 쓰는 유닛 */
+  const target = (to: number, port: number, res: Res): [number, number] | null => {
+    if (to === RESULT) return [resultUnit, 0];
+    const d = g.cells[to]!;
+    if (d.kind === 'void_in' || d.kind === 'storage') return [unitsOf[to][0], 0];
+    if (d.kind === 'star') return res === 'hydrogen' ? [unitsOf[to][0], 0] : null;
+    for (const u of unitsOf[to]) {
+      const k = meta[u].needs?.findIndex((n) => n.res === res && (d.kind !== 'warp' || n.port === port)) ?? -1;
+      if (k >= 0) return [u, k];
+    }
+    return null;
+  };
+
+  // 입력 하나에는 한 종류만. 손으로 이은 선이 우연히 맞닿은 것보다 먼저고, 그다음은 먼저 이은 쪽이다.
+  // 공허주머니 입구만 예외 (PRD 5.4)
+  const portRes = new Map<string, Res>();
+  const ls: LinkStatus[] = links(g).map((l) => ({ ...l, res: resAt[l.from] ?? outResAt(g, l.from, env), flow: 0, bad: null }));
+  const order = ls.map((_, i) => i).sort((a, b) => Number(ls[a].auto) - Number(ls[b].auto) || a - b);
+  for (const li of order) {
+    const s = ls[li], res = s.res;
+    if (!res || (s.from >= 0 && isManual(g.cells[s.from]!.kind))) continue;
+    const dst = s.to >= 0 ? g.cells[s.to]! : null;
+    const key = `${s.to},${s.port}`;
+    if (dst?.kind !== 'void_in' && (portRes.get(key) ?? res) !== res) { s.bad = 'mixed'; continue; }
+    const t = target(s.to, s.port, res);
+    if (!t) {
+      if (dst && dst.kind !== 'manual_assembler' && !(dst.kind === 'assembler' && !dst.recipe)) s.bad = 'unused';
+      continue;
+    }
+    portRes.set(key, res);
+    const froms = s.from >= 0 ? unitsOf[s.from] : [supplyUnit[supplyPort(s.from)]].filter((u) => u >= 0);
+    for (const u of froms) { edges.push({ from: u, to: t[0], need: t[1] }); edgeLink.push(li); }
+  }
+
+  // 낱개로 받아 둔 재료도 흐름에 보탠다
+  if (main) g.cells.forEach((d, i) => {
+    if (d?.kind !== 'assembler' && d?.kind !== 'warp') return;
+    const b = main.buf(i);
+    for (const k in b) {
+      if (!(b[k] > 0)) continue;
+      const port = d.kind === 'warp' ? Number(k.slice(1)) : -1;
+      const res = d.kind === 'warp' ? d.design!.supply[port] : (k as Res);
+      const t = res && target(i, port, res);
+      if (!t) continue;
+      const u = add(i, { needs: [], out: b[k] / main.dt, max: 1 }, { buf: k });
+      edges.push({ from: u, to: t[0], need: t[1] }); edgeLink.push(-1);
+    }
+  });
+
+  const f = solve(units, edges);
+  const result: GridResult = {
+    cells: g.cells.map(() => null), links: ls, fx: noEffects(), cellFx: g.cells.map(() => null),
+    out: null, supply: [0, 0, 0], bufUse: new Map(),
+  };
+  // resultUnit 처럼 칸이 없는 유닛은 음수 칸을 쓴다
+  const cellIn: Amounts[] = g.cells.map(() => ({}));
+  const cellOut = g.cells.map(() => 0);
+  const couldIn = units.map((u) => u.needs.map(() => 0));
+  edges.forEach((e, k) => {
+    const li = edgeLink[k], x = f.flow[k];
+    couldIn[e.to][e.need] += f.could[k];
+    const toCell = meta[e.to].cell;
+    if (li < 0) {
+      const m = meta[e.from];
+      const o = result.bufUse.get(m.cell) ?? {};
+      o[m.buf!] = (o[m.buf!] ?? 0) + x;
+      result.bufUse.set(m.cell, o);
+    } else {
+      const l = ls[li];
+      if (f.looped[k]) l.bad = 'loop';
+      l.flow += x;
+      if (toCell >= 0) addAmounts(cellIn[toCell], { [l.res!]: x }, 1);
+      else if (x > 0 || !result.out) result.out = { res: l.res!, rate: (result.out?.rate ?? 0) + x };
+      if (l.from >= 0) cellOut[l.from] += x;
+      else result.supply[supplyPort(l.from)] += x;
+    }
+  });
+
+  const linkedOut = new Set(ls.filter((l) => !l.bad).map((l) => l.from));
+  g.cells.forEach((d, i) => {
+    if (!d) return;
+    const fx = noEffects();
+    const us = unitsOf[i];
+    for (const u of us) if (meta[u].fx) addEffects(fx, meta[u].fx!, f.act[u], true);
+    if (d.kind === 'void_in') addAmounts(fx.voidIn, cellIn[i], 1);
+    if (d.kind === 'star') fx.star = cellIn[i].hydrogen ?? 0;
+    if (d.kind === 'storage') {
+      addAmounts(fx.stored, cellIn[i], 1);
+      if (resAt[i] && cellOut[i] > 0) addAmounts(fx.stored, { [resAt[i]!]: -cellOut[i] }, 1);
+      // 들어온 만큼 그대로 나간 것은 반올림 오차만 남는다
+      for (const r in fx.stored) if (!main && fx.stored[r as Res]! < 1e-9 * (cellIn[i][r as Res] ?? 0)) delete fx.stored[r as Res];
+    }
+    result.cellFx[i] = fx;
+    addEffects(result.fx, fx, 1);
+
+    const st: CellStatus = {
+      act: us.length ? Math.max(...us.map((u) => f.act[u])) : 0, reason: 'ok',
+      ins: (Object.entries(cellIn[i]) as [Res, number][]).filter(([, r]) => r > 0).map(([res, rate]) => ({ res, rate })),
+      out: resAt[i] ? { res: resAt[i]!, rate: cellOut[i] } : null,
+    };
+    result.cells[i] = st;
+    if (isManual(d.kind)) return;
+    if (d.kind === 'storage') { st.act = st.ins.length || cellOut[i] > 0 ? 1 : 0; return; }
+    if (d.kind === 'assembler' && !d.recipe) st.reason = 'noRecipe';
+    else if (d.kind === 'void_out' && !d.res) st.reason = 'noRes';
+    else if (d.kind === 'warp' && !us.length) st.reason = 'empty';
+    else if (d.kind === 'void_in' || d.kind === 'star') {
+      if (d.kind === 'void_in' && pourLimit < 0.01) st.reason = 'voidFull';
+      else if (!st.ins.length) st.reason = 'noInput';
+      st.act = st.ins.length ? 1 : 0;
+    } else if (us.some((u) => units[u].out > 0) && !linkedOut.has(i)) st.reason = 'noOutput';
+    else {
+      for (const u of us) units[u].needs.forEach((r, k) => {
+        const got = couldIn[u][k];
+        if (got < r * 0.999 && (!st.short || got / r < st.short.got / st.short.need)) st.short = { res: meta[u].needs![k].res, need: r, got };
+      });
+      // 끝없이 먹는 공급(항성 · 보관함행)은 모자란 것이 아니다
+      if (st.short && st.short.need > UNBOUNDED) st.short = undefined;
+      if (st.short) st.reason = 'short';
+      else if (d.kind === 'void_out' && main && drawLimit({ [d.res!]: 1 }) < 0.01) st.reason = 'voidEmpty';
+      else if (st.act < 1e-6 && us.some((u) => units[u].out > 0)) st.reason = 'blocked';
+    }
+  });
+  return result;
+}
+
+export const REASON_TEXT: Record<Exclude<Reason, 'ok' | 'short'>, string> = {
+  noOutput: '출력이 이어지지 않음', noRecipe: '조합법을 고르지 않음', noRes: '꺼낼 자원을 고르지 않음',
+  blocked: '받는 쪽이 막혀 있음', voidFull: '공허주머니가 가득 참', voidEmpty: '공허주머니에 그 자원이 없음',
+  empty: '안이 비어 있음', noInput: '들어오는 것이 없음',
+};
+export const starPercent = (h: number) => Math.min(100, (h / STAR_GOAL) * 100);

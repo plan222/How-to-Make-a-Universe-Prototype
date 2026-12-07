@@ -1,0 +1,97 @@
+// 자원 · 조합법 · 장치 가격. 트리 노드 값은 여기가 아니라 Data/upgrade-tree.json 에 있다.
+
+export const ELEMENTS = [
+  'hydrogen', 'helium', 'lithium', 'beryllium', 'boron', 'carbon', 'nitrogen', 'oxygen', 'neon',
+  'magnesium', 'silicon', 'sulfur', 'argon', 'calcium', 'titanium', 'chromium', 'iron',
+] as const;
+export const RESOURCES = ['up_quark', 'down_quark', 'electron', 'proton', 'neutron', ...ELEMENTS] as const;
+export type Element = (typeof ELEMENTS)[number];
+export type Res = (typeof RESOURCES)[number];
+export type Amounts = Partial<Record<Res, number>>;
+
+export const RES_NAME: Record<Res, string> = {
+  up_quark: '업쿼크', down_quark: '다운쿼크', electron: '전자', proton: '양성자', neutron: '중성자',
+  hydrogen: '수소', helium: '헬륨', lithium: '리튬', beryllium: '베릴륨', boron: '붕소', carbon: '탄소',
+  nitrogen: '질소', oxygen: '산소', neon: '네온', magnesium: '마그네슘', silicon: '규소', sulfur: '황',
+  argon: '아르곤', calcium: '칼슘', titanium: '타이타늄', chromium: '크로뮴', iron: '철',
+};
+export const SYMBOL: Record<Res, string> = {
+  up_quark: 'u', down_quark: 'd', electron: 'e', proton: 'p', neutron: 'n',
+  hydrogen: 'H', helium: 'He', lithium: 'Li', beryllium: 'Be', boron: 'B', carbon: 'C', nitrogen: 'N',
+  oxygen: 'O', neon: 'Ne', magnesium: 'Mg', silicon: 'Si', sulfur: 'S', argon: 'Ar', calcium: 'Ca',
+  titanium: 'Ti', chromium: 'Cr', iron: 'Fe',
+};
+
+/** 조합법: 결과물 → 재료 (PRD 8.2) */
+export const RECIPES: Partial<Record<Res, Amounts>> = {
+  proton: { up_quark: 2, down_quark: 1 },
+  neutron: { up_quark: 1, down_quark: 2 },
+  hydrogen: { proton: 1, electron: 1 },
+  helium: { proton: 2, neutron: 2, electron: 2 },
+  lithium: { proton: 3, neutron: 4, electron: 3 },
+  beryllium: { proton: 4, neutron: 5, electron: 4 },
+  boron: { proton: 5, neutron: 6, electron: 5 },
+  carbon: { helium: 3 },
+  nitrogen: { carbon: 1, proton: 1, neutron: 1 },
+  oxygen: { carbon: 1, helium: 1 },
+  neon: { oxygen: 1, helium: 1 },
+  magnesium: { neon: 1, helium: 1 },
+  silicon: { magnesium: 1, helium: 1 },
+  sulfur: { silicon: 1, helium: 1 },
+  argon: { sulfur: 1, helium: 1 },
+  calcium: { argon: 1, helium: 1 },
+  titanium: { calcium: 1, helium: 1 },
+  chromium: { titanium: 1, helium: 1 },
+  iron: { chromium: 1, helium: 1 },
+};
+export const RECIPE_IDS = Object.keys(RECIPES) as Res[];
+
+/** 생성하는 순간 얻는 에너지 (NUMBERS 3.1) */
+export const MAKE_ENERGY: Amounts = {
+  proton: 1, neutron: 1, hydrogen: 5, helium: 40, lithium: 93, beryllium: 135, boron: 182, carbon: 208,
+  nitrogen: 262, oxygen: 320, neon: 447, magnesium: 588, silicon: 741, sulfur: 905, argon: 1080,
+  calcium: 1265, titanium: 1459, chromium: 1663, iron: 1875,
+};
+
+export const BASIC_KINDS = [
+  'manual_up', 'manual_down', 'manual_electron', 'manual_assembler',
+  'gen_up', 'gen_down', 'gen_electron', 'assembler', 'void_in', 'void_out', 'storage', 'star',
+] as const;
+export type BasicKind = (typeof BASIC_KINDS)[number];
+export type Kind = BasicKind | 'warp';
+
+export const KIND_NAME: Record<Kind, string> = {
+  manual_up: '업쿼크 수동 생성기', manual_down: '다운쿼크 수동 생성기', manual_electron: '전자 수동 생성기',
+  manual_assembler: '수동 조립기', gen_up: '업쿼크 생성기', gen_down: '다운쿼크 생성기',
+  gen_electron: '전자 생성기', assembler: '조립기', void_in: '공허주머니 입구', void_out: '공허주머니 출구',
+  storage: '보관함', star: '항성 조립기', warp: '공간 왜곡 장치',
+};
+export const PRICE: Record<BasicKind, number> = {
+  manual_up: 20, manual_down: 20, manual_electron: 20, manual_assembler: 30,
+  gen_up: 50, gen_down: 50, gen_electron: 50, assembler: 80, void_in: 100, void_out: 100, storage: 100, star: 1000,
+};
+/** 공간 왜곡 장치 자체 가격은 단계 × 이 값 */
+export const WARP_PRICE = 100;
+
+/** 해당 장치를 여는 노드. 없으면 시작부터 열려 있다 */
+export const KIND_NODE: Partial<Record<BasicKind, string>> = {
+  manual_electron: 'manual_electron_generator', gen_up: 'auto_generators', gen_down: 'auto_generators',
+  gen_electron: 'auto_generators', assembler: 'assembler', void_in: 'void_pouch', void_out: 'void_pouch',
+  storage: 'storage', star: 'star_assembler',
+};
+export const GEN_RES: Partial<Record<Kind, Res>> = {
+  manual_up: 'up_quark', manual_down: 'down_quark', manual_electron: 'electron',
+  gen_up: 'up_quark', gen_down: 'down_quark', gen_electron: 'electron',
+};
+export const isManual = (k: Kind) => k.startsWith('manual_');
+export const isManualGen = (k: Kind) => isManual(k) && k !== 'manual_assembler';
+
+export const MAIN_SIZE = 10;
+export const MAX_TIER = 10;
+export const STAR_GOAL = 1e57;
+export const MANUAL_TIME = 1;
+export const BASE_STATS = {
+  quark_production: 1, electron_production: 1, assembly_ratio: 1, carry_rate: 1, output_queue: 5,
+  void_io_speed: 2, void_capacity: 1000, warp_interior_size: 3,
+};
+export type Stats = typeof BASE_STATS;

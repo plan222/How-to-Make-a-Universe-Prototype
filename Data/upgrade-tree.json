@@ -1,0 +1,2988 @@
+{
+  "schema": "upgrade-tree/3",
+  "meta": {
+    "name": "우주를 만드는 법",
+    "concept": "쿼크에서 시작해 장치를 짓고, 공간 왜곡 장치로 여러 칸을 1칸에 압축해 10단계까지 겹쳐 쌓아 수소 10^57 개로 태양 하나를 피우는 인크리멘탈 + 자동화 게임.\n수치의 기본값과 공식의 근거는 Docs/NUMBERS.md. 노드의 비용 · 선행 조건 · 효과는 이 파일이 원본이다.\n비용 단위는 에너지(E). 생산량 노드는 레벨마다 다른 원소를 함께 요구한다.\n판 10 × 10 · 10단계 · 내부 3 × 3 시작 구조에 맞춘 수치 재조정 전이다."
+  },
+  "resources": [
+    {
+      "id": "energy",
+      "name": "에너지",
+      "manual": false,
+      "note": "핵자 · 원자를 만드는 순간 생긴다 (PRD 3.1)"
+    },
+    {
+      "id": "up_quark",
+      "name": "업쿼크",
+      "manual": true,
+      "note": "수동 생성기 클릭 / 자동 생성기"
+    },
+    {
+      "id": "down_quark",
+      "name": "다운쿼크",
+      "manual": true,
+      "note": "수동 생성기 클릭 / 자동 생성기"
+    },
+    {
+      "id": "electron",
+      "name": "전자",
+      "manual": true,
+      "note": "수동 생성기 클릭 / 자동 생성기"
+    },
+    {
+      "id": "proton",
+      "name": "양성자",
+      "manual": false,
+      "note": "u u d"
+    },
+    {
+      "id": "neutron",
+      "name": "중성자",
+      "manual": false,
+      "note": "u d d"
+    },
+    {
+      "id": "hydrogen",
+      "name": "수소",
+      "manual": false,
+      "note": "p + e. 항성 재료"
+    },
+    {
+      "id": "helium",
+      "name": "헬륨 (He)",
+      "manual": false,
+      "note": "업그레이드 비용 재료. 보유량 = 공허주머니 + 보관함 합계"
+    },
+    {
+      "id": "lithium",
+      "name": "리튬 (Li)",
+      "manual": false,
+      "note": "업그레이드 비용 재료. 보유량 = 공허주머니 + 보관함 합계"
+    },
+    {
+      "id": "beryllium",
+      "name": "베릴륨 (Be)",
+      "manual": false,
+      "note": "업그레이드 비용 재료. 보유량 = 공허주머니 + 보관함 합계"
+    },
+    {
+      "id": "boron",
+      "name": "붕소 (B)",
+      "manual": false,
+      "note": "업그레이드 비용 재료. 보유량 = 공허주머니 + 보관함 합계"
+    },
+    {
+      "id": "carbon",
+      "name": "탄소 (C)",
+      "manual": false,
+      "note": "업그레이드 비용 재료. 보유량 = 공허주머니 + 보관함 합계"
+    },
+    {
+      "id": "nitrogen",
+      "name": "질소 (N)",
+      "manual": false,
+      "note": "업그레이드 비용 재료. 보유량 = 공허주머니 + 보관함 합계"
+    },
+    {
+      "id": "oxygen",
+      "name": "산소 (O)",
+      "manual": false,
+      "note": "업그레이드 비용 재료. 보유량 = 공허주머니 + 보관함 합계"
+    },
+    {
+      "id": "neon",
+      "name": "네온 (Ne)",
+      "manual": false,
+      "note": "업그레이드 비용 재료. 보유량 = 공허주머니 + 보관함 합계"
+    },
+    {
+      "id": "magnesium",
+      "name": "마그네슘 (Mg)",
+      "manual": false,
+      "note": "업그레이드 비용 재료. 보유량 = 공허주머니 + 보관함 합계"
+    },
+    {
+      "id": "silicon",
+      "name": "규소 (Si)",
+      "manual": false,
+      "note": "업그레이드 비용 재료. 보유량 = 공허주머니 + 보관함 합계"
+    },
+    {
+      "id": "sulfur",
+      "name": "황 (S)",
+      "manual": false,
+      "note": "업그레이드 비용 재료. 보유량 = 공허주머니 + 보관함 합계"
+    },
+    {
+      "id": "argon",
+      "name": "아르곤 (Ar)",
+      "manual": false,
+      "note": "업그레이드 비용 재료. 보유량 = 공허주머니 + 보관함 합계"
+    },
+    {
+      "id": "calcium",
+      "name": "칼슘 (Ca)",
+      "manual": false,
+      "note": "업그레이드 비용 재료. 보유량 = 공허주머니 + 보관함 합계"
+    },
+    {
+      "id": "titanium",
+      "name": "타이타늄 (Ti)",
+      "manual": false,
+      "note": "업그레이드 비용 재료. 보유량 = 공허주머니 + 보관함 합계"
+    },
+    {
+      "id": "chromium",
+      "name": "크로뮴 (Cr)",
+      "manual": false,
+      "note": "업그레이드 비용 재료. 보유량 = 공허주머니 + 보관함 합계"
+    },
+    {
+      "id": "iron",
+      "name": "철 (Fe)",
+      "manual": false,
+      "note": "업그레이드 비용 재료. 보유량 = 공허주머니 + 보관함 합계"
+    }
+  ],
+  "stats": [
+    {
+      "id": "quark_production",
+      "name": "쿼크 생산량 배율",
+      "note": "기본 1. 배율 축 (PRD 9.2)"
+    },
+    {
+      "id": "electron_production",
+      "name": "전자 생산량 배율",
+      "note": "기본 1. 배율 축"
+    },
+    {
+      "id": "assembly_ratio",
+      "name": "조립 비율",
+      "note": "기본 1. 조립기 1대가 생성기 몇 대 분을 처리하는가"
+    },
+    {
+      "id": "carry_rate",
+      "name": "낱개 운반 속도",
+      "note": "기본 초당 1개. 수동 구간 전용"
+    },
+    {
+      "id": "output_queue",
+      "name": "출력 대기열",
+      "note": "기본 5칸"
+    },
+    {
+      "id": "void_io_speed",
+      "name": "공허주머니 입출력 속도",
+      "note": "기본 초당 2개. 입구 · 출구마다 따로"
+    },
+    {
+      "id": "void_capacity",
+      "name": "공허주머니 최대 용량",
+      "note": "기본 1,000. 전역"
+    },
+    {
+      "id": "warp_interior_size",
+      "name": "공간 왜곡 장치 내부 한 변",
+      "note": "기본 3 (3 × 3). 최대 5"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "connection",
+      "name": "연결",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            10
+          ]
+        }
+      ],
+      "requires": {
+        "all": [],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "unlock",
+          "target": "연결 도구",
+          "value": 1,
+          "perLevel": false
+        }
+      ],
+      "description": "장치의 출력을 입력에 선으로 잇는다",
+      "designNote": "시작 장치들은 일부러 떨어져 있다 (UI U5). 이 노드 전까지는 쿼크를 손으로 끌어 넣는다",
+      "tags": [
+        "초반"
+      ],
+      "pos": null
+    },
+    {
+      "id": "manual_electron_generator",
+      "name": "전자 수동 생성기",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            15
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "connection",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "unlock",
+          "target": "전자 수동 생성기",
+          "value": 1,
+          "perLevel": false
+        }
+      ],
+      "description": "전자 수동 생성기를 놓을 수 있다",
+      "designNote": "",
+      "tags": [
+        "초반"
+      ],
+      "pos": null
+    },
+    {
+      "id": "recipe_hydrogen",
+      "name": "수소 조합법",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            25
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "manual_electron_generator",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "unlock",
+          "target": "조합법: 수소",
+          "value": 1,
+          "perLevel": false
+        }
+      ],
+      "description": "조립기에 수소(p + e)를 걸 수 있다",
+      "designNote": "기본 조합법은 양성자 · 중성자뿐 (PRD 9.4)",
+      "tags": [
+        "초반",
+        "원소"
+      ],
+      "pos": null
+    },
+    {
+      "id": "output_queue",
+      "name": "출력 대기열",
+      "status": "idea",
+      "maxLevel": 3,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            30,
+            60,
+            120
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "connection",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "add",
+          "target": "output_queue",
+          "value": 5,
+          "perLevel": true
+        }
+      ],
+      "description": "출력 대기열 +{value1}칸",
+      "designNote": "",
+      "tags": [
+        "초반",
+        "용량"
+      ],
+      "pos": null
+    },
+    {
+      "id": "carry_speed",
+      "name": "낱개 운반",
+      "status": "idea",
+      "maxLevel": 2,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            40,
+            100
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "connection",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "multiply",
+          "target": "carry_rate",
+          "value": 2,
+          "perLevel": true
+        }
+      ],
+      "description": "낱개가 선을 타는 속도 ×{value1}",
+      "designNote": "자동 구간의 선에는 상한이 없다. 이 업그레이드는 수동 구간 전용 (PRD 5.4)",
+      "tags": [
+        "초반",
+        "용량"
+      ],
+      "pos": null
+    },
+    {
+      "id": "void_pouch",
+      "name": "공허주머니",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            80
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "recipe_hydrogen",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "unlock",
+          "target": "공허주머니 입구 · 출구",
+          "value": 1,
+          "perLevel": false
+        }
+      ],
+      "description": "어디서든 넣고 꺼내는 전역 인벤토리",
+      "designNote": "",
+      "tags": [
+        "초반",
+        "공허주머니"
+      ],
+      "pos": null
+    },
+    {
+      "id": "void_io_speed",
+      "name": "공허주머니 속도",
+      "status": "idea",
+      "maxLevel": 4,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            200,
+            800,
+            3200,
+            12800
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "void_pouch",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "multiply",
+          "target": "void_io_speed",
+          "value": 2,
+          "perLevel": true
+        }
+      ],
+      "description": "입출력 속도 ×{value1}",
+      "designNote": "최대 초당 32개. 2단계 장치(초당 100개)부터는 주 경로로 못 쓴다 — 의도",
+      "tags": [
+        "공허주머니",
+        "용량"
+      ],
+      "pos": null
+    },
+    {
+      "id": "void_capacity",
+      "name": "공허주머니 용량",
+      "status": "idea",
+      "maxLevel": 3,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            300,
+            3000,
+            30000
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "void_pouch",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "multiply",
+          "target": "void_capacity",
+          "value": 10,
+          "perLevel": true
+        }
+      ],
+      "description": "최대 용량 ×{value1}",
+      "designNote": "",
+      "tags": [
+        "공허주머니",
+        "용량"
+      ],
+      "pos": null
+    },
+    {
+      "id": "auto_generators",
+      "name": "자동 생성기",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            150
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "recipe_hydrogen",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "unlock",
+          "target": "업쿼크 · 다운쿼크 · 전자 생성기",
+          "value": 1,
+          "perLevel": false
+        }
+      ],
+      "description": "초당 1개씩 스스로 만드는 생성기를 상점에 연다",
+      "designNote": "",
+      "tags": [
+        "초반"
+      ],
+      "pos": null
+    },
+    {
+      "id": "assembler",
+      "name": "조립기",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            250
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "auto_generators",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "unlock",
+          "target": "조립기",
+          "value": 1,
+          "perLevel": false
+        }
+      ],
+      "description": "조합법을 걸어 두면 계속 만드는 조립기를 상점에 연다",
+      "designNote": "",
+      "tags": [
+        "초반"
+      ],
+      "pos": null
+    },
+    {
+      "id": "storage",
+      "name": "보관함",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            5000
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "void_pouch",
+            "minLevel": 1
+          },
+          {
+            "node": "assembler",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "unlock",
+          "target": "보관함",
+          "value": 1,
+          "perLevel": false
+        }
+      ],
+      "description": "용량 · 속도 상한 없는 저장 장치",
+      "designNote": "공허주머니가 느려지는 중반부터 쓸 수밖에 없다 (PRD 5.7)",
+      "tags": [
+        "공허주머니"
+      ],
+      "pos": null
+    },
+    {
+      "id": "assembly_ratio_1",
+      "name": "조립 비율 I",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            1000000
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "assembler",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "multiply",
+          "target": "assembly_ratio",
+          "value": 2,
+          "perLevel": false
+        }
+      ],
+      "description": "조립 비율 ×{value1}",
+      "designNote": "25칸에 담기는 수소 줄이 그대로 4줄 — 칸이 1개 모자란다 (NUMBERS 9.2)",
+      "tags": [
+        "용량"
+      ],
+      "pos": null
+    },
+    {
+      "id": "warp_1",
+      "name": "공간 왜곡 장치 1단계",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            1000
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "assembler",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "unlock",
+          "target": "공간 왜곡 장치 1단계",
+          "value": 1,
+          "perLevel": false
+        }
+      ],
+      "description": "메인 판에 놓고 열어서 안을 채우는 장치. 기본 장치를 넣을 수 있다",
+      "designNote": "메인 판에 바로 설치하고 열어서 채운다. 내부는 처음 3 × 3. 목표 진입 10 ~ 20분 (PRD 6.0, 6.1)",
+      "tags": [
+        "공간 왜곡"
+      ],
+      "pos": null
+    },
+    {
+      "id": "warp_2",
+      "name": "공간 왜곡 장치 2단계",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            17800000
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "warp_1",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "unlock",
+          "target": "공간 왜곡 장치 2단계",
+          "value": 1,
+          "perLevel": false
+        }
+      ],
+      "description": "1단계 이하의 공간 왜곡 장치를 안에 넣을 수 있다",
+      "designNote": "비용 = 10^(7.25 + 3.54 × (N − 2)). 재조정 필요 (NUMBERS 6.3)",
+      "tags": [
+        "공간 왜곡"
+      ],
+      "pos": null
+    },
+    {
+      "id": "warp_3",
+      "name": "공간 왜곡 장치 3단계",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            61700000000
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "warp_2",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "unlock",
+          "target": "공간 왜곡 장치 3단계",
+          "value": 1,
+          "perLevel": false
+        }
+      ],
+      "description": "2단계 이하의 공간 왜곡 장치를 안에 넣을 수 있다",
+      "designNote": "",
+      "tags": [
+        "공간 왜곡"
+      ],
+      "pos": null
+    },
+    {
+      "id": "warp_4",
+      "name": "공간 왜곡 장치 4단계",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            214000000000000
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "warp_3",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "unlock",
+          "target": "공간 왜곡 장치 4단계",
+          "value": 1,
+          "perLevel": false
+        }
+      ],
+      "description": "3단계 이하의 공간 왜곡 장치를 안에 넣을 수 있다",
+      "designNote": "",
+      "tags": [
+        "공간 왜곡"
+      ],
+      "pos": null
+    },
+    {
+      "id": "warp_5",
+      "name": "공간 왜곡 장치 5단계",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            7.41e+17
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "warp_4",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "unlock",
+          "target": "공간 왜곡 장치 5단계",
+          "value": 1,
+          "perLevel": false
+        }
+      ],
+      "description": "4단계 이하의 공간 왜곡 장치를 안에 넣을 수 있다",
+      "designNote": "",
+      "tags": [
+        "공간 왜곡"
+      ],
+      "pos": null
+    },
+    {
+      "id": "warp_6",
+      "name": "공간 왜곡 장치 6단계",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            2.57e+21
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "warp_5",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "unlock",
+          "target": "공간 왜곡 장치 6단계",
+          "value": 1,
+          "perLevel": false
+        }
+      ],
+      "description": "5단계 이하의 공간 왜곡 장치를 안에 넣을 수 있다",
+      "designNote": "",
+      "tags": [
+        "공간 왜곡"
+      ],
+      "pos": null
+    },
+    {
+      "id": "warp_7",
+      "name": "공간 왜곡 장치 7단계",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            8.91e+24
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "warp_6",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "unlock",
+          "target": "공간 왜곡 장치 7단계",
+          "value": 1,
+          "perLevel": false
+        }
+      ],
+      "description": "6단계 이하의 공간 왜곡 장치를 안에 넣을 수 있다",
+      "designNote": "",
+      "tags": [
+        "공간 왜곡"
+      ],
+      "pos": null
+    },
+    {
+      "id": "warp_8",
+      "name": "공간 왜곡 장치 8단계",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            3.09e+28
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "warp_7",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "unlock",
+          "target": "공간 왜곡 장치 8단계",
+          "value": 1,
+          "perLevel": false
+        }
+      ],
+      "description": "7단계 이하의 공간 왜곡 장치를 안에 넣을 수 있다",
+      "designNote": "",
+      "tags": [
+        "공간 왜곡"
+      ],
+      "pos": null
+    },
+    {
+      "id": "warp_9",
+      "name": "공간 왜곡 장치 9단계",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            1.07e+32
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "warp_8",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "unlock",
+          "target": "공간 왜곡 장치 9단계",
+          "value": 1,
+          "perLevel": false
+        }
+      ],
+      "description": "8단계 이하의 공간 왜곡 장치를 안에 넣을 수 있다",
+      "designNote": "",
+      "tags": [
+        "공간 왜곡"
+      ],
+      "pos": null
+    },
+    {
+      "id": "warp_10",
+      "name": "공간 왜곡 장치 10단계",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            3.72e+35
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "warp_9",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "unlock",
+          "target": "공간 왜곡 장치 10단계",
+          "value": 1,
+          "perLevel": false
+        }
+      ],
+      "description": "9단계 이하의 공간 왜곡 장치를 안에 넣을 수 있다",
+      "designNote": "",
+      "tags": [
+        "공간 왜곡"
+      ],
+      "pos": null
+    },
+    {
+      "id": "warp_interior",
+      "name": "공간 왜곡 장치 내부 확장",
+      "status": "idea",
+      "maxLevel": 2,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            100000000000.0,
+            1e+18
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "warp_1",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "add",
+          "target": "warp_interior_size",
+          "value": 1,
+          "perLevel": true
+        }
+      ],
+      "description": "모든 공간 왜곡 장치의 내부 한 변 +{value1}칸",
+      "designNote": "3 × 3 → 4 × 4 → 5 × 5. 이미 채운 배치는 가운데로 옮겨진다 (PRD 6.2.1). 비용 임시",
+      "tags": [
+        "공간 왜곡"
+      ],
+      "pos": null
+    },
+    {
+      "id": "recipe_helium",
+      "name": "헬륨 조합법",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            10000000
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "assembler",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "unlock",
+          "target": "조합법: 헬륨",
+          "value": 1,
+          "perLevel": false
+        }
+      ],
+      "description": "조립기에 헬륨(p 2 + n 2 + e 2)을 걸 수 있다",
+      "designNote": "생산량 Lv.1 부터 비용에 He 가 든다",
+      "tags": [
+        "원소"
+      ],
+      "pos": null
+    },
+    {
+      "id": "recipe_lithium",
+      "name": "리튬 조합법",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            5280000000
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "recipe_helium",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "unlock",
+          "target": "조합법: 리튬",
+          "value": 1,
+          "perLevel": false
+        }
+      ],
+      "description": "조립기에 리튬(p 3 + n 4 + e 3)을 걸 수 있다",
+      "designNote": "생산량 Lv.3 부터 비용에 Li 가 든다",
+      "tags": [
+        "원소"
+      ],
+      "pos": null
+    },
+    {
+      "id": "recipe_beryllium",
+      "name": "베릴륨 조합법",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            238000000000
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "recipe_lithium",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "unlock",
+          "target": "조합법: 베릴륨",
+          "value": 1,
+          "perLevel": false
+        }
+      ],
+      "description": "조립기에 베릴륨(p 4 + n 5 + e 4)을 걸 수 있다",
+      "designNote": "생산량 Lv.4 부터 비용에 Be 가 든다",
+      "tags": [
+        "원소"
+      ],
+      "pos": null
+    },
+    {
+      "id": "recipe_boron",
+      "name": "붕소 조합법",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            10700000000000
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "recipe_beryllium",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "unlock",
+          "target": "조합법: 붕소",
+          "value": 1,
+          "perLevel": false
+        }
+      ],
+      "description": "조립기에 붕소(p 5 + n 6 + e 5)을 걸 수 있다",
+      "designNote": "생산량 Lv.5 부터 비용에 B 가 든다",
+      "tags": [
+        "원소"
+      ],
+      "pos": null
+    },
+    {
+      "id": "recipe_carbon",
+      "name": "탄소 조합법",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            481000000000000
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "recipe_boron",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "unlock",
+          "target": "조합법: 탄소",
+          "value": 1,
+          "perLevel": false
+        }
+      ],
+      "description": "조립기에 탄소(He 3)을 걸 수 있다",
+      "designNote": "생산량 Lv.6 부터 비용에 C 가 든다",
+      "tags": [
+        "원소"
+      ],
+      "pos": null
+    },
+    {
+      "id": "recipe_nitrogen",
+      "name": "질소 조합법",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            9.73e+17
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "recipe_carbon",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "unlock",
+          "target": "조합법: 질소",
+          "value": 1,
+          "perLevel": false
+        }
+      ],
+      "description": "조립기에 질소(C + p + n)을 걸 수 있다",
+      "designNote": "N 은 C 에서 갈라진 곁가지. 사다리를 오르는 데는 쓰이지 않고 업그레이드 비용으로만 쓰인다",
+      "tags": [
+        "원소"
+      ],
+      "pos": null
+    },
+    {
+      "id": "recipe_oxygen",
+      "name": "산소 조합법",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            1.97e+21
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "recipe_carbon",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "unlock",
+          "target": "조합법: 산소",
+          "value": 1,
+          "perLevel": false
+        }
+      ],
+      "description": "조립기에 산소(C + He)을 걸 수 있다",
+      "designNote": "생산량 Lv.10 부터 비용에 O 가 든다",
+      "tags": [
+        "원소"
+      ],
+      "pos": null
+    },
+    {
+      "id": "recipe_neon",
+      "name": "네온 조합법",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            3.98e+24
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "recipe_oxygen",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "unlock",
+          "target": "조합법: 네온",
+          "value": 1,
+          "perLevel": false
+        }
+      ],
+      "description": "조립기에 네온(O + He)을 걸 수 있다",
+      "designNote": "생산량 Lv.12 부터 비용에 Ne 가 든다",
+      "tags": [
+        "원소"
+      ],
+      "pos": null
+    },
+    {
+      "id": "recipe_magnesium",
+      "name": "마그네슘 조합법",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            8.05e+27
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "recipe_neon",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "unlock",
+          "target": "조합법: 마그네슘",
+          "value": 1,
+          "perLevel": false
+        }
+      ],
+      "description": "조립기에 마그네슘(Ne + He)을 걸 수 있다",
+      "designNote": "생산량 Lv.14 부터 비용에 Mg 가 든다",
+      "tags": [
+        "원소"
+      ],
+      "pos": null
+    },
+    {
+      "id": "recipe_silicon",
+      "name": "규소 조합법",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            1.63e+31
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "recipe_magnesium",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "unlock",
+          "target": "조합법: 규소",
+          "value": 1,
+          "perLevel": false
+        }
+      ],
+      "description": "조립기에 규소(Mg + He)을 걸 수 있다",
+      "designNote": "생산량 Lv.16 부터 비용에 Si 가 든다",
+      "tags": [
+        "원소"
+      ],
+      "pos": null
+    },
+    {
+      "id": "recipe_sulfur",
+      "name": "황 조합법",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            3.3e+34
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "recipe_silicon",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "unlock",
+          "target": "조합법: 황",
+          "value": 1,
+          "perLevel": false
+        }
+      ],
+      "description": "조립기에 황(Si + He)을 걸 수 있다",
+      "designNote": "생산량 Lv.18 부터 비용에 S 가 든다",
+      "tags": [
+        "원소"
+      ],
+      "pos": null
+    },
+    {
+      "id": "recipe_argon",
+      "name": "아르곤 조합법",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            6.67e+37
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "recipe_sulfur",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "unlock",
+          "target": "조합법: 아르곤",
+          "value": 1,
+          "perLevel": false
+        }
+      ],
+      "description": "조립기에 아르곤(S + He)을 걸 수 있다",
+      "designNote": "생산량 Lv.20 부터 비용에 Ar 가 든다",
+      "tags": [
+        "원소"
+      ],
+      "pos": null
+    },
+    {
+      "id": "recipe_calcium",
+      "name": "칼슘 조합법",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            1.35e+41
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "recipe_argon",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "unlock",
+          "target": "조합법: 칼슘",
+          "value": 1,
+          "perLevel": false
+        }
+      ],
+      "description": "조립기에 칼슘(Ar + He)을 걸 수 있다",
+      "designNote": "생산량 Lv.22 부터 비용에 Ca 가 든다",
+      "tags": [
+        "원소"
+      ],
+      "pos": null
+    },
+    {
+      "id": "recipe_titanium",
+      "name": "타이타늄 조합법",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            2.73e+44
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "recipe_calcium",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "unlock",
+          "target": "조합법: 타이타늄",
+          "value": 1,
+          "perLevel": false
+        }
+      ],
+      "description": "조립기에 타이타늄(Ca + He)을 걸 수 있다",
+      "designNote": "생산량 Lv.24 부터 비용에 Ti 가 든다",
+      "tags": [
+        "원소"
+      ],
+      "pos": null
+    },
+    {
+      "id": "recipe_chromium",
+      "name": "크로뮴 조합법",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            5.52e+47
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "recipe_titanium",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "unlock",
+          "target": "조합법: 크로뮴",
+          "value": 1,
+          "perLevel": false
+        }
+      ],
+      "description": "조립기에 크로뮴(Ti + He)을 걸 수 있다",
+      "designNote": "생산량 Lv.26 부터 비용에 Cr 가 든다",
+      "tags": [
+        "원소"
+      ],
+      "pos": null
+    },
+    {
+      "id": "recipe_iron",
+      "name": "철 조합법",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            1.12e+51
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "recipe_chromium",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "unlock",
+          "target": "조합법: 철",
+          "value": 1,
+          "perLevel": false
+        }
+      ],
+      "description": "조립기에 철(Cr + He)을 걸 수 있다",
+      "designNote": "생산량 Lv.28 부터 비용에 Fe 가 든다",
+      "tags": [
+        "원소"
+      ],
+      "pos": null
+    },
+    {
+      "id": "assembly_ratio_2",
+      "name": "조립 비율 II",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            1e+17
+          ]
+        },
+        {
+          "resource": "carbon",
+          "values": [
+            1000000000000.0
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "assembly_ratio_1",
+            "minLevel": 1
+          },
+          {
+            "node": "recipe_carbon",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "multiply",
+          "target": "assembly_ratio",
+          "value": 2,
+          "perLevel": false
+        }
+      ],
+      "description": "조립 비율 ×{value1}",
+      "designNote": "비율 4 → 1단계 수소 장치가 초당 5 (NUMBERS 9.2)",
+      "tags": [
+        "용량"
+      ],
+      "pos": null
+    },
+    {
+      "id": "quark_production",
+      "name": "쿼크 생산량",
+      "status": "idea",
+      "maxLevel": 30,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            117000000,
+            5280000000,
+            238000000000,
+            10700000000000,
+            481000000000000,
+            2.16e+16,
+            9.73e+17,
+            4.38e+19,
+            1.97e+21,
+            8.85e+22,
+            3.98e+24,
+            1.79e+26,
+            8.05e+27,
+            3.62e+29,
+            1.63e+31,
+            7.33e+32,
+            3.3e+34,
+            1.48e+36,
+            6.67e+37,
+            3e+39,
+            1.35e+41,
+            6.07e+42,
+            2.73e+44,
+            1.23e+46,
+            5.52e+47,
+            2.48e+49,
+            1.12e+51,
+            5.02e+52,
+            2.26e+54,
+            1.02e+56
+          ]
+        },
+        {
+          "resource": "helium",
+          "values": [
+            294000,
+            13200000,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "resource": "lithium",
+          "values": [
+            0,
+            0,
+            257000000,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "resource": "beryllium",
+          "values": [
+            0,
+            0,
+            0,
+            7920000000,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "resource": "boron",
+          "values": [
+            0,
+            0,
+            0,
+            0,
+            264000000000,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "resource": "carbon",
+          "values": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            10400000000000,
+            468000000000000,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "resource": "nitrogen",
+          "values": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            1.67e+16,
+            7.51e+17,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "resource": "oxygen",
+          "values": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            2.77e+19,
+            1.24e+21,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "resource": "neon",
+          "values": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            4e+22,
+            1.8e+24,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "resource": "magnesium",
+          "values": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            6.16e+25,
+            2.77e+27,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "resource": "silicon",
+          "values": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            9.89e+28,
+            4.45e+30,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "resource": "sulfur",
+          "values": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            1.64e+32,
+            7.37e+33,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "resource": "argon",
+          "values": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            2.78e+35,
+            1.25e+37,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "resource": "calcium",
+          "values": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            4.8e+38,
+            2.16e+40,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "resource": "titanium",
+          "values": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            8.41e+41,
+            3.78e+43,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "resource": "chromium",
+          "values": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            1.49e+45,
+            6.72e+46,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "resource": "iron",
+          "values": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            2.68e+48,
+            1.21e+50,
+            5.42e+51
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "recipe_helium",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "multiply",
+          "target": "quark_production",
+          "value": 10,
+          "perLevel": true
+        }
+      ],
+      "description": "쿼크 생산량 ×{value1}",
+      "designNote": "반복 노드. 에너지 = 10^(8.07 + 1.653 × (L − 1)), 원소 = 에너지 비용 × 0.1 ÷ 그 원소의 생성 에너지. 레벨마다 쓰는 원소가 바뀌므로 원소 조합법이 사실상 다음 레벨의 관문이다 (NUMBERS 9.2)",
+      "tags": [
+        "생산량"
+      ],
+      "pos": null
+    },
+    {
+      "id": "electron_production",
+      "name": "전자 생산량",
+      "status": "idea",
+      "maxLevel": 30,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            117000000,
+            5280000000,
+            238000000000,
+            10700000000000,
+            481000000000000,
+            2.16e+16,
+            9.73e+17,
+            4.38e+19,
+            1.97e+21,
+            8.85e+22,
+            3.98e+24,
+            1.79e+26,
+            8.05e+27,
+            3.62e+29,
+            1.63e+31,
+            7.33e+32,
+            3.3e+34,
+            1.48e+36,
+            6.67e+37,
+            3e+39,
+            1.35e+41,
+            6.07e+42,
+            2.73e+44,
+            1.23e+46,
+            5.52e+47,
+            2.48e+49,
+            1.12e+51,
+            5.02e+52,
+            2.26e+54,
+            1.02e+56
+          ]
+        },
+        {
+          "resource": "helium",
+          "values": [
+            294000,
+            13200000,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "resource": "lithium",
+          "values": [
+            0,
+            0,
+            257000000,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "resource": "beryllium",
+          "values": [
+            0,
+            0,
+            0,
+            7920000000,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "resource": "boron",
+          "values": [
+            0,
+            0,
+            0,
+            0,
+            264000000000,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "resource": "carbon",
+          "values": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            10400000000000,
+            468000000000000,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "resource": "nitrogen",
+          "values": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            1.67e+16,
+            7.51e+17,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "resource": "oxygen",
+          "values": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            2.77e+19,
+            1.24e+21,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "resource": "neon",
+          "values": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            4e+22,
+            1.8e+24,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "resource": "magnesium",
+          "values": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            6.16e+25,
+            2.77e+27,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "resource": "silicon",
+          "values": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            9.89e+28,
+            4.45e+30,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "resource": "sulfur",
+          "values": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            1.64e+32,
+            7.37e+33,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "resource": "argon",
+          "values": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            2.78e+35,
+            1.25e+37,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "resource": "calcium",
+          "values": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            4.8e+38,
+            2.16e+40,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "resource": "titanium",
+          "values": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            8.41e+41,
+            3.78e+43,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "resource": "chromium",
+          "values": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            1.49e+45,
+            6.72e+46,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "resource": "iron",
+          "values": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            2.68e+48,
+            1.21e+50,
+            5.42e+51
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "recipe_helium",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "multiply",
+          "target": "electron_production",
+          "value": 10,
+          "perLevel": true
+        }
+      ],
+      "description": "전자 생산량 ×{value1}",
+      "designNote": "반복 노드. 에너지 = 10^(8.07 + 1.653 × (L − 1)), 원소 = 에너지 비용 × 0.1 ÷ 그 원소의 생성 에너지. 레벨마다 쓰는 원소가 바뀌므로 원소 조합법이 사실상 다음 레벨의 관문이다 (NUMBERS 9.2)",
+      "tags": [
+        "생산량"
+      ],
+      "pos": null
+    },
+    {
+      "id": "star_assembler",
+      "name": "항성 조립기",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            1e+57
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "warp_10",
+            "minLevel": 1
+          },
+          {
+            "node": "recipe_iron",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "unlock",
+          "target": "항성 조립기",
+          "value": 1,
+          "perLevel": false
+        }
+      ],
+      "description": "수소 10^57 개로 태양을 피운다 — 프로토타입 엔딩",
+      "designNote": "트리의 마지막 일반 노드. 처음부터 맨 오른쪽에 보인다 (UI 9.5)",
+      "tags": [
+        "엔딩"
+      ],
+      "pos": null
+    }
+  ]
+}

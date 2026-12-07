@@ -159,7 +159,7 @@ void main() {
   float pm = step(ang, prog) * step(0.001, prog);
   col += mix(accent, vec3(1.0), 0.55) * line * pm * 2.0;
 
-  // HDR → 화면용 톤매핑 (유니티에선 Bloom이 대신함)
+  // HDR → 화면용 톤매핑 (게임에서는 블룸 후처리가 대신함)
   vec3 mapped = 1.0 - exp(-col * 1.25);
   outColor = vec4(mapped, alpha);   // 프리멀티플라이드
 }

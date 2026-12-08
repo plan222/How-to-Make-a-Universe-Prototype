@@ -18,6 +18,7 @@ async function at(page: Page, x: number, y: number, inner = false) {
   return { x: b.x + (x + m) * c, y: b.y + (y + m) * c };
 }
 async function click(page: Page, x: number, y: number, inner = false) { const p = await at(page, x, y, inner); await page.mouse.click(p.x, p.y); }
+async function menu(page: Page, x: number, y: number) { const p = await at(page, x, y); await page.mouse.click(p.x, p.y, { button: 'right' }); }
 async function drag(page: Page, a: [number, number], b: [number, number], inner = false) {
   const p = await at(page, ...a, inner), q = await at(page, ...b, inner);
   await page.mouse.move(p.x, p.y); await page.mouse.down();
@@ -63,26 +64,33 @@ test('초반 시나리오: 새 게임을 안내대로 끝까지 따라간다', a
   await page.locator('[data-kind=manual_up]').click(); await click(page, 3.5, 3.5);
   await expect(page.locator('[data-kind=manual_up]')).toContainText('20');
   await page.locator('[data-kind=manual_down]').click(); await click(page, 3.5, 5.5);
-  await page.keyboard.press('Escape');
   for (const y of [3, 5]) {
-    await expect(guide).toContainText(y === 3 ? '업쿼크 생성기를 눌러' : '다운쿼크 생성기를 눌러');
-    await click(page, 3.5, y + 0.5);
+    await expect(guide).toContainText(y === 3 ? '업쿼크 생성기를 우클릭' : '다운쿼크 생성기를 우클릭');
+    await menu(page, 3.5, y + 0.5);
     await popup.getByRole('button', { name: '출력 연결하기' }).click();
     await expect(guide).toContainText('핵자 조립기를 누르면 이어진다');
     await click(page, 6.5, 4.5);
   }
   expect(await game(page, (g) => g.main.wires.length)).toBe(2);
-  await click(page, 3.5, 3.5);
+  await menu(page, 3.5, 3.5);
   await expect(popup).toContainText('→ 핵자 조립기');
+  await expect(popup.getByRole('button', { name: '만들기' })).toHaveCount(0);
+  // 좌클릭은 메뉴를 닫고 바로 만든다
+  await click(page, 3.5, 3.5);
+  await expect(popup).toHaveCount(0);
+  expect(await game(page, (g) => g.rt[33].making)).toBeGreaterThanOrEqual(0);
+  // 끌어도 생성기는 움직이지 않는다
+  await drag(page, [3.5, 3.5], [1.5, 1.5]);
+  expect(await game(page, (g) => g.main.cells[33]?.kind)).toBe('manual_up');
   // 핵자 10개가 쌓일 때까지 두 생성기를 번갈아 누른다
   await expect.poll(async () => {
-    for (const y of [3.1, 5.1]) { await click(page, 3.9, y); const b = popup.locator('.make'); if (await b.isEnabled()) await b.click(); }
+    for (const y of [3.5, 5.5]) await click(page, 3.5, y);
     return game(page, (g) => g.rt[46].queue.length);
   }, { timeout: 60_000, intervals: [300] }).toBeGreaterThanOrEqual(10);
   await expect(guide).toContainText('‘기초 보관함’ 해금하기');
   await page.keyboard.press('t'); await page.locator('[data-node=basic_storage]').click(); await page.keyboard.press('t');
   await page.locator('[data-kind=manual_storage]').click(); await click(page, 8.5, 6.5); await page.keyboard.press('Escape');
-  await click(page, 3.5, 3.5); await popup.getByRole('button', { name: '출력 연결하기' }).click(); await click(page, 8.5, 6.5);
+  await menu(page, 3.5, 3.5); await popup.getByRole('button', { name: '출력 연결하기' }).click(); await click(page, 8.5, 6.5);
   await expect(guide).toContainText('핵자 조립기를 눌러');
   await click(page, 6.9, 4.1); await popup.getByRole('button', { name: '출력 연결하기' }).click(); await click(page, 8.5, 6.5);
   await game(page, (g) => { g.rt[46].queue.push('proton', 'proton'); });
@@ -93,8 +101,9 @@ test('초반 시나리오: 새 게임을 안내대로 끝까지 따라간다', a
   await expect(guide).toHaveCount(0);
   await expect(page.locator('[data-tool=demolish]')).toBeVisible();
   await page.keyboard.press('Escape');
-  await click(page, 3.9, 5.1); await popup.locator('.make').click();
-  await expect(popup.locator('.make')).toContainText('만드는 중 2 / 2');
+  await expect.poll(() => game(page, (g) => g.rt[53].making)).toBe(-1);
+  await click(page, 3.9, 5.1);
+  expect(await game(page, (g) => g.rt[53].orders)).toBe(2);
   const before = await game(page, (g) => g.rt[53].making);
   await click(page, 3.9, 5.1);
   expect((await game(page, (g) => g.rt[53].making)) - before).toBeGreaterThan(0.19);
@@ -107,7 +116,7 @@ test('초반 시나리오: 새 게임을 안내대로 끝까지 따라간다', a
 test('구간 2: 팝업에서 잇고 끊고, 트리에서 고정한다', async ({ page }) => {
   await open(page, 'connect');
   const popup = page.getByTestId('popup');
-  await click(page, 3.85, 3.85);
+  await menu(page, 3.85, 3.85);
   await popup.getByRole('button', { name: '핵자 조립기 연결 끊기' }).click();
   expect(await game(page, (g) => g.main.wires.length)).toBe(1);
   await popup.getByRole('button', { name: '출력 연결하기' }).click();
@@ -117,8 +126,8 @@ test('구간 2: 팝업에서 잇고 끊고, 트리에서 고정한다', async ({
   await page.keyboard.press('c'); await drag(page, [3.5, 3.5], [5.5, 4.5]);
   expect(await game(page, (g) => g.main.wires.length)).toBe(2);
   // 고른 장치를 끌면 옮겨지고 선이 따라온다
-  await page.keyboard.press('v'); await drag(page, [3.85, 3.85], [1.5, 1.5]);
-  expect(await game(page, (g) => [g.main.cells[33], g.main.cells[11]?.kind, g.main.wires.some((w: any) => w.from === 11)])).toEqual([null, 'manual_up', true]);
+  await page.keyboard.press('v'); await drag(page, [5.9, 4.1], [1.5, 1.5]);
+  expect(await game(page, (g) => [g.main.cells[45], g.main.cells[11]?.kind, g.main.wires.some((w: any) => w.to === 11)])).toEqual([null, 'manual_assembler', true]);
   await page.keyboard.press('t');
   await page.locator('[data-node=void_pouch]').click();
   await expect(page.locator('[data-node=void_pouch]')).toHaveClass(/done/);

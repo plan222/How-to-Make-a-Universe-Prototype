@@ -1,9 +1,9 @@
 import { useEffect, useRef } from 'preact/hooks';
-import { BASIC_STORAGE_CAP, SYMBOL, isManual } from '../core/data';
+import { BASIC_STORAGE_CAP, SYMBOL, isManual, isManualGen } from '../core/data';
 import { RESULT, fits, hasOutput, inPorts, links, portSide, supplyId, type Design, type Grid } from '../core/design';
 import { starPercent } from '../core/analysis';
 import * as E from '../core/edit';
-import { acceptsItem, analysisOf, boost, dragItem, dropLoose, storeTotal, type Loose } from '../core/game';
+import { acceptsItem, analysisOf, boost, dragItem, dropLoose, startMaking, storeTotal, type Loose } from '../core/game';
 import { fmt } from '../core/format';
 import { store } from '../app/store';
 import { RES_COLOR, chipText, deviceLook } from '../render/colors';
@@ -50,11 +50,20 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
   };
   const itemAt = (p: Pt) => {
     const i = cellAt(p), d = i >= 0 ? grid().cells[i] : null;
-    if (!main || !d || !isManual(d.kind)) return null;
+    if (!main || !d || !isManual(d.kind) || isManualGen(d.kind)) return null;
     let best = -1, near = 0.13;
     const all = store.game.rt[i]!.queue;
     all.forEach((_, k) => { if (d.kind === 'manual_assembler' && k >= SHOWN) return; const q = queuePos(d.kind, k, all.length), r = Math.hypot((p.x % 1) - q.x, (p.y % 1) - q.y); if (r < near) { near = r; best = k; } });
     return best >= 0 ? { cell: i, index: best } : null;
+  };
+  /** 수동 생성기는 왼쪽으로 누르면 만들고, 메뉴는 오른쪽으로 누를 때만 뜬다 */
+  const isGen = (i: number) => store.isManualGen(i);
+  const make = (i: number) => {
+    const g = store.game;
+    boost(g, i);
+    if (!startMaking(g, i) && g.rt[i]!.queue.length >= g.stats.output_queue) store.toast('가득 쌓였다. 출력을 이으면 비워진다', 'warn');
+    store.sel = [];
+    store.notify();
   };
   const looseAt = (p: Pt) => {
     let best: Loose | null = null, near = 0.32;
@@ -94,13 +103,20 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
   const down = (e: PointerEvent) => {
     if (main && store.open && !store.screen && !store.dialog) { store.closeAll(); return; }
     if (!active()) return;
-    if (e.button === 2) { store.setTool('select'); return; }
+    // 맥의 Ctrl+클릭도 오른쪽 클릭이다
+    if (e.button === 2 || (e.button === 0 && e.ctrlKey)) {
+      const i = cellAt(pos(e)), busy = !!store.mode || store.pasting;
+      drag.current = null;
+      if (!busy) store.sel = i >= 0 && grid().cells[i] ? [i] : [];
+      store.setTool('select');
+      return;
+    }
     if (e.button === 0 && store.mode) {
       const p = pos(e), i = cellAt(p), m = store.mode;
       if (m.kind === 'move') {
         if (i < 0) return;
         const f = E.move(store.game, place(), m.cell, i);
-        if (f) store.fail(f); else { store.mode = null; store.sel = [i]; }
+        if (f) store.fail(f); else { store.mode = null; store.sel = isGen(i) ? [] : [i]; }
         store.notify();
       } else if (portAt(p) === RESULT) store.linkTo(RESULT);
       else if (i >= 0 && grid().cells[i]) store.linkTo(i, nearPort(p, i));
@@ -130,7 +146,8 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
       const l = looseAt(p), it = itemAt(p);
       // 고른 장치를 끌면 옮긴다. 영역 선택이 열리기 전에는 고르지 않아도 된다
       const movable = i >= 0 && grid().cells[i] && ((store.sel.length === 1 && store.sel[0] === i) || !store.has('warp_1'));
-      if (l) { l.held = true; drag.current = { ...base, kind: 'loose', loose: l }; }
+      if (!l && isGen(i)) { make(i); if (store.has('warp_1')) drag.current = base; }
+      else if (l) { l.held = true; drag.current = { ...base, kind: 'loose', loose: l }; }
       else drag.current = it ? { ...base, kind: 'item', ...it } : movable ? { ...base, kind: 'move' } : base;
     }
   };
@@ -166,7 +183,7 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
         const w = wireAt(p);
         if (w && !w.auto) E.disconnect(g, place(), w);
         else if (w?.auto) store.toast('맞닿아 이어진 연결은 장치를 돌리면 끊긴다');
-        else store.sel = i >= 0 && grid().cells[i] ? [i] : [];
+        else store.sel = i >= 0 && grid().cells[i] && !isGen(i) ? [i] : [];
       } else {
         const port = portAt(p), to = port === RESULT ? RESULT : i;
         if (to !== -1 || port === RESULT) {
@@ -186,8 +203,8 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
         const w = store.tool === 'wire' && !d.moved ? wireAt(p) : null;
         if (w && !w.auto) E.disconnect(g, place(), w);
         else {
-          store.sel = list.filter((c) => grid().cells[c]);
-          if (!region && main && store.tool === 'select' && i >= 0) boost(g, i);
+          store.sel = list.length === 1 && isGen(list[0]) ? [] : list.filter((c) => grid().cells[c]);
+          if (!region && main && store.tool === 'select' && store.sel.includes(i)) boost(g, i);
         }
       }
     }

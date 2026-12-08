@@ -96,11 +96,10 @@ small { color: var(--dim); }
 .popup.slim { padding: 7px 9px; gap: 5px; }
 .popup.slim h4 { font-size: 13px; display: flex; justify-content: space-between; white-space: nowrap; }
 
-.popup.slim { grid-template-columns: 1fr 1fr; } .popup.slim > * { grid-column: 1 / -1; } .popup.slim > .make { grid-column: 1; } .popup.slim > .make + .link-btn { grid-column: 2; }
+.popup.slim { grid-template-columns: 1fr 1fr; } .popup.slim > * { grid-column: 1 / -1; }
 .popup { background: rgba(9, 16, 38, .95); }
 .make { position: relative; overflow: hidden; padding: 4px; }
 .make i { position: absolute; left: 0; top: 0; bottom: 0; background: rgba(150, 200, 255, .5); }
-.make span { position: relative; }
 .popup h4 { font-size: 14.5px; }
 .tag { font-size: 11px; margin-left: 6px; padding: 1px 6px; border: 1px solid var(--line); border-radius: 5px; color: var(--dim); }
 .bad { color: var(--bad); font-weight: 600; }

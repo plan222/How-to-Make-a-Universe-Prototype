@@ -1,5 +1,5 @@
 import { useEffect, useReducer } from 'preact/hooks';
-import { KIND_NAME, RES_NAME, type BasicKind } from '../core/data';
+import { KIND_NAME, RES_NAME, isManualGen, type BasicKind } from '../core/data';
 import type { Device } from '../core/design';
 import * as E from '../core/edit';
 import { fmt, type Notation } from '../core/format';
@@ -129,11 +129,13 @@ export class Store {
     if (this.mode?.kind !== 'link') return;
     let done = 0, err: string | null = null;
     for (const f of this.mode.from) { const e = f === to ? null : E.connect(this.game, this.place, f, to, prefer); if (e) err = e; else if (f !== to) done++; }
-    if (done) { this.mode = null; this.toast(done > 1 ? `${done}개를 이었다` : '이었다'); } else this.toast(err ?? '자기 자신에는 이을 수 없다', 'warn');
+    // 우클릭으로 연 생성기 메뉴는 할 일을 마치면 닫힌다. 다시 뜨면 옆 생성기를 가린다
+    if (done) { if (this.mode.from.some((f) => this.isManualGen(f))) this.sel = []; this.mode = null; this.toast(done > 1 ? `${done}개를 이었다` : '이었다'); } else this.toast(err ?? '자기 자신에는 이을 수 없다', 'warn');
     this.notify();
   }
   setTool(t: Tool) { this.tool = t; this.mode = null; this.pasting = false; if (t !== 'place') this.placing = null; if (t !== 'wire' && t !== 'select') this.sel = []; this.notify(); }
   pick(d: Device) { this.tool = 'place'; this.mode = null; this.pasting = false; this.placing = { ...d, rot: this.placing?.kind === d.kind ? this.placing.rot : 0 }; this.sel = []; this.notify(); }
+  isManualGen(i: number) { const d = i >= 0 ? E.gridAt(this.game, this.place).cells[i] : null; return !!d && isManualGen(d.kind); }
   fail(f: E.Fail | null) { if (f) this.toast(E.FAIL_TEXT[f], 'warn'); }
 
   // ── 펼침 창 ──

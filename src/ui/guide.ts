@@ -35,7 +35,8 @@ export function guide(s: Store): Guide | null {
   const link = (from: number[], target: number[], name: string, dst: string): Guide => {
     if (s.mode?.kind === 'link') return { text: `${dst}를 누르면 이어진다`.replace('보관함를', '보관함을'), cells: target };
     if (s.sel.length === 1 && from.includes(s.sel[0])) return { text: '‘출력 연결하기’ 누르기', ui: ['link'] };
-    return { text: `${name}를 눌러 고르기 — ${dst}에 이을 차례`, cells: from };
+    const gen = from.some((i) => g.main.cells[i]?.kind !== 'manual_assembler');
+    return { text: `${name}를 ${gen ? '우클릭해 메뉴 열기' : '눌러 고르기'} — ${dst}에 이을 차례`, cells: from };
   };
   const gens = cellsOf(g, 'manual_up', 'manual_down');
   if (!has('basic_storage')) {
@@ -48,7 +49,7 @@ export function guide(s: Store): Guide | null {
     }
     const n = nucleonCount(g), need = energy('basic_storage');
     if (n >= need) return buy('basic_storage');
-    return { text: `생성기를 눌러 쿼크 ‘만들기’. 양성자 · 중성자가 ${need}개 쌓이면 기초 보관함을 연다 — ${n} / ${need}`, cells: gens, ui: ['make'] };
+    return { text: `생성기를 클릭해 쿼크 만들기. 양성자 · 중성자가 ${need}개 쌓이면 기초 보관함을 연다 — ${n} / ${need}`, cells: gens };
   }
   const box = cellsOf(g, 'manual_storage');
   if (!has('quark_queue')) {
@@ -59,7 +60,7 @@ export function guide(s: Store): Guide | null {
     if (g.energy >= energy(id)) return buy(id);
     const more = `에너지 ${Math.floor(g.energy)} / ${energy(id)}`;
     return has('click_boost') ? { text: `일하는 생성기와 조립기를 눌러 더 빨리 끝내기 — ${more}`, cells: [...gens, ...asm].filter((i) => g.rt[i]!.making >= 0) }
-      : { text: `쿼크를 만들어 핵자를 조립하기 — ${more}`, ui: ['make'] };
+      : { text: `생성기를 클릭해 쿼크를 만들고 핵자를 조립하기 — ${more}`, cells: gens };
   }
   if (has('assembler') && !cellsOf(g, 'assembler').length) return { text: '조립기를 놓고 조합법을 고르기', ui: ['assembler'] };
   return null;

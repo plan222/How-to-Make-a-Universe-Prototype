@@ -2,7 +2,7 @@ import { BASIC_STORAGE_CAP, KIND_NAME, RECIPES, RECIPE_IDS, RESOURCES, RES_NAME,
 import { REASON_TEXT, starPercent, type CellStatus } from '../core/analysis';
 import { RESULT, hasOutput, links, price } from '../core/design';
 import * as E from '../core/edit';
-import { analysisOf, boost, emptyStore, startMaking, storeBlocked, storeTotal } from '../core/game';
+import { analysisOf, boost, emptyStore, storeBlocked, storeTotal } from '../core/game';
 import { recipeUnlocked } from '../core/tree';
 import { deviceName, useStore } from '../app/store';
 import { ResIcon, num } from './bits';
@@ -37,10 +37,6 @@ export function Popup({ main, x, y, cell }: { main: boolean; x: number; y: numbe
     <div class={`popup panel ${below ? 'below' : ''} ${isManualGen(d.kind) ? 'slim' : ''}`} style={px({ left, top: below ? top + cell + 8 : top - 8 })} data-testid="popup" onPointerDown={(e) => e.stopPropagation()}>
       {reason && <p class="bad">{reason}</p>}
       <h4>{deviceName(d)}{d.kind === 'warp' && <span class="tag">{d.design!.tier}단계</span>}{rt && isManualGen(d.kind) && <span class="tag">쌓임 {rt.queue.length} / {g.stats.output_queue}</span>}</h4>
-      {rt && isManualGen(d.kind) && (
-        <button class={`primary make ${pulse(s, 'make')}`} disabled={!!full || (rt.orders >= g.stats.make_queue && !g.stats.click_boost)} onClick={set(() => { boost(g, i); startMaking(g, i); })}>
-          <i style={{ width: `${rt.making >= 0 ? Math.min(100, rt.making * 100) : 0}%` }} /><span>{full ? '가득 쌓였다' : rt.making >= 0 ? `만드는 중${g.stats.make_queue > 1 ? ` ${rt.orders} / ${g.stats.make_queue}` : ''}` : '만들기'}</span>
-        </button>)}
       {rt && d.kind === 'manual_assembler' && <>
         <div class="slots">{[0, 1, 2].map((k) => <span key={k}>{rt.slots[k] && <ResIcon res={rt.slots[k]} size={26} />}</span>)}
           <b>{rt.crafting ? `${RES_NAME[rt.crafting]} 조립 중` : rt.slots.length ? '재료를 더 넣기' : '재료를 끌어 넣기'}</b></div>

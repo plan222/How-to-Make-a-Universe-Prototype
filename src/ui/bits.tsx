@@ -10,7 +10,7 @@ import { px } from './px';
 
 export const num = (x: number) => fmt(x, store.settings.notation);
 export function ResIcon({ res, size = 22 }: { res: CostRes; size?: number }) {
-  if (res === 'any_quark') return <span class="ri both"><ResIcon res="up_quark" size={size} /><ResIcon res="down_quark" size={size} /></span>;
+  if (res === 'any_nucleon') return <span class="ri both"><ResIcon res="proton" size={size} /><ResIcon res="neutron" size={size} /></span>;
   if (res === 'energy') return <svg class="ri" width={size} height={size} viewBox="0 0 24 24"><path d="M13.5 2 5 13.5h5.5L9 22l9.5-12.5H13z" fill="#ffd84a" /></svg>;
   const t = chipText(res);
   return t ? <span class="ri chip" style={px({ width: size * 0.92, height: size * 0.92, fontSize: size * 0.46, '--c': RES_COLOR[res] })}>{t}</span>

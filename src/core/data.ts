@@ -95,10 +95,11 @@ export const MANUAL_TIME = 1;
 export const BASIC_STORAGE_CAP = 100;
 /** 클릭 강화는 이 간격보다 자주 발동하지 않는다 */
 export const CLICK_INTERVAL = 0.1;
-/** 새 게임에 떠다니는 쿼크 */
-export const START_QUARKS = { up_quark: 10, down_quark: 5 } as const;
-/** 비용에만 쓰는 이름. any_quark 는 업 · 다운쿼크를 섞어 센다 */
-export type CostRes = Res | 'energy' | 'any_quark';
+/** 처음에 차례로 나타나 떠다니는 쿼크: 양성자 → 중성자 → 자유롭게.
+ *  마지막 묶음은 어떤 순서로 조립해도 3개 이상이 나와 첫 해금 5 E 에 닿는다 */
+export const WAVES = [{ up_quark: 2, down_quark: 1 }, { up_quark: 1, down_quark: 2 }, { up_quark: 6, down_quark: 6 }] as const;
+/** 비용에만 쓰는 이름. any_nucleon 은 양성자 · 중성자를 섞어 센다 */
+export type CostRes = Res | 'energy' | 'any_nucleon';
 export const BASE_STATS = {
   quark_production: 1, electron_production: 1, assembly_ratio: 1, carry_rate: 1, output_queue: 20, click_boost: 0, make_queue: 1,
   void_io_speed: 2, void_capacity: 1000, warp_interior_size: 3,

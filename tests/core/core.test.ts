@@ -132,27 +132,42 @@ describe('흐름', () => {
 describe('초반 시나리오 (PRD 10.1)', () => {
   const ASM = 45, p = E.mainPlace();
   const feed = (g: Game, res: string) => { const l = g.loose.find((x) => x.res === res)!; return dropLoose(g, l, 5.5, 4.5); };
-  const proton = (g: Game) => { for (const r of ['up_quark', 'up_quark', 'down_quark']) expect(feed(g, r)).toBe(true); run(g, 1.1); };
-  const five = () => { const g = newGame(); for (let i = 0; i < 5; i++) proton(g); return g; };
+  const make = (g: Game, ...q: string[]) => { for (const r of q) expect(feed(g, r)).toBe(true); run(g, 1.2); };
+  const P = ['up_quark', 'up_quark', 'down_quark'], N = ['up_quark', 'down_quark', 'down_quark'];
+  const left = (g: Game) => ['up_quark', 'down_quark'].map((r) => g.loose.filter((l) => l.res === r).length);
+  const five = () => { const g = newGame(); make(g, ...P); make(g, ...N); for (let i = 0; i < 3; i++) make(g, ...P); return g; };
   const ready = () => {
     const g = five();
     expect(buyNode(g, 'manual_quark_generator')).toBe(true);
     E.place(g, p, 33, { kind: 'manual_up', rot: 0 }); E.place(g, p, 53, { kind: 'manual_down', rot: 0 });
     return g;
   };
-  it('쿼크 15개로 양성자 5개 = 5 E. 첫 해금은 하나뿐이고 그 전에는 쓸 곳이 없다', () => {
+  it('양성자 → 중성자 → 자유 조립으로 5 E. 첫 해금은 하나뿐이고, 사면 남은 쿼크가 사라진다', () => {
     const g = newGame();
-    expect(g.loose.filter((l) => l.res === 'up_quark')).toHaveLength(10);
-    expect(g.loose.filter((l) => l.res === 'down_quark')).toHaveLength(5);
+    expect(left(g)).toEqual([2, 1]);
     expect(NODES.filter((n) => nodeState(g, n.id) !== 'locked').map((n) => n.id)).toEqual(['manual_quark_generator']);
     expect(E.place(g, p, 0, { kind: 'manual_up', rot: 0 })).toBe('locked');
-    for (let i = 0; i < 5; i++) proton(g);
-    expect(g.energy).toBe(5); expect(g.loose).toHaveLength(0);
+    make(g, ...P);
+    expect([g.rt[ASM]!.queue, left(g)]).toEqual([['proton'], [1, 2]]);
+    make(g, ...N);
+    expect([g.rt[ASM]!.queue, left(g)]).toEqual([['proton', 'neutron'], [6, 6]]);
+    for (let i = 0; i < 3; i++) make(g, ...P);
+    expect([g.energy, left(g)]).toEqual([5, [0, 3]]);
+    expect(buyNode(g, 'manual_quark_generator')).toBe(true);
+    run(g, 1);
+    expect(g.loose).toHaveLength(0);
   });
-  it('생성기 해금 전에는 중성자로 쿼크를 낭비할 수 없다', () => {
-    const g = newGame();
-    expect([feed(g, 'down_quark'), feed(g, 'down_quark')]).toEqual([true, false]);
-    expect(g.loose).toHaveLength(14);
+  it('마지막 묶음은 어떤 순서로 넣어도 5 E 에 닿는다', () => {
+    for (let seed = 0; seed < 64; seed++) {
+      const g = newGame();
+      make(g, ...P); make(g, ...N);
+      for (let i = 0; i < 40; i++) {
+        const first = (seed >> i % 6) & 1 ? 'up_quark' : 'down_quark', other = first === 'up_quark' ? 'down_quark' : 'up_quark';
+        for (const r of [first, other]) if (g.loose.some((l) => l.res === r) && feed(g, r)) break;
+        run(g, 0.4);
+      }
+      expect(g.energy, `순서 ${seed}`).toBeGreaterThanOrEqual(5);
+    }
   });
   it('떠다니는 쿼크는 판을 벗어나거나 장치 안에 들어가지 않는다', () => {
     const g = newGame();
@@ -176,12 +191,16 @@ describe('초반 시나리오 (PRD 10.1)', () => {
     expect(g.main.wires[0]).toMatchObject({ from: 33, to: 47 });
     expect(E.move(g, p, 47, 33)).toBe('occupied');
   });
-  it('기초 보관함은 아무 쿼크 10개로 산다. 첫 1대는 무료이고 생성기 · 조립기에서 받는다', () => {
+  it('기초 보관함은 양성자 · 중성자 10개로 산다. 첫 1대는 무료이고 생성기 · 조립기에서 받는다', () => {
     const g = ready();
-    for (let i = 0; i < 10; i++) { startMaking(g, i % 2 ? 33 : 53); run(g, 1.1); }
-    expect(g.energy).toBe(0);
+    for (let i = 0; i < 12; i++) { startMaking(g, 33); startMaking(g, 53); run(g, 1.1); }
+    expect(nodeState(g, 'basic_storage')).toBe('poor'); // 쿼크는 세지 않는다
+    g.rt[ASM]!.queue.push('neutron', 'neutron', 'neutron', 'proton', 'proton', 'proton');
+    g.rt[33]!.queue = []; g.rt[53]!.queue = [];
     expect(buyNode(g, 'basic_storage')).toBe(true);
-    expect(g.rt[33]!.queue.length + g.rt[53]!.queue.length).toBe(0);
+    expect(g.rt[ASM]!.queue).toHaveLength(1);
+    expect(g.energy).toBe(0);
+    g.rt[ASM]!.queue = Array(5).fill('proton');
     expect(E.place(g, p, 48, { kind: 'manual_storage', rot: 0 })).toBeNull();
     for (const f of [33, 53, ASM]) expect(E.connect(g, p, f, 48)).toBeNull();
     startMaking(g, 33); startMaking(g, 53); run(g, 10);
@@ -192,7 +211,7 @@ describe('초반 시나리오 (PRD 10.1)', () => {
     run(g, 6);
     expect(g.energy).toBe(1);
   });
-  it('한 칸에는 20개까지. 모두 가득 차도 쿼크 10개가 있으니 막히지 않는다', () => {
+  it('한 칸에는 20개까지. 모두 가득 차도 핵자가 10개 넘으니 막히지 않는다', () => {
     const g = ready();
     E.connect(g, p, 33, ASM); E.connect(g, p, 53, ASM);
     for (let i = 0; i < 4000; i++) { startMaking(g, 33); startMaking(g, 53); tick(g, 0.1); }
@@ -232,7 +251,7 @@ describe('초반 시나리오 (PRD 10.1)', () => {
   });
   it('첫 공개판 저장을 이어서 할 수 있다', () => {
     const s = JSON.parse(serialize(SCENARIOS.connect.make()));
-    s.version = 1; delete s.loose; s.levels = { connection: 1, manual_electron_generator: 1 };
+    s.version = 1; delete s.loose; delete s.wave; s.levels = { connection: 1, manual_electron_generator: 1 };
     for (const r of s.rt) if (r) { delete r.orders; delete r.crafting; }
     const g = deserialize(JSON.stringify(s));
     expect(g.levels).toMatchObject({ manual_quark_generator: 1, quark_queue: 1, manual_electron_generator: 1 });

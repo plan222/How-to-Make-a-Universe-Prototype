@@ -76,7 +76,7 @@ export function buildItems(g: Game, margin: number, hide: { cell: number; index:
     });
     if (d.kind === 'manual_assembler') rt.slots.forEach((res, k) => { const p = slotPos(k); out.push({ res, tile: item(res, ox + p.x, oy + p.y, p.s, k) }); });
   });
-  g.loose.forEach((l: Loose, i) => { if (!l.held) out.push({ res: l.res, tile: item(l.res, l.x + margin, l.y + margin, 0.42, i) }); });
+  g.loose.forEach((l: Loose, i) => { if (!l.held) out.push({ res: l.res, tile: item(l.res, l.x + margin, l.y + margin, 0.42 * (1 - (1 - Math.min(1, l.age / 0.5)) ** 3), i) }); });
   for (const f of g.flights) {
     const l = g.last.links.find((x) => x.from === f.from && x.to === f.to);
     const path = l ? route(g.main, l) : [center(g.main, f.from), center(g.main, f.to)];

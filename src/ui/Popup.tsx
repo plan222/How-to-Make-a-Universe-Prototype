@@ -45,9 +45,9 @@ export function Popup({ main, x, y, cell }: { main: boolean; x: number; y: numbe
         <div class="slots">{[0, 1, 2].map((k) => <span key={k}>{rt.slots[k] && <ResIcon res={rt.slots[k]} size={26} />}</span>)}
           <b>{rt.crafting ? `${RES_NAME[rt.crafting]} 조립 중` : rt.slots.length ? '재료를 더 넣기' : '재료를 끌어 넣기'}</b></div>
         <button class="make bar-only" disabled={rt.making < 0 || !g.stats.click_boost} onClick={set(() => boost(g, i))} aria-label="빨리 조립하기"><i style={{ width: `${rt.making >= 0 ? Math.min(100, rt.making * 100) : 0}%` }} /></button>
-        <p>쌓임 {rt.queue.length} / {g.stats.output_queue}{rt.slots.length > 0 && <button class="link" onClick={set(() => { rt.slots = []; })}>홈 비우기</button>}</p>
+        <p>쌓임 {rt.queue.length} / {g.stats.output_queue}{rt.slots.length > 0 && s.showPalette && <button class="link" onClick={set(() => { rt.slots = []; })}>홈 비우기</button>}</p>
         {full && <p class="note">가득 쌓여 멈췄다. 출력을 보관함에 잇는다</p>}
-        <p class="note">양성자 u u d{recipeUnlocked(g.levels, 'neutron') ? ' · 중성자 u d d' : ''}{recipeUnlocked(g.levels, 'hydrogen') ? ' · 수소 p e' : ''}</p>
+        <p class="note">양성자 u u d · 중성자 u d d{recipeUnlocked(g.levels, 'hydrogen') ? ' · 수소 p e' : ''}</p>
       </>}
       {rt && d.kind === 'manual_storage' && <p>담김 {num(storeTotal(rt))} / {BASIC_STORAGE_CAP}</p>}
       {d.kind === 'assembler' && <div class="recipes">{RECIPE_IDS.filter((r) => recipeUnlocked(g.levels, r)).map((r) => (

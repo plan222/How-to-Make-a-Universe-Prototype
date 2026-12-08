@@ -3,7 +3,7 @@ import type { Device } from '../core/design';
 
 /** 자원 색은 모든 화면에서 같다 (UI U7.1, 헬륨 이후는 ROADMAP B4) */
 export const RES_COLOR: Record<Res, string> = {
-  up_quark: '#3d8bff', down_quark: '#ff9a2e', electron: '#a56bff', proton: '#ff4d5a', neutron: '#9aa7b8', hydrogen: '#5fd4ff',
+  up_quark: '#ff9a2e', down_quark: '#3d8bff', electron: '#a56bff', proton: '#ff4d5a', neutron: '#9aa7b8', hydrogen: '#5fd4ff',
   helium: '#7df0c4', lithium: '#f08ad6', beryllium: '#8fd14f', boron: '#cf9a78', carbon: '#7486a8', nitrogen: '#2fb8a6',
   oxygen: '#f2809e', neon: '#cdf75a', magnesium: '#b4dca0', silicon: '#cdb58e', sulfur: '#b5c437', argon: '#6fe3d8',
   calcium: '#e6e0cf', titanium: '#8e9ad6', chromium: '#c27ae0', iron: '#c0705a',

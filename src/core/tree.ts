@@ -17,7 +17,7 @@ export function validateTree(d: TreeData): string[] {
   const errors: string[] = [];
   const ids = new Set(d.nodes.map((n) => n.id));
   if (ids.size !== d.nodes.length) errors.push('노드 id 가 겹친다');
-  const known = new Set<string>(['energy', 'any_quark', ...RESOURCES]);
+  const known = new Set<string>(['energy', 'any_nucleon', ...RESOURCES]);
   for (const n of d.nodes) {
     for (const r of [...n.requires.all, ...n.requires.any]) if (!ids.has(r.node)) errors.push(`${n.id}: 없는 선행 노드 ${r.node}`);
     for (const c of n.cost) {
@@ -72,9 +72,8 @@ export function computeStats(lv: Levels): Stats {
 }
 
 export const kindUnlocked = (lv: Levels, k: BasicKind) => { const n = KIND_NODE[k]; return !n || levelOf(lv, n) > 0; };
-/** 중성자는 생성기와 함께 열린다. 처음 쿼크 15개로 중성자를 만들면 첫 해금 5 E 를 모을 수 없다 */
 export const recipeUnlocked = (lv: Levels, r: Res) =>
-  r === 'proton' || (r === 'neutron' ? levelOf(lv, 'manual_quark_generator') > 0 : levelOf(lv, `recipe_${r}`) > 0);
+  r === 'proton' || r === 'neutron' || levelOf(lv, `recipe_${r}`) > 0;
 /** 철거는 초반 안내가 끝난 뒤에 열린다. 그 전에는 옮기기만 된다 */
 export const canDemolish = (lv: Levels) => levelOf(lv, 'quark_queue') > 0;
 export function maxTier(lv: Levels): number {

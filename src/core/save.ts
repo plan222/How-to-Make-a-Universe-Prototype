@@ -1,6 +1,6 @@
-import { RESOURCES, type Res } from './data';
+import { RESOURCES, WAVES, type Res } from './data';
 import { intern, type Design, type Device, type Grid, type Wire } from './design';
-import { applyLevels, makeGame, newRuntime, type Flight, type Game, type Loose, type Runtime } from './game';
+import { applyLevels, makeGame, newRuntime, nextWave, type Flight, type Game, type Loose, type Runtime } from './game';
 import { NODE } from './tree';
 
 export const SAVE_VERSION = 2;
@@ -15,6 +15,7 @@ interface Saved {
   rt: (Runtime | null)[];
   flights: Flight[];
   loose: Loose[];
+  wave?: number;
   energy: number; levels: Record<string, number>; void: Game['void']; nextBp: number; registered: Res[];
   pinned: string | null; time: number; endedAt: number | null;
 }
@@ -30,7 +31,7 @@ export function serialize(g: Game): string {
   };
   const s: Saved = {
     version: SAVE_VERSION, main: grid(g.main), blueprints: g.blueprints.map((b) => ({ id: b.id, name: b.name, design: ref(b.design) })),
-    designs, rt: g.rt, flights: g.flights, loose: g.loose.map((l) => ({ ...l, held: undefined })), energy: g.energy, levels: g.levels, void: g.void, nextBp: g.nextBp,
+    designs, rt: g.rt, flights: g.flights, loose: g.loose.map((l) => ({ ...l, held: undefined })), wave: g.wave, energy: g.energy, levels: g.levels, void: g.void, nextBp: g.nextBp,
     registered: g.registered, pinned: g.pinned, time: g.time, endedAt: g.endedAt,
   };
   return JSON.stringify(s);
@@ -67,11 +68,13 @@ export function deserialize(text: string): Game {
   const main = grid(s.main);
   const known = new Set<string>(RESOURCES);
   const g = makeGame({
-    main, rt: main.cells.map((c, i) => (c ? { ...newRuntime(), ...s.rt[i] } : null)), flights: s.flights ?? [], loose: s.loose ?? [], energy: s.energy,
+    main, rt: main.cells.map((c, i) => (c ? { ...newRuntime(), ...s.rt[i] } : null)), flights: s.flights ?? [], loose: s.loose ?? [], wave: s.wave ?? WAVES.length, energy: s.energy,
     levels: Object.fromEntries(Object.entries(s.levels).filter(([id]) => NODE[id])), void: s.void,
     blueprints: s.blueprints.map((b) => ({ id: b.id, name: b.name, design: made[b.design] })), nextBp: s.nextBp,
     registered: s.registered.filter((r) => known.has(r)), pinned: s.pinned && NODE[s.pinned] ? s.pinned : null, time: s.time, endedAt: s.endedAt,
   });
+  // 쿼크 15개로 시작하던 개발판 저장: 남은 쿼크로 5 E 에 못 닿을 수 있어 마지막 묶음을 다시 준다
+  if (s.wave === undefined && !g.levels.manual_quark_generator) { g.energy = Math.max(g.energy, 2); g.wave = WAVES.length - 1; nextWave(g); }
   applyLevels(g);
   g.events = [];
   return g;

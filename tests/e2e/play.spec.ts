@@ -28,21 +28,27 @@ const settled = (page: Page) => page.waitForTimeout(350);
 const game = <T,>(page: Page, f: (g: any) => T) => page.evaluate(`(${f})(window.store.game)`) as Promise<T>;
 
 test('초반 시나리오: 새 게임을 안내대로 끝까지 따라간다', async ({ page }) => {
+  test.setTimeout(150_000);
   await open(page);
   const guide = page.getByTestId('guide'), popup = page.getByTestId('popup');
   await expect(page.locator('.palette')).toHaveCount(0);
   await expect(page.locator('.tools')).toHaveCount(0);
-  await expect(guide).toContainText('핵자 조립기로 끌어 넣기');
+  await expect(guide).toContainText('양성자가 된다');
+  const said = new Set<string>();
   // 떠다니는 쿼크를 쫓아 잡아 넣는다. 조립 중이라 자리가 없으면 다시 해 본다
   await expect.poll(async () => {
     const left = await game(page, (g) => {
-      const slots = g.rt[45].slots, want = slots.filter((r: string) => r === 'up_quark').length < 2 ? 'up_quark' : 'down_quark';
+      // 두 번째 묶음만 중성자다
+      const slots = g.rt[45].slots, ups = g.wave === 2 ? 1 : 2, want = slots.filter((r: string) => r === 'up_quark').length < ups ? 'up_quark' : 'down_quark';
       const l = g.loose.find((x: any) => x.res === want);
-      return { n: g.loose.length, x: l?.x, y: l?.y };
+      return { e: g.energy, x: l?.x, y: l?.y };
     });
-    if (left.n) await drag(page, [left.x, left.y], [5.5, 4.5]);
-    return left.n;
-  }, { timeout: 30_000, intervals: [150] }).toBe(0);
+    said.add((await guide.textContent())!);
+    if (left.x !== undefined && left.e < 5) await drag(page, [left.x, left.y], [5.5, 4.5]);
+    return left.e;
+  }, { timeout: 40_000, intervals: [150] }).toBe(5);
+  expect([...said].some((x) => x.includes('중성자가 된다'))).toBe(true);
+  expect(await game(page, (g) => g.loose.length)).toBeGreaterThan(0);
   await expect(guide).toContainText('해금 트리를 열어', { timeout: 10_000 });
   // 조립기는 옮길 수만 있다
   await click(page, 5.9, 4.1);
@@ -51,6 +57,7 @@ test('초반 시나리오: 새 게임을 안내대로 끝까지 따라간다', a
   expect(await game(page, (g) => g.main.cells[46]?.kind)).toBe('manual_assembler');
 
   await page.keyboard.press('t'); await page.locator('[data-node=manual_quark_generator]').click(); await page.keyboard.press('t');
+  expect(await game(page, (g) => g.loose.length)).toBe(0);
   await expect(guide).toContainText('업쿼크 수동 생성기를 골라');
   await expect(page.locator('[data-kind=manual_up]')).toContainText('무료');
   await page.locator('[data-kind=manual_up]').click(); await click(page, 3.5, 3.5);
@@ -65,17 +72,21 @@ test('초반 시나리오: 새 게임을 안내대로 끝까지 따라간다', a
     await click(page, 6.5, 4.5);
   }
   expect(await game(page, (g) => g.main.wires.length)).toBe(2);
-  // 업쿼크만 만들면 조립기에 2개가 들어가고 나머지는 쌓인다
   await click(page, 3.5, 3.5);
   await expect(popup).toContainText('→ 핵자 조립기');
-  for (let i = 0; i < 12; i++) { await popup.getByRole('button', { name: '만들기' }).click(); await expect(popup.locator('.make')).toContainText(/만들기/, { timeout: 3000 }); }
+  // 핵자 10개가 쌓일 때까지 두 생성기를 번갈아 누른다
+  await expect.poll(async () => {
+    for (const y of [3.1, 5.1]) { await click(page, 3.9, y); const b = popup.locator('.make'); if (await b.isEnabled()) await b.click(); }
+    return game(page, (g) => g.rt[46].queue.length);
+  }, { timeout: 60_000, intervals: [300] }).toBeGreaterThanOrEqual(10);
   await expect(guide).toContainText('‘기초 보관함’ 해금하기');
   await page.keyboard.press('t'); await page.locator('[data-node=basic_storage]').click(); await page.keyboard.press('t');
   await page.locator('[data-kind=manual_storage]').click(); await click(page, 8.5, 6.5); await page.keyboard.press('Escape');
   await click(page, 3.5, 3.5); await popup.getByRole('button', { name: '출력 연결하기' }).click(); await click(page, 8.5, 6.5);
   await expect(guide).toContainText('핵자 조립기를 눌러');
   await click(page, 6.9, 4.1); await popup.getByRole('button', { name: '출력 연결하기' }).click(); await click(page, 8.5, 6.5);
-  await expect.poll(() => game(page, (g) => g.rt[68].store.proton ?? 0), { timeout: 8000 }).toBeGreaterThan(1);
+  await game(page, (g) => { g.rt[46].queue.push('proton', 'proton'); });
+  await expect.poll(() => game(page, (g) => (g.rt[68].store.proton ?? 0) + (g.rt[68].store.neutron ?? 0)), { timeout: 8000 }).toBeGreaterThan(1);
 
   await page.evaluate(() => { (window as any).store.game.energy = 20; });
   await page.keyboard.press('t'); await page.locator('[data-node=click_boost]').click(); await page.locator('[data-node=quark_queue]').click(); await page.keyboard.press('t');

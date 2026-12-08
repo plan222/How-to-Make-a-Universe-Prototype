@@ -1,6 +1,6 @@
 // 초반 안내. 지금 할 일 한 줄과 강조할 곳을 정한다 (PRD 10.1). 상태를 바꾸지 않는다.
 import { links } from '../core/design';
-import { quarkCount, type Game } from '../core/game';
+import { nucleonCount, type Game } from '../core/game';
 import { levelOf, nextCost, NODE } from '../core/tree';
 import type { Store } from '../app/store';
 
@@ -22,7 +22,9 @@ export function guide(s: Store): Guide | null {
   if (!has('manual_quark_generator')) {
     const need = energy('manual_quark_generator');
     if (g.energy >= need) return buy('manual_quark_generator');
-    return { text: `떠다니는 업쿼크(파랑) 2개와 다운쿼크(주황) 1개를 핵자 조립기로 끌어 넣기 — 에너지 ${Math.floor(g.energy)} / ${need}`, cells: asm };
+    if (g.wave === 1) return { text: g.loose.length ? '업쿼크(주황) 2개와 다운쿼크(파랑) 1개를 핵자 조립기로 끌어 넣기 — 양성자가 된다' : '양성자를 조립하는 중', cells: asm };
+    if (g.wave === 2) return { text: g.loose.length ? '이번에는 다운쿼크(파랑) 2개와 업쿼크(주황) 1개 — 중성자가 된다' : '중성자를 조립하는 중', cells: asm };
+    return { text: `양성자(업 2 · 다운 1)나 중성자(업 1 · 다운 2)를 더 조립해 에너지 모으기 — ${Math.floor(g.energy)} / ${need}`, cells: asm };
   }
   // 놓기
   for (const [kind, name] of [['manual_up', '업쿼크'], ['manual_down', '다운쿼크']] as const) {
@@ -44,9 +46,9 @@ export function guide(s: Store): Guide | null {
       const own = cellsOf(g, kind);
       if (asm.length && !own.some((i) => ls.some((l) => l.from === i))) return link(own, asm, name, '핵자 조립기');
     }
-    const n = quarkCount(g), need = energy('basic_storage');
+    const n = nucleonCount(g), need = energy('basic_storage');
     if (n >= need) return buy('basic_storage');
-    return { text: `생성기를 눌러 ‘만들기’. 쿼크를 ${need}개 쌓으면 기초 보관함을 연다 (${n} / ${need}) — 한쪽만 만들면 빨리 쌓인다`, cells: gens, ui: ['make'] };
+    return { text: `생성기를 눌러 쿼크 ‘만들기’. 양성자 · 중성자가 ${need}개 쌓이면 기초 보관함을 연다 — ${n} / ${need}`, cells: gens, ui: ['make'] };
   }
   const box = cellsOf(g, 'manual_storage');
   if (!has('quark_queue')) {

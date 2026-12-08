@@ -1,5 +1,5 @@
 import {
-  BASIC_STORAGE_CAP, CLICK_INTERVAL, MAIN_SIZE, MAKE_ENERGY, START_QUARKS, MANUAL_TIME, RECIPES, RECIPE_IDS, STAR_GOAL, GEN_RES, isManual, isManualGen,
+  BASIC_STORAGE_CAP, CLICK_INTERVAL, MAIN_SIZE, MAKE_ENERGY, WAVES, MANUAL_TIME, RECIPES, RECIPE_IDS, STAR_GOAL, GEN_RES, isManual, isManualGen,
   type Amounts, type CostRes, type Res, type Stats,
 } from './data';
 import { addAmounts, analyze, evaluate, type Env, type GridResult } from './analysis';
@@ -32,7 +32,7 @@ export interface Runtime {
 }
 export interface Flight { from: number; to: number; port: number; res: Res; t: number }
 /** 판 위를 떠다니는 쿼크. held 면 손에 잡혀 있다 */
-export interface Loose { res: Res; x: number; y: number; vx: number; vy: number; held?: boolean }
+export interface Loose { res: Res; x: number; y: number; vx: number; vy: number; age: number; held?: boolean }
 export interface Blueprint { id: number; name: string; design: Design }
 
 export type GameEvent =
@@ -51,6 +51,8 @@ export interface Game {
   rt: (Runtime | null)[];
   flights: Flight[];
   loose: Loose[];
+  /** 지금까지 나타난 쿼크 묶음 수 (WAVES) */
+  wave: number;
   void: Amounts;
   blueprints: Blueprint[];
   nextBp: number;
@@ -79,18 +81,25 @@ export const START_CELL = 45;
 export function newGame(): Game {
   const main = emptyGrid(MAIN_SIZE), cells = main.cells.slice();
   cells[START_CELL] = { kind: 'manual_assembler', rot: 0 };
-  const list: Res[] = (Object.entries(START_QUARKS) as [Res, number][]).flatMap(([r, n]) => Array<Res>(n).fill(r));
-  // 조립기를 둘러싸고 고르게 흩어 놓는다. 7 은 15 와 서로소라 두 색이 섞인다
-  const loose = list.map((res, i): Loose => {
-    const k = (i * 7) % list.length, a = k * 2.39996, d = 1.6 + 2.7 * Math.sqrt(k / list.length), v = a * 3 + 1;
-    return { res, x: 5.5 + Math.cos(a) * d, y: 4.5 + Math.sin(a) * d * 0.95, vx: Math.cos(v) * 0.3, vy: Math.sin(v) * 0.3 };
+  const g = makeGame({ main: { ...main, cells }, rt: cells.map((c) => (c ? newRuntime(true) : null)), wave: 0 });
+  nextWave(g);
+  return g;
+}
+/** 다음 쿼크 묶음을 판 가운데 둘레에 흩어 놓는다 */
+export function nextWave(g: Game) {
+  const w = WAVES[g.wave++];
+  // 번갈아 놓아 두 색이 섞이게 한다
+  const list: Res[] = [];
+  for (let i = 0; i < Math.max(w.up_quark, w.down_quark); i++) { if (i < w.up_quark) list.push('up_quark'); if (i < w.down_quark) list.push('down_quark'); }
+  g.loose = list.map((res, i): Loose => {
+    const a = (i / list.length) * Math.PI * 2 + g.wave, d = list.length > 3 && i % 2 ? 3.4 : 2.2, v = a * 3 + 1;
+    return { res, x: 5.5 + Math.cos(a) * d, y: 4.5 + Math.sin(a) * d, vx: Math.cos(v) * 0.3, vy: Math.sin(v) * 0.3, age: 0 };
   });
-  return makeGame({ main: { ...main, cells }, rt: cells.map((c) => (c ? newRuntime(true) : null)), loose });
 }
 export function makeGame(p: Partial<Game>): Game {
   const main = p.main ?? emptyGrid(MAIN_SIZE);
   const g: Game = {
-    energy: 0, levels: {}, main, rt: main.cells.map((c) => (c ? newRuntime() : null)), flights: [], loose: [], void: {},
+    energy: 0, levels: {}, main, rt: main.cells.map((c) => (c ? newRuntime() : null)), flights: [], loose: [], wave: WAVES.length, void: {},
     blueprints: [], nextBp: 1, registered: [], pinned: null, time: 0, endedAt: null,
     voidFull: false, last: null as unknown as GridResult, handIncome: 0, clickWait: 0, events: [], ...p,
     // 다른 게임을 펼쳐 넣어도 수치는 늘 레벨에서 나온다
@@ -198,9 +207,12 @@ export function dropLoose(g: Game, l: Loose, x: number, y: number): boolean {
   return true;
 }
 function tickLoose(g: Game, dt: number) {
+  // 앞 묶음을 모두 조립하면 다음 묶음이 나타난다
+  if (g.wave < WAVES.length && !g.loose.length && g.rt.every((x) => !x || (x.making < 0 && !x.slots.length))) nextWave(g);
   const n = g.main.size, r = 0.18;
   const solid = (x: number, y: number) => x < r || y < r || x > n - r || y > n - r || !!g.main.cells[Math.floor(y) * n + Math.floor(x)];
   for (const l of g.loose) {
+    l.age += dt;
     if (l.held) continue;
     // 장치에 부딪히면 튕긴다. 이미 장치 밑에 있으면 그대로 빠져나오게 둔다
     const stuck = solid(l.x, l.y);
@@ -347,12 +359,11 @@ export function bestStar(g: Game): { cell: number; amount: number; rate: number 
 }
 
 // ── 해금 트리 ──────────────────────────────────────
-const QUARKS: Res[] = ['up_quark', 'down_quark'];
-/** 떠다니는 것 + 장치에 쌓인 것 + 공허주머니와 보관함 */
-export const quarkCount = (g: Game) =>
-  g.loose.filter((l) => QUARKS.includes(l.res)).length + g.rt.reduce((s, x) => s + (x?.queue.filter((r) => QUARKS.includes(r)).length ?? 0), 0)
-  + QUARKS.reduce((s, r) => s + owned(g, r), 0);
-export const have = (g: Game, r: CostRes) => (r === 'energy' ? g.energy : r === 'any_quark' ? quarkCount(g) : owned(g, r));
+const NUCLEONS: Res[] = ['proton', 'neutron'];
+const nucleonsIn = (x: Runtime | null) => x?.queue.filter((r) => NUCLEONS.includes(r)).length ?? 0;
+/** 장치에 쌓인 것 + 공허주머니와 보관함 */
+export const nucleonCount = (g: Game) => g.rt.reduce((s, x) => s + nucleonsIn(x), 0) + NUCLEONS.reduce((s, r) => s + Math.floor(owned(g, r) + 1e-9), 0);
+export const have = (g: Game, r: CostRes) => (r === 'energy' ? g.energy : r === 'any_nucleon' ? nucleonCount(g) : owned(g, r));
 /** 공허주머니, 보관함 순서로 뺀다. 모자란 양을 돌려준다 */
 function payStored(g: Game, r: Res, amount: number): number {
   let left = amount;
@@ -362,18 +373,16 @@ function payStored(g: Game, r: Res, amount: number): number {
   }
   return left;
 }
-/** 많이 쌓인 장치부터 낱개를 쓰고, 떠다니는 것, 보관함 순서로 쓴다 */
-function payQuarks(g: Game, amount: number) {
+/** 많이 쌓인 장치부터 낱개를 쓰고, 모자라면 보관함에서 뺀다 */
+function payNucleons(g: Game, amount: number) {
   let left = amount;
   while (left >= 1) {
-    let best: Res[] | null = null, n = 0;
-    for (const x of g.rt) { const c = x?.queue.filter((r) => QUARKS.includes(r)).length ?? 0; if (c > n) { n = c; best = x!.queue; } }
+    const best = g.rt.reduce((a, x) => (nucleonsIn(x) > nucleonsIn(a) ? x : a), null);
     if (!best) break;
-    best.splice(best.findIndex((r) => QUARKS.includes(r)), 1);
+    best.queue.splice(best.queue.findIndex((r) => NUCLEONS.includes(r)), 1);
     left--;
   }
-  g.loose = g.loose.filter((l) => !(left >= 1 && QUARKS.includes(l.res) && left--));
-  for (const r of QUARKS) if (left > 0) left = payStored(g, r, left);
+  for (const r of NUCLEONS) if (left > 0) left = payStored(g, r, left);
 }
 const enough = (a: number, b: number) => a >= b * (1 - 1e-12);
 
@@ -388,12 +397,14 @@ export function buyNode(g: Game, id: string): boolean {
   if (nodeState(g, id) !== 'ready') return false;
   for (const c of nextCost(g.levels, NODE[id])!) {
     if (c.res === 'energy') g.energy = Math.max(0, g.energy - c.amount);
-    else if (c.res === 'any_quark') payQuarks(g, c.amount);
+    else if (c.res === 'any_nucleon') payNucleons(g, c.amount);
     else payStored(g, c.res, c.amount);
   }
   g.levels = { ...g.levels, [id]: levelOf(g.levels, id) + 1 };
   if (g.pinned === id && nextCost(g.levels, NODE[id]) === null) g.pinned = null;
   applyLevels(g);
+  // 이제 쿼크는 생성기가 만든다
+  if (id === 'manual_quark_generator') { g.loose = []; g.wave = WAVES.length; }
   g.events.push({ type: 'unlock', node: id });
   return true;
 }

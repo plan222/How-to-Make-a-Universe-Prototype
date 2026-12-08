@@ -2,7 +2,7 @@
 import { GEN_RES, RECIPES, RES_NAME, isManual, type BasicKind, type Res } from './data';
 import { analyze, outResAt } from './analysis';
 import {
-  RESULT, emptyDesign, fits, hasOutput, hasStar, hasStorage, inPorts, intern, links, price, supplyId, supplyPort,
+  RESULT, emptyDesign, fits, hasOutput, hasStar, hasStorage, inPorts, intern, links, outSide, portSide, price, supplyCell, supplyId, supplyPort,
   type Design, type Device, type Grid, type Wire,
 } from './design';
 import { envOf, newRuntime, refresh, storeBlocked, tierOf, type Blueprint, type Game } from './game';
@@ -145,6 +145,14 @@ export function setSupply(g: Game, p: Place, port: number, res: Res | null) {
 }
 
 // ── 선 ────────────────────────────────────────────
+const DIR = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+/** 출력에서 입력 포트까지 가로 · 세로로 잰 거리 */
+function reach(grid: Grid, from: number, to: number, port: number): number {
+  const edge = (i: number, side: number) => [(i % grid.size) + DIR[side][0] / 2, Math.floor(i / grid.size) + DIR[side][1] / 2];
+  const a = from >= 0 ? edge(from, outSide(grid.cells[from]!)) : edge(supplyCell(grid.size, supplyPort(from)), [0, 2, 3][supplyPort(from)]);
+  const b = edge(to, portSide(grid.cells[to]!, port));
+  return Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]);
+}
 /** from 에서 to 로 이을 포트를 고른다. 이을 수 없으면 이유를 돌려준다 */
 export function pickPort(g: Game, grid: Grid, from: number, to: number, prefer = -1): { port: number } | { error: string } {
   const src = from >= 0 ? grid.cells[from] : null;
@@ -152,7 +160,11 @@ export function pickPort(g: Game, grid: Grid, from: number, to: number, prefer =
   if (from >= 0 ? !src || !hasOutput(src) : !grid.supply?.[supplyPort(from)]) return { error: '내보내는 것이 없다' };
   const env = envOf(g);
   const all = links(grid);
-  if (all.some((l) => l.from === from && l.to === to)) return { error: '이미 이어져 있다' };
+  // 기초 보관함에는 여러 종류가 들어 있어, 조립기의 입력마다 따로 이을 수 있다
+  const dstKind = to >= 0 ? grid.cells[to]?.kind : undefined;
+  const many = src?.kind === 'manual_storage' && (dstKind === 'manual_assembler' || dstKind === 'assembler');
+  const linked = all.filter((l) => l.from === from && l.to === to);
+  if (linked.length && !many) return { error: '이미 이어져 있다' };
   const handMade = !!src && isManual(src.kind);
   const resOf = (f: number) => (f >= 0 && grid.cells[f] && GEN_RES[grid.cells[f]!.kind]) || outResAt(grid, f, env);
   const res = resOf(from);
@@ -166,13 +178,16 @@ export function pickPort(g: Game, grid: Grid, from: number, to: number, prefer =
   if (dst.kind === 'assembler' && dst.recipe && res && !RECIPES[dst.recipe]![res]) return { error: `${RES_NAME[dst.recipe]} 조합법에 없는 재료다` };
   if (dst.kind === 'star' && res && res !== 'hydrogen') return { error: '수소만 받는다' };
   if (dst.kind === 'void_in' || dst.kind === 'manual_storage') return { port: ports[0] };
-  // 낱개로 받는 조립기는 입력을 가리지 않는다
-  if (handMade && dst.kind === 'manual_assembler') return { port: ports.includes(prefer) ? prefer : ports.find((q) => !all.some((l) => l.to === to && l.port === q)) ?? ports[0] };
-  const feeds = (q: number) => all.filter((l) => l.to === to && l.port === q && !l.auto).map((l) => resOf(l.from)).filter((r) => r);
-  const ok = ports.filter((q) => (dst.kind === 'warp' ? !res || dst.design!.supply[q] === res : true) && feeds(q).every((r) => r === res || (!res && handMade)));
+  const left = ports.filter((q) => !linked.some((l) => l.port === q));
+  if (!left.length) return { error: '이미 이어져 있다' };
+  // 먼저 이어진 종류가 그 입력을 차지한다
+  const feeds = (q: number) => all.filter((l) => l.to === to && l.port === q && !l.auto).map((l) => resOf(l.from) ?? (grid === g.main ? g.rt[to]!.lock[q] : null)).filter((r) => r);
+  const touching = (q: number) => all.some((l) => l.to === to && l.port === q && l.auto && resOf(l.from) !== res);
+  const ok = left.filter((q) => (dst.kind === 'warp' ? !res || dst.design!.supply[q] === res : true) && feeds(q).every((r) => r === res || (!res && handMade)));
   if (!ok.length) return { error: dst.kind === 'warp' ? '이 자원을 받는 공급이 없다' : '한 입력에는 같은 종류만 이을 수 있다' };
-  if (ok.includes(prefer)) return { port: prefer };
-  return { port: ok.find((q) => res && feeds(q).includes(res)) ?? ok.find((q) => !feeds(q).length && !all.some((l) => l.to === to && l.port === q)) ?? ok[0] };
+  if (ok.includes(prefer) && !touching(prefer)) return { port: prefer };
+  const free = ok.filter((q) => !all.some((l) => l.to === to && l.port === q)).sort((a, b) => reach(grid, from, to, a) - reach(grid, from, to, b));
+  return { port: ok.find((q) => res && feeds(q).includes(res)) ?? free[0] ?? ok[0] };
 }
 export function connect(g: Game, p: Place, from: number, to: number, prefer = -1): string | null {
   const grid = gridAt(g, p);
@@ -183,8 +198,8 @@ export function connect(g: Game, p: Place, from: number, to: number, prefer = -1
 }
 export function disconnect(g: Game, p: Place, w: Wire) {
   const grid = gridAt(g, p);
-  put(g, p, { ...grid, wires: grid.wires.filter((x) => !(x.from === w.from && x.to === w.to)) });
-  if (isMain(p)) g.flights = g.flights.filter((f) => !(f.from === w.from && f.to === w.to));
+  put(g, p, { ...grid, wires: grid.wires.filter((x) => !(x.from === w.from && x.to === w.to && x.port === w.port)) });
+  if (isMain(p)) g.flights = g.flights.filter((f) => !(f.from === w.from && f.to === w.to && f.port === w.port));
 }
 /** 아직 이어지지 않은 출력을 모두 결과로 잇는다 */
 export function connectRest(g: Game, p: Place): number {

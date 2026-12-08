@@ -10,6 +10,7 @@ import * as E from '../../src/core/edit';
 import { deserialize, serialize } from '../../src/core/save';
 import { share } from '../../src/core/solver';
 import { NODES, computeStats, validateTree, type TreeData } from '../../src/core/tree';
+import { route } from '../../src/ui/scene';
 import { Builder, SCENARIOS, hydrogenDesign, levelsFor, stack } from '../../src/app/scenarios';
 
 const env = (s: Partial<Stats> = {}): Env => ({ ...BASE_STATS, voidFull: false, ...s });
@@ -207,9 +208,56 @@ describe('초반 시나리오 (PRD 10.1)', () => {
     expect(g.rt[48]!.store).toEqual({ up_quark: 1, down_quark: 1, proton: 5 });
     // 보관함에서 조립기로 되돌려 쓸 수도 있다
     g.rt[48]!.store = { up_quark: 2, down_quark: 1 };
+    // 선 하나는 한 종류만 나르니 입력마다 따로 잇는다
+    expect(E.connect(g, p, 48, ASM)).toBeNull();
+    run(g, 6);
+    expect([g.energy, g.rt[48]!.store]).toEqual([0, { down_quark: 1 }]);
     expect(E.connect(g, p, 48, ASM)).toBeNull();
     run(g, 6);
     expect(g.energy).toBe(1);
+    expect(new Set(g.main.wires.filter((w) => w.from === 48).map((w) => w.port)).size).toBe(2);
+    E.disconnect(g, p, g.main.wires.find((w) => w.from === 48)!);
+    expect(g.main.wires.filter((w) => w.from === 48)).toHaveLength(1);
+    expect(Object.keys(g.rt[ASM]!.lock)).toHaveLength(1);
+  });
+  /** 왼쪽에 업 2 · 다운 2, 한 칸 건너 조립기 */
+  const column = () => {
+    const g = makeGame({ ...SCENARIOS.generators.make(), levels: levelsFor('quark_queue'), energy: 1000 });
+    g.main = { ...g.main, wires: [] };
+    E.remove(g, p, [33, 53]);
+    [23, 33, 43, 53].forEach((c, i) => E.place(g, p, c, { kind: i < 2 ? 'manual_up' : 'manual_down', rot: 0 }));
+    E.move(g, p, ASM, 35);
+    return g;
+  };
+  const portsOf = (g: Game) => Object.fromEntries(g.main.wires.map((w) => [w.from, w.port]));
+  it('입력 하나는 먼저 이은 종류가 차지한다', () => {
+    const g = column();
+    for (const c of [33, 23, 43, 53]) expect(E.connect(g, p, c, 35, 2)).toBeNull(); // 모두 왼쪽 입력을 겨눈다
+    const w = portsOf(g);
+    expect([w[33], w[23]]).toEqual([2, 2]);
+    expect(w[43]).toBe(w[53]);
+    expect(w[43]).not.toBe(2);
+    // 세 입력이 다 차면 다른 종류는 이을 수 없다
+    const h = column();
+    h.main = { ...h.main, wires: [0, 1, 2].map((port) => ({ from: [23, 33, 43][port], to: 35, port })) };
+    h.levels = levelsFor('recipe_hydrogen'); E.place(h, p, 63, { kind: 'manual_electron', rot: 0 });
+    expect(E.connect(h, p, 63, 35)).toContain('같은 종류만');
+  });
+  it('한 입력에 섞어 이어 둔 저장은 선을 나눠 연다', () => {
+    const g = column();
+    g.main = { ...g.main, wires: [[23, 0], [33, 1], [43, 2], [53, 0]].map(([from, port]) => ({ from, to: 35, port })) };
+    expect(portsOf(deserialize(serialize(g)))).toEqual({ 23: 0, 33: 1, 43: 2, 53: 2 });
+  });
+  it('핵자 조립기는 종류마다 6개까지 더 받아 두고, 조립 칸이 비면 올린다', () => {
+    const g = column();
+    for (const c of [33, 43]) { E.connect(g, p, c, 35); g.rt[c]!.queue = Array(12).fill(c === 33 ? 'up_quark' : 'down_quark'); }
+    g.rt[43]!.queue = [];
+    run(g, 15);
+    expect([g.rt[35]!.slots.length, g.rt[35]!.stock.length, g.rt[33]!.queue.length]).toEqual([2, 6, 4]);
+    g.rt[43]!.queue = Array(4).fill('down_quark'); // 업쿼크가 가득해도 다운쿼크 자리는 따로 있다
+    run(g, 12);
+    expect(g.energy - 1000 + 40).toBe(4);
+    expect(deserialize(serialize(g)).rt[35]!.stock).toEqual(g.rt[35]!.stock);
   });
   it('한 칸에는 20개까지. 모두 가득 차도 핵자가 10개 넘으니 막히지 않는다', () => {
     const g = ready();
@@ -278,6 +326,25 @@ describe('초반 시나리오 (PRD 10.1)', () => {
     put(4, { kind: 'assembler', rot: 0, recipe: 'proton' }); put(6, { kind: 'void_in', rot: 0 });
     for (const [a, b] of [[0, 4], [1, 4], [2, 4], [4, 6]]) expect(E.connect(g, p, a, b)).toBeNull();
     buy('warp_1');
+  });
+});
+
+describe('선의 경로 (UI U5.3)', () => {
+  const b = (...cells: number[]) => { const x = new Builder(10); for (const c of cells) x.add({ kind: 'manual_assembler' }, c); return x.grid(); };
+  const bends = (p: { x: number; y: number }[]) => p.length - 2;
+  it('같은 줄이면 곧게, 대각선이면 두 번만 꺾고 위아래로 벗어나지 않는다', () => {
+    const straight = route(b(33, 36), { from: 33, to: 36, port: 2 });
+    expect(bends(straight)).toBe(0);
+    expect(straight.every((q) => q.y === 3.5)).toBe(true);
+    // 숫자패드 1 → 6
+    const z = route(b(53, 45), { from: 53, to: 45, port: 2 });
+    expect(bends(z)).toBe(2);
+    expect(z.every((q) => q.y >= 4.5 && q.y <= 5.5)).toBe(true);
+  });
+  it('사이에 장치가 있으면 돌아간다', () => {
+    const p = route(b(33, 34, 36), { from: 33, to: 36, port: 2 });
+    expect(bends(p)).toBeGreaterThan(0);
+    for (let i = 1; i < p.length; i++) if (p[i].y === 3.5 && p[i - 1].y === 3.5) expect(Math.min(p[i].x, p[i - 1].x) >= 5 || Math.max(p[i].x, p[i - 1].x) <= 4.1).toBe(true);
   });
 });
 

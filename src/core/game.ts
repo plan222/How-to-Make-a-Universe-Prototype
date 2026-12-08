@@ -1,9 +1,9 @@
 import {
-  BASIC_STORAGE_CAP, CLICK_INTERVAL, MAIN_SIZE, MAKE_ENERGY, WAVES, MANUAL_TIME, RECIPES, RECIPE_IDS, STAR_GOAL, GEN_RES, isManual, isManualGen,
+  ASSEMBLER_STOCK, BASIC_STORAGE_CAP, CLICK_INTERVAL, MAIN_SIZE, MAKE_ENERGY, WAVES, MANUAL_TIME, RECIPES, RECIPE_IDS, STAR_GOAL, GEN_RES, isManual, isManualGen,
   type Amounts, type CostRes, type Res, type Stats,
 } from './data';
 import { addAmounts, analyze, evaluate, type Env, type GridResult } from './analysis';
-import { emptyGrid, expandDesign, hasStar, hasStorage, links, type Design, type Device, type Grid } from './design';
+import { emptyGrid, expandDesign, hasStar, hasStorage, type Design, type Device, type Grid } from './design';
 import { NODE, computeStats, levelOf, maxTier, nextCost, recipeUnlocked, requirementsMet, NODES, type Levels } from './tree';
 
 /** 메인 판에 놓인 장치 하나의 살아 있는 상태 */
@@ -19,6 +19,10 @@ export interface Runtime {
   crafting: Res | null;
   /** 수동 조립기 홈에 든 재료 */
   slots: Res[];
+  /** 수동 조립기에서 조립 칸이 비기를 기다리는 재료 */
+  stock: Res[];
+  /** 여러 종류를 내는 장치가 이어진 입력이 맡은 종류. 처음 들어온 것으로 정해지고 선을 끊으면 풀린다 */
+  lock: Record<number, Res>;
   /** 자동 흐름에서 수동 조립기로 들어오는 중인, 아직 한 개가 안 된 양 */
   part: Amounts;
   /** 자동 장치가 낱개로 받아 둔 재료 */
@@ -72,7 +76,7 @@ export interface Game {
 }
 
 export const newRuntime = (free = false): Runtime => ({
-  free, queue: [], making: -1, orders: 0, crafting: null, slots: [], part: {}, buf: {}, store: {}, star: 0, wait: 0, turn: 0,
+  free, queue: [], making: -1, orders: 0, crafting: null, slots: [], stock: [], lock: {}, part: {}, buf: {}, store: {}, star: 0, wait: 0, turn: 0,
 });
 
 /** 시작 조립기 자리 (판 가운데) */
@@ -133,6 +137,27 @@ const slotsUsable = (g: Game, slots: Res[]) => {
   return HAND_RECIPES.some((r) => recipeUnlocked(g.levels, r) && Object.entries(c).every(([k, n]) => (RECIPES[r]![k as Res] ?? 0) >= n));
 };
 
+/** 기다리던 재료를 온 순서대로 조립 칸에 올린다 */
+function loadSlots(g: Game, rt: Runtime) {
+  if (!rt.stock.length) return;
+  rt.stock = rt.stock.filter((r) => { if (!slotsUsable(g, [...rt.slots, r])) return true; rt.slots.push(r); return false; });
+  if (slotRecipe(g, rt.slots)) return;
+  // 칸에 든 것으로는 완성이 안 돼도, 기다리는 것까지 합쳐 되는 조합이 있으면 바꿔 올린다
+  const pool = [...rt.slots, ...rt.stock], c = countOf(pool);
+  const r = HAND_RECIPES.find((x) => recipeUnlocked(g.levels, x) && Object.entries(RECIPES[x]!).every(([k, n]) => (c[k as Res] ?? 0) >= n));
+  if (!r) return;
+  rt.slots = Object.entries(RECIPES[r]!).flatMap(([k, n]) => Array<Res>(n).fill(k as Res));
+  for (const x of rt.slots) pool.splice(pool.indexOf(x), 1);
+  rt.stock = pool;
+}
+export const emptySlots = (g: Game, cell: number) => { const rt = g.rt[cell]; if (rt) { rt.slots = []; rt.stock = []; } };
+
+/** 입력 하나에 한 종류만 받는 장치. 그 밖은 종류를 가리지 않거나(기초 보관함 · 공허주머니) 스스로 거른다 */
+const oneKind = (d: Device | null) => d?.kind === 'manual_assembler' || d?.kind === 'assembler';
+/** 이 입력을 차지한 종류 */
+export const portKind = (g: Game, to: number, port: number): Res | null =>
+  g.last.links.find((l) => l.to === to && l.port === port && !l.bad && l.res)?.res ?? g.rt[to]?.lock[port] ?? null;
+
 /** 낱개 하나를 받을 수 있는가. 날아오는 중인 것도 자리를 차지한다 */
 export function acceptsItem(g: Game, cell: number, res: Res, port = -1): boolean {
   const d = g.main.cells[cell], rt = g.rt[cell];
@@ -140,7 +165,8 @@ export function acceptsItem(g: Game, cell: number, res: Res, port = -1): boolean
   const coming = g.flights.filter((f) => f.to === cell);
   switch (d.kind) {
     case 'manual_assembler':
-      return slotsUsable(g, [...rt.slots, ...coming.map((f) => f.res), res]);
+      return slotsUsable(g, [...rt.slots, ...rt.stock, ...coming.map((f) => f.res), res])
+        || (slotsUsable(g, [res]) && [...rt.stock, ...coming.map((f) => f.res)].filter((r) => r === res).length < ASSEMBLER_STOCK);
     case 'assembler': {
       const need = d.recipe && RECIPES[d.recipe]![res];
       return !!need && (rt.buf[res] ?? 0) + coming.filter((f) => f.res === res).length + 1 <= need * 2;
@@ -159,7 +185,7 @@ export function acceptsItem(g: Game, cell: number, res: Res, port = -1): boolean
 export function giveItem(g: Game, cell: number, res: Res, port = -1) {
   const d = g.main.cells[cell]!, rt = g.rt[cell]!;
   const inc = (o: Record<string, number>, k: string) => { o[k] = (o[k] ?? 0) + 1; };
-  if (d.kind === 'manual_assembler') rt.slots.push(res);
+  if (d.kind === 'manual_assembler') { rt.stock.push(res); loadSlots(g, rt); }
   else if (d.kind === 'assembler') inc(rt.buf, res);
   else if (d.kind === 'void_in') addAmounts(g.void, { [res]: 1 }, 1);
   else if (d.kind === 'storage' || d.kind === 'manual_storage') addAmounts(rt.store, { [res]: 1 }, 1);
@@ -208,7 +234,7 @@ export function dropLoose(g: Game, l: Loose, x: number, y: number): boolean {
 }
 function tickLoose(g: Game, dt: number) {
   // 앞 묶음을 모두 조립하면 다음 묶음이 나타난다
-  if (g.wave < WAVES.length && !g.loose.length && g.rt.every((x) => !x || (x.making < 0 && !x.slots.length))) nextWave(g);
+  if (g.wave < WAVES.length && !g.loose.length && g.rt.every((x) => !x || (x.making < 0 && !x.slots.length && !x.stock.length))) nextWave(g);
   const n = g.main.size, r = 0.18;
   const solid = (x: number, y: number) => x < r || y < r || x > n - r || y > n - r || !!g.main.cells[Math.floor(y) * n + Math.floor(x)];
   for (const l of g.loose) {
@@ -243,6 +269,7 @@ function tickManual(g: Game, dt: number): number {
   g.main.cells.forEach((d, i) => {
     if (!d || !isManual(d.kind)) return;
     const rt = g.rt[i]!;
+    if (d.kind === 'manual_assembler') loadSlots(g, rt);
     if (rt.making < 0 && rt.queue.length < cap) {
       const ready = d.kind === 'manual_assembler' ? slotRecipe(g, rt.slots) : null;
       if (ready) { rt.crafting = ready; rt.slots = []; rt.making = 0; } else if (rt.orders > 0) rt.making = 0;
@@ -267,11 +294,15 @@ function tickManual(g: Game, dt: number): number {
     if (rt.wait > 0) return;
     const items = d.kind === 'manual_storage' ? (Object.keys(rt.store) as Res[]).filter((r) => rt.store[r]! >= 1 - 1e-9) : [...new Set(rt.queue)];
     if (!items.length) return;
-    const out = links(g.main).filter((l) => l.from === i);
+    const out = g.last.links.filter((l) => l.from === i && !l.bad);
     for (let k = 0; k < out.length; k++) {
       const l = out[(rt.turn + k) % out.length];
-      const res = items.find((r) => acceptsItem(g, l.to, r, l.port));
+      const one = oneKind(g.main.cells[l.to]), kind = one ? portKind(g, l.to, l.port) : null;
+      const can = items.filter((r) => (!kind || r === kind) && acceptsItem(g, l.to, r, l.port));
+      // 아직 정해지지 않은 입력은 다른 입력이 맡지 않은 종류부터 맡는다
+      const res = (one && !kind && can.find((r) => ![0, 1, 2].some((p) => portKind(g, l.to, p) === r))) || can[0];
       if (!res) continue;
+      if (one && !kind) g.rt[l.to]!.lock[l.port] = res;
       takeItem(rt, res);
       g.flights.push({ from: i, to: l.to, port: l.port, res, t: 0 });
       rt.turn = (rt.turn + k + 1) % out.length;
@@ -305,6 +336,16 @@ export function refresh(g: Game, dt = 0.05) {
       }
       return w;
     },
+  });
+  // 여러 종류를 내는 장치의 선도 맡은 종류가 정해지면 그 색을 띤다. 이어진 선이 없어진 입력은 풀린다
+  g.main.cells.forEach((d, i) => {
+    const lock = g.rt[i]?.lock;
+    if (!oneKind(d) || !lock) return;
+    for (const p of [0, 1, 2]) {
+      const ls = g.last.links.filter((l) => l.to === i && l.port === p), open = ls.filter((l) => !l.res);
+      if (!open.length) delete lock[p];
+      else { const kind = portKind(g, i, p); for (const l of open) l.res = kind; }
+    }
   });
 }
 

@@ -137,14 +137,15 @@ export function links(g: Grid): Link[] {
     if (q !== undefined) out.push({ from: supplyId(p), to: c, port: q, auto: true });
   });
   // 손으로 이은 선이 같은 두 장치의 자동 연결을 대신한다
-  const made = new Map<string, Link>();
+  const made = new Map<string, Link>(), pairs = new Set<string>();
   for (const w of g.wires) {
     const a = w.from >= 0 ? g.cells[w.from] : g.supply?.[supplyPort(w.from)];
     const b = w.to >= 0 ? g.cells[w.to] : w.to === RESULT && g.tier !== undefined;
     if (!a || !b || (w.to >= 0 && !inPorts(g.cells[w.to]!).includes(w.port))) continue;
-    made.set(`${w.from},${w.to}`, { ...w, auto: false });
+    made.set(`${w.from},${w.to},${w.port}`, { ...w, auto: false });
+    pairs.add(`${w.from},${w.to}`);
   }
-  const all = [...out.filter((l) => !made.has(`${l.from},${l.to}`)), ...made.values()];
+  const all = [...out.filter((l) => !pairs.has(`${l.from},${l.to}`)), ...made.values()];
   linkCache.set(g, all);
   return all;
 }

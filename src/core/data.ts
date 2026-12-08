@@ -93,6 +93,8 @@ export const STAR_GOAL = 1e57;
 export const MANUAL_TIME = 1;
 /** 기초 보관함 한 대에 들어가는 낱개 수 */
 export const BASIC_STORAGE_CAP = 100;
+/** 핵자 조립기가 조립 칸 말고 더 받아 두는 재료 수. 종류마다 따로 세어 한 종류가 자리를 다 차지하지 않는다 */
+export const ASSEMBLER_STOCK = 6;
 /** 클릭 강화는 이 간격보다 자주 발동하지 않는다 */
 export const CLICK_INTERVAL = 0.1;
 /** 처음에 차례로 나타나 떠다니는 쿼크: 양성자 → 중성자 → 자유롭게.

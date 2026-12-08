@@ -1,5 +1,6 @@
-import { RESOURCES, WAVES, type Res } from './data';
-import { intern, type Design, type Device, type Grid, type Wire } from './design';
+import { outResAt } from './analysis';
+import { BASE_STATS, RESOURCES, WAVES, type Res } from './data';
+import { inPorts, intern, type Design, type Device, type Grid, type Wire } from './design';
 import { applyLevels, makeGame, newRuntime, nextWave, type Flight, type Game, type Loose, type Runtime } from './game';
 import { NODE } from './tree';
 
@@ -46,6 +47,27 @@ function upgradeV1(s: Saved) {
   s.version = 2;
 }
 
+/** 핵자 조립기의 한 입력에 여러 종류를 이을 수 있던 저장: 나중에 이은 선을 같은 종류의 입력이나 빈 입력으로 옮긴다 */
+function splitPorts(main: Grid): Grid {
+  const kind = new Map<string, Res>(), used = new Set<string>(), clash: number[] = [];
+  const wires = main.wires.map((w) => ({ ...w }));
+  const resOf = (w: Wire) => outResAt(main, w.from, { ...BASE_STATS, voidFull: false });
+  wires.forEach((w, i) => {
+    if (main.cells[w.to]?.kind !== 'manual_assembler') return;
+    const key = `${w.to},${w.port}`, r = resOf(w);
+    if (r && (kind.get(key) ?? r) !== r) { clash.push(i); return; }
+    used.add(key);
+    if (r) kind.set(key, r);
+  });
+  for (const i of clash) {
+    const w = wires[i], r = resOf(w)!, ports = inPorts(main.cells[w.to]!);
+    const p = ports.find((q) => kind.get(`${w.to},${q}`) === r) ?? ports.find((q) => !used.has(`${w.to},${q}`));
+    if (p === undefined) continue;
+    w.port = p; used.add(`${w.to},${p}`); kind.set(`${w.to},${p}`, r);
+  }
+  return clash.length ? { ...main, wires } : main;
+}
+
 /** 읽을 수 없으면 예외를 던진다 */
 export function deserialize(text: string): Game {
   const s = JSON.parse(text) as Saved;
@@ -65,7 +87,7 @@ export function deserialize(text: string): Game {
     };
   };
   for (const d of s.designs) made.push(intern(grid(d) as Design));
-  const main = grid(s.main);
+  const main = splitPorts(grid(s.main));
   const known = new Set<string>(RESOURCES);
   const g = makeGame({
     main, rt: main.cells.map((c, i) => (c ? { ...newRuntime(), ...s.rt[i] } : null)), flights: s.flights ?? [], loose: s.loose ?? [], wave: s.wave ?? WAVES.length, energy: s.energy,

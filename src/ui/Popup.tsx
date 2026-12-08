@@ -1,8 +1,8 @@
-import { BASIC_STORAGE_CAP, KIND_NAME, RECIPES, RECIPE_IDS, RESOURCES, RES_NAME, SYMBOL, isManualGen, type Res } from '../core/data';
+import { ASSEMBLER_STOCK, BASIC_STORAGE_CAP, KIND_NAME, RECIPES, RECIPE_IDS, RESOURCES, RES_NAME, SYMBOL, isManualGen, type Res } from '../core/data';
 import { REASON_TEXT, starPercent, type CellStatus } from '../core/analysis';
 import { RESULT, hasOutput, links, price } from '../core/design';
 import * as E from '../core/edit';
-import { analysisOf, boost, emptyStore, storeBlocked, storeTotal } from '../core/game';
+import { analysisOf, boost, emptySlots, emptyStore, portKind, storeBlocked, storeTotal } from '../core/game';
 import { recipeUnlocked } from '../core/tree';
 import { deviceName, useStore } from '../app/store';
 import { ResIcon, num } from './bits';
@@ -41,7 +41,8 @@ export function Popup({ main, x, y, cell }: { main: boolean; x: number; y: numbe
         <div class="slots">{[0, 1, 2].map((k) => <span key={k}>{rt.slots[k] && <ResIcon res={rt.slots[k]} size={26} />}</span>)}
           <b>{rt.crafting ? `${RES_NAME[rt.crafting]} 조립 중` : rt.slots.length ? '재료를 더 넣기' : '재료를 끌어 넣기'}</b></div>
         <button class="make bar-only" disabled={rt.making < 0 || !g.stats.click_boost} onClick={set(() => boost(g, i))} aria-label="빨리 조립하기"><i style={{ width: `${rt.making >= 0 ? Math.min(100, rt.making * 100) : 0}%` }} /></button>
-        <p>쌓임 {rt.queue.length} / {g.stats.output_queue}{rt.slots.length > 0 && s.showPalette && <button class="link" onClick={set(() => { rt.slots = []; })}>홈 비우기</button>}</p>
+        <div class="io" data-testid="stock">대기 {rt.stock.length ? [...new Set(rt.stock)].map((r) => <span key={r}><ResIcon res={r} size={17} />{rt.stock.filter((x) => x === r).length} / {ASSEMBLER_STOCK}</span>) : <span>없음</span>}</div>
+        <p>쌓임 {rt.queue.length} / {g.stats.output_queue}{rt.slots.length > 0 && s.showPalette && <button class="link" onClick={set(() => emptySlots(g, i))}>재료 비우기</button>}</p>
         {full && <p class="note">가득 쌓여 멈췄다. 출력을 보관함에 잇는다</p>}
         <p class="note">양성자 u u d · 중성자 u d d{recipeUnlocked(g.levels, 'hydrogen') ? ' · 수소 p e' : ''}</p>
       </>}
@@ -62,8 +63,8 @@ export function Popup({ main, x, y, cell }: { main: boolean; x: number; y: numbe
         <button class="link" onClick={set(() => { s.dialog = { title: '보관함을 비울까요?', body: '안에 든 재료가 모두 사라집니다.', ok: '비우기', cancel: '취소', danger: true, onOk: () => emptyStore(g, i) }; })}>비우기</button></div>}
       {s.showPalette && hasOutput(d) && <>
         <button class={`link-btn ${pulse(s, 'link')}`} onClick={() => s.setMode({ kind: 'link', from: [i] })}>출력 연결하기</button>
-        {outs.length > 0 && <div class="outs">{outs.slice(0, 4).map((l) => { const t = l.to === RESULT ? '결과' : KIND_NAME[grid.cells[l.to]!.kind]; return (
-          <span key={l.to}>→ {t}{l.auto ? <small>맞닿음</small> : <button aria-label={`${t} 연결 끊기`} title="연결 끊기" onClick={set(() => E.disconnect(g, p, l))}>×</button>}</span>); })}{outs.length > 4 && <span>외 {outs.length - 4}</span>}</div>}
+        {outs.length > 0 && <div class="outs">{outs.slice(0, 4).map((l) => { const t = l.to === RESULT ? '결과' : KIND_NAME[grid.cells[l.to]!.kind], r = main && d.kind === 'manual_storage' ? portKind(g, l.to, l.port) : null; return (
+          <span key={`${l.to},${l.port}`}>→ {t}{r && <ResIcon res={r} size={15} />}{l.auto ? <small>맞닿음</small> : <button aria-label={`${t} 연결 끊기`} title="연결 끊기" onClick={set(() => E.disconnect(g, p, l))}>×</button>}</span>); })}{outs.length > 4 && <span>외 {outs.length - 4}</span>}</div>}
       </>}
       <div class="foot">
         <small>{main && rt?.free ? '무료로 놓음' : `비용 ${num(price(d))}`}</small>

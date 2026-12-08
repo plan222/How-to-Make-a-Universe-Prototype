@@ -215,10 +215,12 @@ export function evaluate(g: Grid, env: Env, supply: number[] = [0, 0, 0], main?:
   const order = ls.map((_, i) => i).sort((a, b) => Number(ls[a].auto) - Number(ls[b].auto) || a - b);
   for (const li of order) {
     const s = ls[li], res = s.res;
-    if (!res || (s.from >= 0 && isManual(g.cells[s.from]!.kind))) continue;
+    if (!res) continue;
     const dst = s.to >= 0 ? g.cells[s.to]! : null;
     const key = `${s.to},${s.port}`;
     if (dst?.kind !== 'void_in' && dst?.kind !== 'manual_storage' && (portRes.get(key) ?? res) !== res) { s.bad = 'mixed'; continue; }
+    // 낱개는 tickManual 이 나른다. 입력을 차지하는 것은 같다
+    if (s.from >= 0 && isManual(g.cells[s.from]!.kind)) { portRes.set(key, res); continue; }
     const t = target(s.to, s.port, res);
     if (!t) {
       if (dst && dst.kind !== 'manual_assembler' && !(dst.kind === 'assembler' && !dst.recipe)) s.bad = 'unused';

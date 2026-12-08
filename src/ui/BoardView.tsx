@@ -9,7 +9,7 @@ import { store } from '../app/store';
 import { RES_COLOR, chipText, deviceLook } from '../render/colors';
 import { portsOf, resImage } from '../render/icons';
 import { Renderer, type Seg, type Tile } from '../render/renderer';
-import { BAD_COLOR, borderPort, buildItems, buildTiles, buildWires, ghostTile, item, SHOWN, queuePos, route, segments, type Pt } from './scene';
+import { BAD_COLOR, borderPort, buildItems, buildTiles, buildWires, ghostTile, item, SHOWN, queuePos, stockKinds, stockPos, outPoint, route, segments, sidePoint, type Pt } from './scene';
 import { guide } from './guide';
 import { px } from './px';
 
@@ -83,14 +83,12 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
     }
     return best;
   };
-  /** 놓은 자리에서 가장 가까운 입력 */
+  /** 겨눈 입력 포트 */
   const nearPort = (p: Pt, i: number) => {
     const d = grid().cells[i];
     if (!d) return -1;
-    const lx = (p.x % 1) - 0.5, ly = (p.y % 1) - 0.5;
-    if (Math.hypot(lx, ly) < 0.22) return -1;
-    const side = Math.abs(lx) > Math.abs(ly) ? (lx > 0 ? 1 : 3) : ly > 0 ? 2 : 0;
-    return inPorts(d).find((q) => portSide(d, q) === side) ?? -1;
+    // 포트를 겨눠 누른 것만 친다. 장치를 아무 데나 누르면 알맞은 입력을 골라 준다
+    return inPorts(d).find((q) => { const c = sidePoint(i, portSide(d, q), size, 0.4); return Math.hypot(p.x - c.x, p.y - c.y) < 0.16; }) ?? -1;
   };
   const fill = (d: Drag, i: number) => {
     if (i < 0 || d.done.has(i) || !store.placing) return;
@@ -266,7 +264,7 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
         const fine = to === RESULT ? port === RESULT : to >= 0 && to !== d.cell && 'port' in E.pickPort(g, gr, d.cell, to);
         for (const f of many ? [...sel] : [d.cell]) {
           if (f >= 0 && !hasOutput(gr.cells[f]!)) continue;
-          const a = f >= 0 ? route(gr, { from: f, to: f, port: 0 })[0] : borderPort(size, f, 0.12);
+          const a = outPoint(gr, f);
           wires.push(...segments([a, d.now], fine ? '#e8f2ff' : to >= 0 && gr.cells[to] && to !== d.cell ? BAD_COLOR : '#8fb4e8', margin, { flow: 1, width: 0.022 }));
         }
       }
@@ -283,7 +281,7 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
       // 이을 수 있는 장치를 밝히고, 나머지는 흐리게
       gr.cells.forEach((c, i) => { const t = c && tileAt(i); if (t) { t.blocked = 0; if (from.includes(i)) t.selected = 1; else if ('port' in E.pickPort(g, gr, from[0], i)) t.selected = glow; else t.alpha = 0.4; } });
       const end = m && portAt(m) === RESULT ? borderPort(size, RESULT, 0.12) : m;
-      if (end) for (const f of from) wires.push(...segments([f >= 0 ? route(gr, { from: f, to: f, port: 0 })[0] : borderPort(size, f, 0.12), end], '#e8f2ff', margin, { flow: 1, width: 0.022 }));
+      if (end) for (const f of from) wires.push(...segments([outPoint(gr, f), end], '#e8f2ff', margin, { flow: 1, width: 0.022 }));
     }
     if ((d?.kind === 'item' || d?.kind === 'loose') && d.moved) {
       const q = d.loose?.res ?? g.rt[d.cell]?.queue[d.index];
@@ -329,6 +327,10 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
       ctx.strokeStyle = `rgba(190,220,255,${(1 - k) * 0.95})`; ctx.lineWidth = 0.035;
       ctx.beginPath(); ctx.roundRect((i % size) - o + 0.04, Math.floor(i / size) - o + 0.04, 0.92 + o * 2, 0.92 + o * 2, 0.16); ctx.stroke();
     }
+    if (main) g.main.cells.forEach((c, i) => {
+      if (c?.kind !== 'manual_assembler') return;
+      stockKinds(g.rt[i]!.stock).forEach(([, n], k) => { const q = stockPos(k); text(String(n), (i % size) + q.x + 0.085, Math.floor(i / size) + q.y, 0.1, '#e8f2ff'); });
+    });
     for (const it of items) { const s = chipText(it.res); if (s) text(s, it.tile.x - margin, it.tile.y - margin, it.tile.scale * 0.42, '#fff'); }
     if (d && d.kind === 'area' && d.moved && (store.tool === 'demolish' || store.has('warp_1'))) {
       const list = areaOf(d), x0 = list[0] % size, y0 = Math.floor(list[0] / size), last = list[list.length - 1], bad = store.tool === 'demolish';

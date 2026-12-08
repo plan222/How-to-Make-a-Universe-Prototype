@@ -20,6 +20,9 @@ export function queuePos(kind: string, i: number, n: number): { x: number; y: nu
   return { x: 0.23 + w * ((i % cols) + 0.5), y: 0.5 + (Math.floor(i / cols) - (Math.max(rows, 2) - 1) / 2) * w, s: w * 1.15 };
 }
 export const slotPos = (i: number) => ({ x: 0.32 + i * 0.18, y: 0.3, s: 0.17 });
+/** 조립 칸을 기다리는 재료. 종류마다 하나만 그리고 수를 쓴다 */
+export const stockPos = (i: number) => ({ x: 0.29 + i * 0.2, y: 0.5, s: 0.12 });
+export const stockKinds = (stock: Res[]) => [...new Set(stock)].slice(0, 3).map((r) => [r, stock.filter((x) => x === r).length] as const);
 
 /** 판이 바뀌거나 청사진이 바뀔 때만 다시 센다 */
 const oldCache = new WeakMap<Grid, { key: string; set: Set<number> }>();
@@ -74,11 +77,12 @@ export function buildItems(g: Game, margin: number, hide: { cell: number; index:
       const p = queuePos(d.kind, k, rt.queue.length);
       out.push({ res, tile: item(res, ox + p.x, oy + p.y, p.s, k) });
     });
+    if (d.kind === 'manual_assembler') stockKinds(rt.stock).forEach(([res], k) => { const p = stockPos(k); out.push({ res, tile: item(res, ox + p.x, oy + p.y, p.s, k) }); });
     if (d.kind === 'manual_assembler') rt.slots.forEach((res, k) => { const p = slotPos(k); out.push({ res, tile: item(res, ox + p.x, oy + p.y, p.s, k) }); });
   });
   g.loose.forEach((l: Loose, i) => { if (!l.held) out.push({ res: l.res, tile: item(l.res, l.x + margin, l.y + margin, 0.42 * (1 - (1 - Math.min(1, l.age / 0.5)) ** 3), i) }); });
   for (const f of g.flights) {
-    const l = g.last.links.find((x) => x.from === f.from && x.to === f.to);
+    const l = g.last.links.find((x) => x.from === f.from && x.to === f.to && x.port === f.port);
     const path = l ? route(g.main, l) : [center(g.main, f.from), center(g.main, f.to)];
     const p = along(path, Math.min(1, f.t));
     out.push({ res: f.res, tile: item(f.res, p.x + margin, p.y + margin, 0.24) });
@@ -86,8 +90,9 @@ export function buildItems(g: Game, margin: number, hide: { cell: number; index:
   return out;
 }
 
+export const sidePoint = (i: number, side: number, size: number, r: number): Pt => ({ x: (i % size) + 0.5 + DIR[side][0] * r, y: Math.floor(i / size) + 0.5 + DIR[side][1] * r });
 const center = (g: Grid, i: number): Pt => ({ x: (i % g.size) + 0.5, y: Math.floor(i / g.size) + 0.5 });
-const at = (g: Grid, i: number, side: number, r: number): Pt => { const c = center(g, i); return { x: c.x + DIR[side][0] * r, y: c.y + DIR[side][1] * r }; };
+const at = (g: Grid, i: number, side: number, r: number) => sidePoint(i, side, g.size, r);
 /** 테두리 포트 자리. 공급 0 · 1 · 2 = 위 · 아래 · 왼쪽, 결과 = 오른쪽 */
 export function borderPort(size: number, id: number, off = 0): Pt {
   const m = portMid(size) + 0.5;
@@ -96,25 +101,58 @@ export function borderPort(size: number, id: number, off = 0): Pt {
   return p === 0 ? { x: m, y: -off } : p === 1 ? { x: m, y: size + off } : { x: -off, y: m };
 }
 
-/** 칸 사이 틈을 따라가는 직각 경로 */
+/** 선이 나가는 자리 */
+export const outPoint = (g: Grid, from: number): Pt => (from >= 0 ? at(g, from, outSide(g.cells[from]!), 0.45) : borderPort(g.size, from, 0.12));
+
+const routes = new WeakMap<Grid, Map<string, Pt[]>>();
+/** 칸 가운데를 지나는 직각 경로. 같은 줄이면 곧게 잇고, 장치가 막으면 돌아간다 */
 export function route(g: Grid, l: { from: number; to: number; port: number }): Pt[] {
-  const s = l.from >= 0 ? outSide(g.cells[l.from]!) : [0, 2, 3][supplyPort(l.from)];
-  const t = l.to >= 0 ? portSide(g.cells[l.to]!, l.port) : 1;
-  const start = l.from >= 0 ? at(g, l.from, s, 0.45) : borderPort(g.size, l.from, 0.12);
-  const end = l.to >= 0 ? at(g, l.to, t, 0.4) : borderPort(g.size, RESULT, 0.12);
-  const a = l.from >= 0 ? at(g, l.from, s, 0.5) : borderPort(g.size, l.from);
-  const b = l.to >= 0 ? at(g, l.to, t, 0.5) : borderPort(g.size, RESULT);
-  // 겹치는 선이 서로 보이게 조금씩 비킨다
-  const lane = (((((l.from + 9) * 7 + l.port * 3) % 5) + 5) % 5 - 2) * 0.028;
-  const av = s % 2 === 1, bv = t % 2 === 1;
-  if (av) a.x += lane; else a.y += lane;
-  if (bv) b.x += lane; else b.y += lane;
-  const line = (p: number, q: number) => Math.max(0, Math.min(g.size, Math.abs(p - q) < 0.01 ? Math.floor(p) : Math.round((p + q) / 2 + (p < q ? 0.01 : -0.01)))) + lane;
+  let seen = routes.get(g);
+  if (!seen) routes.set(g, (seen = new Map()));
+  const key = `${l.from},${l.to},${l.port}`;
+  let path = seen.get(key);
+  if (!path) seen.set(key, (path = findRoute(g, l)));
+  return path;
+}
+const STEP = 10, GRID_LINE = 1, BEND = 12, THROUGH = 60;
+function findRoute(g: Grid, l: { from: number; to: number; port: number }): Pt[] {
+  const leave = l.from >= 0 ? outSide(g.cells[l.from]!) : [2, 0, 1][supplyPort(l.from)];
+  const side = l.to >= 0 ? portSide(g.cells[l.to]!, l.port) : 3, enter = (side + 2) % 4;
+  const a = l.from >= 0 ? at(g, l.from, leave, 0.5) : borderPort(g.size, l.from);
+  const b = l.to >= 0 ? at(g, l.to, side, 0.5) : borderPort(g.size, RESULT);
+  // 반 칸 간격의 점 위에서 가장 싼 길을 찾는다. 홀수 줄이 칸 가운데, 짝수 줄이 칸 사이다
+  const n = g.size * 2 + 1, id = (p: Pt) => Math.round(p.y * 2) * n + Math.round(p.x * 2), goal = id(b);
+  const cost = new Float64Array(n * n * 4).fill(Infinity), prev = new Int32Array(n * n * 4).fill(-1);
+  const buckets: number[][] = [];
+  const reach = (s: number, c: number, from: number) => { if (c < cost[s]) { cost[s] = c; prev[s] = from; (buckets[c] ??= []).push(s); } };
+  reach(id(a) * 4 + leave, 0, -1);
+  let end = -1;
+  for (let c = 0; c < buckets.length && end < 0; c++) for (const s of buckets[c] ?? []) {
+    if (cost[s] !== c) continue;
+    const p = s >> 2, dir = s & 3, x = p % n, y = (p - x) / n;
+    if (p === goal && dir === enter) { end = s; break; }
+    for (const turn of [1, 3]) reach(p * 4 + ((dir + turn) % 4), c + BEND, s);
+    const nx = x + DIR[dir][0], ny = y + DIR[dir][1];
+    if (nx < 0 || ny < 0 || nx >= n || ny >= n) continue;
+    const line = dir % 2 ? y : x, inside = line % 2 === 1;
+    const hit = inside && g.cells[Math.floor(Math.min(y, ny) / 2) * g.size + Math.floor(Math.min(x, nx) / 2)];
+    reach((ny * n + nx) * 4 + dir, c + STEP + (inside ? 0 : GRID_LINE) + (hit ? THROUGH : 0), s);
+  }
   const mid: Pt[] = [];
-  if (av && bv) { if (Math.abs(a.x - b.x) > 0.01) { const y = line(a.y, b.y); mid.push({ x: a.x, y }, { x: b.x, y }); } }
-  else if (!av && !bv) { if (Math.abs(a.y - b.y) > 0.01) { const x = line(a.x, b.x); mid.push({ x, y: a.y }, { x, y: b.y }); } }
-  else mid.push(av ? { x: a.x, y: b.y } : { x: b.x, y: a.y });
-  return [start, a, ...mid, b, end];
+  for (let s = end; s >= 0; s = prev[s]) { const p = s >> 2; mid.unshift({ x: (p % n) / 2, y: Math.floor(p / n) / 2 }); }
+  const same = (p: number, q: number) => Math.abs(p - q) < 1e-6;
+  // 꺾을 때 같은 점이 거듭 나온다. 겹친 점을 빼고 꺾이는 점만 남긴다
+  const all = [outPoint(g, l.from), ...mid, l.to >= 0 ? at(g, l.to, side, 0.4) : borderPort(g.size, RESULT, 0.12)]
+    .filter((p, i, list) => !i || !same(p.x, list[i - 1].x) || !same(p.y, list[i - 1].y));
+  const path = all.filter((p, i) => {
+    const q = all[i - 1], r = all[i + 1];
+    return !q || !r || !((same(q.x, p.x) && same(p.x, r.x)) || (same(q.y, p.y) && same(p.y, r.y)));
+  }).map((p) => ({ ...p }));
+  // 다른 입력으로 가는 선과 겹쳐 보이지 않게 가운데 토막만 비킨다. 포트에 닿는 토막은 늘 가운데다
+  const lane = [-0.06, 0.06, 0][l.port] + (l.to >= 0 ? ((l.to * 7) % 3 - 1) * 0.02 : 0);
+  const flat = path.slice(1).map((p, i) => same(p.y, path[i].y));
+  for (let i = 1; i < flat.length - 1; i++) { const k = flat[i] ? 'y' : 'x'; path[i][k] += lane; path[i + 1][k] += lane; }
+  return path;
 }
 export function along(path: Pt[], t: number): Pt {
   const len = path.slice(1).map((p, i) => Math.hypot(p.x - path[i].x, p.y - path[i].y));

@@ -1,0 +1,64 @@
+// 초반 안내. 지금 할 일 한 줄과 강조할 곳을 정한다 (PRD 10.1). 상태를 바꾸지 않는다.
+import { links } from '../core/design';
+import { quarkCount, type Game } from '../core/game';
+import { levelOf, nextCost, NODE } from '../core/tree';
+import type { Store } from '../app/store';
+
+export interface Guide {
+  text: string;
+  /** 강조할 칸 */
+  cells?: number[];
+  /** 강조할 UI: 트리 버튼 · 노드 · 팔레트 장치 · 팝업 버튼 */
+  ui?: string[];
+}
+const cellsOf = (g: Game, ...kinds: string[]) => g.main.cells.flatMap((c, i) => (c && kinds.includes(c.kind) ? [i] : []));
+
+export function guide(s: Store): Guide | null {
+  const g = s.game, has = (id: string) => levelOf(g.levels, id) > 0;
+  if (s.open || s.tier > 0) return null;
+  const buy = (id: string): Guide => ({ text: s.screen === 'tree' ? `‘${NODE[id].name}’ 을 눌러 해금하기` : `해금 트리를 열어 ‘${NODE[id].name}’ 해금하기`, ui: ['tree', id] });
+  const asm = cellsOf(g, 'manual_assembler'), energy = (id: string) => nextCost(g.levels, NODE[id])![0].amount;
+
+  if (!has('manual_quark_generator')) {
+    const need = energy('manual_quark_generator');
+    if (g.energy >= need) return buy('manual_quark_generator');
+    return { text: `떠다니는 업쿼크(파랑) 2개와 다운쿼크(주황) 1개를 핵자 조립기로 끌어 넣기 — 에너지 ${Math.floor(g.energy)} / ${need}`, cells: asm };
+  }
+  // 놓기
+  for (const [kind, name] of [['manual_up', '업쿼크'], ['manual_down', '다운쿼크']] as const) {
+    if (!cellsOf(g, kind).length) return { text: s.placing?.kind === kind ? '판의 빈 칸을 눌러 놓기' : `왼쪽에서 ${name} 수동 생성기를 골라 판에 놓기 (첫 1대 무료)`, ui: s.placing?.kind === kind ? [] : [kind] };
+  }
+  const ls = links(g.main);
+  const to = (from: number, kind: string) => ls.some((l) => l.from === from && g.main.cells[l.to]?.kind === kind);
+  const link = (from: number[], target: number[], name: string, dst: string): Guide => {
+    if (s.mode?.kind === 'link') return { text: `${dst}를 누르면 이어진다`.replace('보관함를', '보관함을'), cells: target };
+    if (s.sel.length === 1 && from.includes(s.sel[0])) return { text: '‘출력 연결하기’ 누르기', ui: ['link'] };
+    return { text: `${name}를 눌러 고르기 — ${dst}에 이을 차례`, cells: from };
+  };
+  const gens = cellsOf(g, 'manual_up', 'manual_down');
+  if (!has('basic_storage')) {
+    // 지금 고른 생성기가 있으면 그것부터 안내한다
+    const picked = g.main.cells[s.mode?.kind === 'link' ? s.mode.from[0] : s.sel[0]]?.kind;
+    const order = [['manual_up', '업쿼크 생성기'], ['manual_down', '다운쿼크 생성기']] as const;
+    for (const [kind, name] of picked === 'manual_down' ? [order[1], order[0]] : order) {
+      const own = cellsOf(g, kind);
+      if (asm.length && !own.some((i) => ls.some((l) => l.from === i))) return link(own, asm, name, '핵자 조립기');
+    }
+    const n = quarkCount(g), need = energy('basic_storage');
+    if (n >= need) return buy('basic_storage');
+    return { text: `생성기를 눌러 ‘만들기’. 쿼크를 ${need}개 쌓으면 기초 보관함을 연다 (${n} / ${need}) — 한쪽만 만들면 빨리 쌓인다`, cells: gens, ui: ['make'] };
+  }
+  const box = cellsOf(g, 'manual_storage');
+  if (!has('quark_queue')) {
+    if (!box.length) return { text: s.placing?.kind === 'manual_storage' ? '판의 빈 칸을 눌러 놓기' : '왼쪽에서 기초 보관함을 골라 판에 놓기 (첫 1대 무료)', ui: s.placing?.kind === 'manual_storage' ? [] : ['manual_storage'] };
+    if (!gens.some((i) => to(i, 'manual_storage'))) return link(gens, box, '쿼크 생성기', '기초 보관함');
+    if (asm.length && !asm.some((i) => to(i, 'manual_storage'))) return link(asm, box, '핵자 조립기', '기초 보관함');
+    const id = has('click_boost') ? 'quark_queue' : 'click_boost';
+    if (g.energy >= energy(id)) return buy(id);
+    const more = `에너지 ${Math.floor(g.energy)} / ${energy(id)}`;
+    return has('click_boost') ? { text: `일하는 생성기와 조립기를 눌러 더 빨리 끝내기 — ${more}`, cells: [...gens, ...asm].filter((i) => g.rt[i]!.making >= 0) }
+      : { text: `쿼크를 만들어 핵자를 조립하기 — ${more}`, ui: ['make'] };
+  }
+  if (has('assembler') && !cellsOf(g, 'assembler').length) return { text: '조립기를 놓고 조합법을 고르기', ui: ['assembler'] };
+  return null;
+}

@@ -24,6 +24,12 @@
       "note": "수동 생성기 클릭 / 자동 생성기"
     },
     {
+      "id": "any_quark",
+      "name": "아무 쿼크",
+      "manual": false,
+      "note": "비용 전용. 업쿼크와 다운쿼크를 섞어서 센다. 판에 쌓인 것 + 보관함"
+    },
+    {
       "id": "electron",
       "name": "전자",
       "manual": true,
@@ -167,8 +173,8 @@
     },
     {
       "id": "output_queue",
-      "name": "출력 대기열",
-      "note": "기본 5칸"
+      "name": "칸 적재량",
+      "note": "기본 20개. 수동 장치 한 칸에 쌓이는 낱개"
     },
     {
       "id": "void_io_speed",
@@ -184,12 +190,91 @@
       "id": "warp_interior_size",
       "name": "공간 왜곡 장치 내부 한 변",
       "note": "기본 3 (3 × 3). 최대 5"
+    },
+    {
+      "id": "click_boost",
+      "name": "클릭 강화",
+      "note": "기본 0초. 일하는 수동 장치를 누를 때 줄어드는 시간"
+    },
+    {
+      "id": "make_queue",
+      "name": "쿼크 대기열",
+      "note": "기본 1개. 수동 생성기에 예약할 수 있는 쿼크 수"
     }
   ],
   "nodes": [
     {
-      "id": "connection",
-      "name": "연결",
+      "id": "manual_quark_generator",
+      "name": "수동 쿼크 생성기",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            5
+          ]
+        }
+      ],
+      "requires": {
+        "all": [],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "unlock",
+          "target": "업쿼크 · 다운쿼크 수동 생성기, 연결",
+          "value": 1,
+          "perLevel": false
+        }
+      ],
+      "description": "업쿼크 · 다운쿼크 생성기를 놓고 조립기에 잇는다",
+      "designNote": "처음에는 이 노드만 살 수 있다. 떠다니는 쿼크 15개로 만드는 양성자 5개 = 5 E. 연결은 공짜 (PRD 10.1)",
+      "tags": [
+        "초반"
+      ],
+      "pos": null
+    },
+    {
+      "id": "basic_storage",
+      "name": "기초 보관함",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "any_quark",
+          "values": [
+            10
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "manual_quark_generator",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "unlock",
+          "target": "기초 보관함",
+          "value": 1,
+          "perLevel": false
+        }
+      ],
+      "description": "쿼크와 핵자를 담아 두는 작은 보관함",
+      "designNote": "에너지가 아니라 아무 쿼크 10개로 산다. 한 칸 적재량 20 이 차기 전에 여는 것이 목표 (PRD 10.1)",
+      "tags": [
+        "초반"
+      ],
+      "pos": null
+    },
+    {
+      "id": "click_boost",
+      "name": "클릭 강화",
       "status": "idea",
       "maxLevel": 1,
       "cost": [
@@ -201,19 +286,61 @@
         }
       ],
       "requires": {
-        "all": [],
+        "all": [
+          {
+            "node": "basic_storage",
+            "minLevel": 1
+          }
+        ],
         "any": []
       },
       "effects": [
         {
-          "type": "unlock",
-          "target": "연결 도구",
-          "value": 1,
-          "perLevel": false
+          "type": "add",
+          "target": "click_boost",
+          "value": 0.2,
+          "perLevel": true
         }
       ],
-      "description": "장치의 출력을 입력에 선으로 잇는다",
-      "designNote": "시작 장치들은 일부러 떨어져 있다 (UI U5). 이 노드 전까지는 쿼크를 손으로 끌어 넣는다",
+      "description": "일하는 생성기 · 조립기를 누르면 {value1}초 빨라진다",
+      "designNote": "0.1초에 한 번까지만 발동한다",
+      "tags": [
+        "초반"
+      ],
+      "pos": null
+    },
+    {
+      "id": "quark_queue",
+      "name": "쿼크 대기열 증가",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            10
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "click_boost",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "add",
+          "target": "make_queue",
+          "value": 1,
+          "perLevel": true
+        }
+      ],
+      "description": "한 번 누르면 쿼크를 2개까지 예약한다",
+      "designNote": "쌓아 두는 한도(칸 적재량)와 다른 값이다",
       "tags": [
         "초반"
       ],
@@ -235,7 +362,7 @@
       "requires": {
         "all": [
           {
-            "node": "connection",
+            "node": "quark_queue",
             "minLevel": 1
           }
         ],
@@ -296,7 +423,7 @@
     },
     {
       "id": "output_queue",
-      "name": "출력 대기열",
+      "name": "칸 적재량",
       "status": "idea",
       "maxLevel": 3,
       "cost": [
@@ -312,7 +439,7 @@
       "requires": {
         "all": [
           {
-            "node": "connection",
+            "node": "quark_queue",
             "minLevel": 1
           }
         ],
@@ -326,7 +453,7 @@
           "perLevel": true
         }
       ],
-      "description": "출력 대기열 +{value1}칸",
+      "description": "한 칸에 쌓이는 낱개 +{value1}개",
       "designNote": "",
       "tags": [
         "초반",
@@ -351,7 +478,7 @@
       "requires": {
         "all": [
           {
-            "node": "connection",
+            "node": "quark_queue",
             "minLevel": 1
           }
         ],

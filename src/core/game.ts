@@ -1,6 +1,6 @@
 import {
-  MAIN_SIZE, MAKE_ENERGY, MANUAL_TIME, RECIPES, RECIPE_IDS, STAR_GOAL, GEN_RES, isManual, isManualGen,
-  type Amounts, type Res, type Stats,
+  BASIC_STORAGE_CAP, CLICK_INTERVAL, MAIN_SIZE, MAKE_ENERGY, START_QUARKS, MANUAL_TIME, RECIPES, RECIPE_IDS, STAR_GOAL, GEN_RES, isManual, isManualGen,
+  type Amounts, type CostRes, type Res, type Stats,
 } from './data';
 import { addAmounts, analyze, evaluate, type Env, type GridResult } from './analysis';
 import { emptyGrid, expandDesign, hasStar, hasStorage, links, type Design, type Device, type Grid } from './design';
@@ -13,6 +13,10 @@ export interface Runtime {
   queue: Res[];
   /** 만드는 중이면 지난 시간(초), 아니면 -1 */
   making: number;
+  /** 수동 생성기에 예약한 수. 만드는 중인 것도 센다 */
+  orders: number;
+  /** 조립기가 만드는 중인 것. 재료는 이미 홈에서 빠졌다 */
+  crafting: Res | null;
   /** 수동 조립기 홈에 든 재료 */
   slots: Res[];
   /** 자동 흐름에서 수동 조립기로 들어오는 중인, 아직 한 개가 안 된 양 */
@@ -27,12 +31,15 @@ export interface Runtime {
   turn: number;
 }
 export interface Flight { from: number; to: number; port: number; res: Res; t: number }
+/** 판 위를 떠다니는 쿼크. held 면 손에 잡혀 있다 */
+export interface Loose { res: Res; x: number; y: number; vx: number; vy: number; held?: boolean }
 export interface Blueprint { id: number; name: string; design: Design }
 
 export type GameEvent =
   | { type: 'unlock'; node: string }
   | { type: 'register'; res: Res }
   | { type: 'made'; cell: number; res: Res; energy: number }
+  | { type: 'boost'; cell: number; amount: number }
   | { type: 'voidFull' }
   | { type: 'outdated'; name: string; count: number }
   | { type: 'ending' };
@@ -43,6 +50,7 @@ export interface Game {
   main: Grid;
   rt: (Runtime | null)[];
   flights: Flight[];
+  loose: Loose[];
   void: Amounts;
   blueprints: Blueprint[];
   nextBp: number;
@@ -56,30 +64,37 @@ export interface Game {
   last: GridResult;
   /** 손으로 만들어 버는 초당 에너지 (최근 평균) */
   handIncome: number;
+  /** 클릭 강화가 다시 발동할 때까지 남은 시간 */
+  clickWait: number;
   events: GameEvent[];
 }
 
 export const newRuntime = (free = false): Runtime => ({
-  free, queue: [], making: -1, slots: [], part: {}, buf: {}, store: {}, star: 0, wait: 0, turn: 0,
+  free, queue: [], making: -1, orders: 0, crafting: null, slots: [], part: {}, buf: {}, store: {}, star: 0, wait: 0, turn: 0,
 });
 
-/** 시작 장치 자리: 가운데 3 × 3 의 7 · 1 · 6번 (UI U4) */
-export const START = { up: 33, down: 53, assembler: 45 };
+/** 시작 조립기 자리 (판 가운데) */
+export const START_CELL = 45;
 
 export function newGame(): Game {
-  const main = emptyGrid(MAIN_SIZE);
-  const cells = main.cells.slice();
-  cells[START.up] = { kind: 'manual_up', rot: 0 };
-  cells[START.down] = { kind: 'manual_down', rot: 0 };
-  cells[START.assembler] = { kind: 'manual_assembler', rot: 0 };
-  return makeGame({ main: { ...main, cells }, rt: cells.map((c) => (c ? newRuntime(true) : null)) });
+  const main = emptyGrid(MAIN_SIZE), cells = main.cells.slice();
+  cells[START_CELL] = { kind: 'manual_assembler', rot: 0 };
+  const list: Res[] = (Object.entries(START_QUARKS) as [Res, number][]).flatMap(([r, n]) => Array<Res>(n).fill(r));
+  // 조립기를 둘러싸고 고르게 흩어 놓는다. 7 은 15 와 서로소라 두 색이 섞인다
+  const loose = list.map((res, i): Loose => {
+    const k = (i * 7) % list.length, a = k * 2.39996, d = 1.6 + 2.7 * Math.sqrt(k / list.length), v = a * 3 + 1;
+    return { res, x: 5.5 + Math.cos(a) * d, y: 4.5 + Math.sin(a) * d * 0.95, vx: Math.cos(v) * 0.3, vy: Math.sin(v) * 0.3 };
+  });
+  return makeGame({ main: { ...main, cells }, rt: cells.map((c) => (c ? newRuntime(true) : null)), loose });
 }
 export function makeGame(p: Partial<Game>): Game {
   const main = p.main ?? emptyGrid(MAIN_SIZE);
   const g: Game = {
-    energy: 0, levels: {}, main, rt: main.cells.map((c) => (c ? newRuntime() : null)), flights: [], void: {},
+    energy: 0, levels: {}, main, rt: main.cells.map((c) => (c ? newRuntime() : null)), flights: [], loose: [], void: {},
     blueprints: [], nextBp: 1, registered: [], pinned: null, time: 0, endedAt: null,
-    stats: computeStats(p.levels ?? {}), voidFull: false, last: null as unknown as GridResult, handIncome: 0, events: [], ...p,
+    voidFull: false, last: null as unknown as GridResult, handIncome: 0, clickWait: 0, events: [], ...p,
+    // 다른 게임을 펼쳐 넣어도 수치는 늘 레벨에서 나온다
+    stats: computeStats(p.levels ?? {}),
   };
   refresh(g);
   return g;
@@ -91,6 +106,8 @@ export const voidTotal = (g: Game) => Object.values(g.void).reduce((s, x) => s +
 export function owned(g: Game, r: Res): number {
   return g.rt.reduce((s, x) => s + (x?.store[r] ?? 0), g.void[r] ?? 0);
 }
+
+export const storeTotal = (rt: Runtime) => Object.values(rt.store).reduce((s, x) => s + x, 0);
 
 // ── 낱개 ──────────────────────────────────────────
 const HAND_RECIPES = RECIPE_IDS.filter((r) => Object.values(RECIPES[r]!).reduce((s, n) => s + n, 0) <= 3);
@@ -114,13 +131,14 @@ export function acceptsItem(g: Game, cell: number, res: Res, port = -1): boolean
   const coming = g.flights.filter((f) => f.to === cell);
   switch (d.kind) {
     case 'manual_assembler':
-      return rt.making < 0 && slotsUsable(g, [...rt.slots, ...coming.map((f) => f.res), res]);
+      return slotsUsable(g, [...rt.slots, ...coming.map((f) => f.res), res]);
     case 'assembler': {
       const need = d.recipe && RECIPES[d.recipe]![res];
       return !!need && (rt.buf[res] ?? 0) + coming.filter((f) => f.res === res).length + 1 <= need * 2;
     }
     case 'void_in': return voidTotal(g) + g.flights.length + 1 <= g.stats.void_capacity;
     case 'storage': return true;
+    case 'manual_storage': return storeTotal(rt) + coming.length + 1 <= BASIC_STORAGE_CAP;
     case 'star': return res === 'hydrogen';
     case 'warp': {
       const p = port >= 0 ? port : d.design!.supply.indexOf(res);
@@ -135,24 +153,63 @@ export function giveItem(g: Game, cell: number, res: Res, port = -1) {
   if (d.kind === 'manual_assembler') rt.slots.push(res);
   else if (d.kind === 'assembler') inc(rt.buf, res);
   else if (d.kind === 'void_in') addAmounts(g.void, { [res]: 1 }, 1);
-  else if (d.kind === 'storage') addAmounts(rt.store, { [res]: 1 }, 1);
+  else if (d.kind === 'storage' || d.kind === 'manual_storage') addAmounts(rt.store, { [res]: 1 }, 1);
   else if (d.kind === 'star') rt.star += 1;
   else if (d.kind === 'warp') inc(rt.buf, `p${port >= 0 ? port : d.design!.supply.indexOf(res)}`);
 }
+/** 쿼크를 예약한다. 한 번에 대기열 끝까지 채운다 */
 export function startMaking(g: Game, cell: number): boolean {
   const d = g.main.cells[cell], rt = g.rt[cell];
-  if (!d || !rt || !isManualGen(d.kind) || rt.making >= 0 || rt.queue.length >= g.stats.output_queue) return false;
-  rt.making = 0;
+  if (!d || !rt || !isManualGen(d.kind)) return false;
+  const orders = Math.min(g.stats.make_queue, g.stats.output_queue - rt.queue.length);
+  if (orders <= rt.orders) return false;
+  rt.orders = orders;
+  if (rt.making < 0) rt.making = 0;
   return true;
 }
-/** 쌓인 낱개를 손으로 옮긴다. to 가 null 이면 버린다 */
-export function dragItem(g: Game, from: number, index: number, to: number | null): boolean {
-  const q = g.rt[from]?.queue;
-  if (!q || index >= q.length) return false;
-  if (to !== null && !acceptsItem(g, to, q[index])) return false;
-  const [res] = q.splice(index, 1);
-  if (to !== null) giveItem(g, to, res);
+/** 클릭 강화: 일하는 수동 장치를 누르면 그만큼 빨리 끝난다 */
+export function boost(g: Game, cell: number): boolean {
+  const rt = g.rt[cell];
+  if (!rt || rt.making < 0 || g.stats.click_boost <= 0 || g.clickWait > 1e-9) return false;
+  rt.making += g.stats.click_boost;
+  g.clickWait = CLICK_INTERVAL;
+  g.events.push({ type: 'boost', cell, amount: g.stats.click_boost });
   return true;
+}
+/** 쌓인 낱개를 손으로 옮긴다 */
+export function dragItem(g: Game, from: number, index: number, to: number): boolean {
+  const q = g.rt[from]?.queue;
+  if (!q || index >= q.length || !acceptsItem(g, to, q[index])) return false;
+  giveItem(g, to, q.splice(index, 1)[0]);
+  return true;
+}
+/** 떠다니는 쿼크를 놓는다. 받는 장치 위가 아니면 놓은 자리에서 다시 떠다닌다 */
+export function dropLoose(g: Game, l: Loose, x: number, y: number): boolean {
+  l.held = false;
+  const n = g.main.size, inside = x >= 0 && y >= 0 && x < n && y < n, cell = inside ? Math.floor(y) * n + Math.floor(x) : -1;
+  if (cell >= 0 && g.main.cells[cell]) {
+    if (!acceptsItem(g, cell, l.res)) return false;
+    g.loose = g.loose.filter((o) => o !== l);
+    giveItem(g, cell, l.res);
+    return true;
+  }
+  l.x = Math.max(0.2, Math.min(n - 0.2, x));
+  l.y = Math.max(0.2, Math.min(n - 0.2, y));
+  return true;
+}
+function tickLoose(g: Game, dt: number) {
+  const n = g.main.size, r = 0.18;
+  const solid = (x: number, y: number) => x < r || y < r || x > n - r || y > n - r || !!g.main.cells[Math.floor(y) * n + Math.floor(x)];
+  for (const l of g.loose) {
+    if (l.held) continue;
+    // 장치에 부딪히면 튕긴다. 이미 장치 밑에 있으면 그대로 빠져나오게 둔다
+    const stuck = solid(l.x, l.y);
+    const nx = l.x + l.vx * dt, ny = l.y + l.vy * dt;
+    if (!stuck && solid(nx, l.y)) l.vx = -l.vx; else l.x = nx;
+    if (!stuck && solid(l.x, ny)) l.vy = -l.vy; else l.y = ny;
+    if (l.x < r) l.vx = Math.abs(l.vx); else if (l.x > n - r) l.vx = -Math.abs(l.vx);
+    if (l.y < r) l.vy = Math.abs(l.vy); else if (l.y > n - r) l.vy = -Math.abs(l.vy);
+  }
 }
 
 function register(g: Game, res: Res) {
@@ -161,22 +218,33 @@ function register(g: Game, res: Res) {
   g.events.push({ type: 'register', res });
 }
 
+function takeItem(rt: Runtime, res: Res) {
+  const k = rt.queue.indexOf(res);
+  if (k >= 0) { rt.queue.splice(k, 1); return; }
+  rt.store[res] = rt.store[res]! - 1;
+  if (rt.store[res]! < 1e-9) delete rt.store[res];
+}
+
 function tickManual(g: Game, dt: number): number {
   let earned = 0;
-  const interval = 1 / g.stats.carry_rate;
+  const interval = 1 / g.stats.carry_rate, cap = g.stats.output_queue;
   g.main.cells.forEach((d, i) => {
     if (!d || !isManual(d.kind)) return;
     const rt = g.rt[i]!;
-    if (d.kind === 'manual_assembler' && rt.making < 0 && rt.queue.length < g.stats.output_queue && slotRecipe(g, rt.slots)) rt.making = 0;
+    if (rt.making < 0 && rt.queue.length < cap) {
+      const ready = d.kind === 'manual_assembler' ? slotRecipe(g, rt.slots) : null;
+      if (ready) { rt.crafting = ready; rt.slots = []; rt.making = 0; } else if (rt.orders > 0) rt.making = 0;
+    }
     if (rt.making >= 0) {
       rt.making += dt;
-      if (rt.making >= MANUAL_TIME) {
+      if (rt.making >= MANUAL_TIME - 1e-9) {
         rt.making = -1;
-        const res = GEN_RES[d.kind] ?? slotRecipe(g, rt.slots);
+        const res = GEN_RES[d.kind] ?? rt.crafting;
+        rt.orders = Math.max(0, rt.orders - 1);
+        rt.crafting = null;
         if (res) {
           rt.queue.push(res);
           const e = MAKE_ENERGY[res] ?? 0;
-          if (d.kind === 'manual_assembler') rt.slots = [];
           earned += e;
           register(g, res);
           g.events.push({ type: 'made', cell: i, res, energy: e });
@@ -184,16 +252,19 @@ function tickManual(g: Game, dt: number): number {
       }
     }
     rt.wait = Math.max(0, rt.wait - dt);
-    if (rt.queue.length && rt.wait <= 0) {
-      const out = links(g.main).filter((l) => l.from === i);
-      for (let k = 0; k < out.length; k++) {
-        const l = out[(rt.turn + k) % out.length];
-        if (!acceptsItem(g, l.to, rt.queue[0], l.port)) continue;
-        g.flights.push({ from: i, to: l.to, port: l.port, res: rt.queue.shift()!, t: 0 });
-        rt.turn = (rt.turn + k + 1) % out.length;
-        rt.wait = interval;
-        break;
-      }
+    if (rt.wait > 0) return;
+    const items = d.kind === 'manual_storage' ? (Object.keys(rt.store) as Res[]).filter((r) => rt.store[r]! >= 1 - 1e-9) : [...new Set(rt.queue)];
+    if (!items.length) return;
+    const out = links(g.main).filter((l) => l.from === i);
+    for (let k = 0; k < out.length; k++) {
+      const l = out[(rt.turn + k) % out.length];
+      const res = items.find((r) => acceptsItem(g, l.to, r, l.port));
+      if (!res) continue;
+      takeItem(rt, res);
+      g.flights.push({ from: i, to: l.to, port: l.port, res, t: 0 });
+      rt.turn = (rt.turn + k + 1) % out.length;
+      rt.wait = interval;
+      break;
     }
   });
   g.flights = g.flights.filter((f) => {
@@ -217,7 +288,6 @@ export function refresh(g: Game, dt = 0.05) {
     buf: (c) => g.rt[c]!.buf,
     manualWants: (c) => {
       const rt = g.rt[c]!, w: Amounts = {};
-      if (rt.making >= 0) return w;
       for (const r of new Set(HAND_RECIPES.flatMap((x) => Object.keys(RECIPES[x]!) as Res[]))) {
         if (acceptsItem(g, c, r)) w[r] = Math.max(0, 1 - (rt.part[r] ?? 0)) / dt;
       }
@@ -228,6 +298,8 @@ export function refresh(g: Game, dt = 0.05) {
 
 export function tick(g: Game, dt: number) {
   g.time += dt;
+  g.clickWait = Math.max(0, g.clickWait - dt);
+  tickLoose(g, dt);
   const hand = tickManual(g, dt);
   refresh(g, dt);
   const res = g.last;
@@ -252,9 +324,10 @@ export function tick(g: Game, dt: number) {
       if (v > 1e-9) rt.store[r as Res] = v; else delete rt.store[r as Res];
     }
     if (fx.star > 0) rt.star += fx.star * dt;
-    if (d.kind === 'manual_assembler') for (const { res: r, rate } of res.cells[i]!.ins) {
-      const v = (rt.part[r] ?? 0) + rate * dt;
-      if (v >= 1 - 1e-9 && acceptsItem(g, i, r)) { rt.part[r] = Math.max(0, v - 1); giveItem(g, i, r); } else rt.part[r] = Math.min(1, v);
+    if (d.kind === 'manual_assembler') {
+      for (const x of res.cells[i]!.ins) rt.part[x.res] = Math.min(1, (rt.part[x.res] ?? 0) + x.rate * dt);
+      // 다 모인 것은 흐름이 멎어 있어도 자리가 나면 들어간다
+      for (const r of Object.keys(rt.part) as Res[]) if (rt.part[r]! >= 1 - 1e-9 && acceptsItem(g, i, r)) { delete rt.part[r]; giveItem(g, i, r); }
     }
     // 끝까지 부어도 반올림 오차로 딱 닿지 않을 수 있다
     if (g.endedAt === null && rt.star >= STAR_GOAL * (1 - 1e-12)) { g.endedAt = g.time; g.events.push({ type: 'ending' }); }
@@ -274,7 +347,34 @@ export function bestStar(g: Game): { cell: number; amount: number; rate: number 
 }
 
 // ── 해금 트리 ──────────────────────────────────────
-export const have = (g: Game, r: Res | 'energy') => (r === 'energy' ? g.energy : owned(g, r));
+const QUARKS: Res[] = ['up_quark', 'down_quark'];
+/** 떠다니는 것 + 장치에 쌓인 것 + 공허주머니와 보관함 */
+export const quarkCount = (g: Game) =>
+  g.loose.filter((l) => QUARKS.includes(l.res)).length + g.rt.reduce((s, x) => s + (x?.queue.filter((r) => QUARKS.includes(r)).length ?? 0), 0)
+  + QUARKS.reduce((s, r) => s + owned(g, r), 0);
+export const have = (g: Game, r: CostRes) => (r === 'energy' ? g.energy : r === 'any_quark' ? quarkCount(g) : owned(g, r));
+/** 공허주머니, 보관함 순서로 뺀다. 모자란 양을 돌려준다 */
+function payStored(g: Game, r: Res, amount: number): number {
+  let left = amount;
+  for (const s of [g.void, ...g.rt.filter((x) => x).map((x) => x!.store)]) {
+    const x = Math.min(left, s[r] ?? 0);
+    if (x > 0) { s[r] = s[r]! - x; left -= x; if (s[r]! <= 0) delete s[r]; }
+  }
+  return left;
+}
+/** 많이 쌓인 장치부터 낱개를 쓰고, 떠다니는 것, 보관함 순서로 쓴다 */
+function payQuarks(g: Game, amount: number) {
+  let left = amount;
+  while (left >= 1) {
+    let best: Res[] | null = null, n = 0;
+    for (const x of g.rt) { const c = x?.queue.filter((r) => QUARKS.includes(r)).length ?? 0; if (c > n) { n = c; best = x!.queue; } }
+    if (!best) break;
+    best.splice(best.findIndex((r) => QUARKS.includes(r)), 1);
+    left--;
+  }
+  g.loose = g.loose.filter((l) => !(left >= 1 && QUARKS.includes(l.res) && left--));
+  for (const r of QUARKS) if (left > 0) left = payStored(g, r, left);
+}
 const enough = (a: number, b: number) => a >= b * (1 - 1e-12);
 
 export type NodeState = 'locked' | 'poor' | 'ready' | 'done';
@@ -287,12 +387,9 @@ export function nodeState(g: Game, id: string): NodeState {
 export function buyNode(g: Game, id: string): boolean {
   if (nodeState(g, id) !== 'ready') return false;
   for (const c of nextCost(g.levels, NODE[id])!) {
-    if (c.res === 'energy') { g.energy = Math.max(0, g.energy - c.amount); continue; }
-    let left = c.amount;
-    for (const s of [g.void, ...g.rt.filter((x) => x).map((x) => x!.store)]) {
-      const x = Math.min(left, s[c.res] ?? 0);
-      if (x > 0) { s[c.res] = s[c.res]! - x; left -= x; if (s[c.res]! <= 0) delete s[c.res]; }
-    }
+    if (c.res === 'energy') g.energy = Math.max(0, g.energy - c.amount);
+    else if (c.res === 'any_quark') payQuarks(g, c.amount);
+    else payStored(g, c.res, c.amount);
   }
   g.levels = { ...g.levels, [id]: levelOf(g.levels, id) + 1 };
   if (g.pinned === id && nextCost(g.levels, NODE[id]) === null) g.pinned = null;

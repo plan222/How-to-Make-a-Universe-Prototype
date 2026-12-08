@@ -1,9 +1,9 @@
 import { RESOURCES, type Res } from './data';
 import { intern, type Design, type Device, type Grid, type Wire } from './design';
-import { applyLevels, makeGame, newRuntime, type Flight, type Game, type Runtime } from './game';
+import { applyLevels, makeGame, newRuntime, type Flight, type Game, type Loose, type Runtime } from './game';
 import { NODE } from './tree';
 
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 type SavedDevice = Omit<Device, 'design'> & { design?: number };
 interface SavedGrid { size: number; cells: (SavedDevice | null)[]; wires: readonly Wire[]; tier?: number; supply?: readonly (Res | null)[] }
 interface Saved {
@@ -14,6 +14,7 @@ interface Saved {
   blueprints: { id: number; name: string; design: number }[];
   rt: (Runtime | null)[];
   flights: Flight[];
+  loose: Loose[];
   energy: number; levels: Record<string, number>; void: Game['void']; nextBp: number; registered: Res[];
   pinned: string | null; time: number; endedAt: number | null;
 }
@@ -29,15 +30,25 @@ export function serialize(g: Game): string {
   };
   const s: Saved = {
     version: SAVE_VERSION, main: grid(g.main), blueprints: g.blueprints.map((b) => ({ id: b.id, name: b.name, design: ref(b.design) })),
-    designs, rt: g.rt, flights: g.flights, energy: g.energy, levels: g.levels, void: g.void, nextBp: g.nextBp,
+    designs, rt: g.rt, flights: g.flights, loose: g.loose.map((l) => ({ ...l, held: undefined })), energy: g.energy, levels: g.levels, void: g.void, nextBp: g.nextBp,
     registered: g.registered, pinned: g.pinned, time: g.time, endedAt: g.endedAt,
   };
   return JSON.stringify(s);
 }
 
+/** 첫 공개판 저장: 생성기를 처음부터 갖고 있었고 '연결' 을 따로 샀다 */
+function upgradeV1(s: Saved) {
+  const { connection, ...rest } = s.levels;
+  s.levels = { ...rest, manual_quark_generator: 1, ...(connection ? { basic_storage: 1, click_boost: 1, quark_queue: 1 } : {}) };
+  // 그때는 조립이 끝날 때까지 재료가 홈에 남아 있었다. 다시 조립을 시작하게 둔다
+  for (const r of s.rt) if (r) r.making = -1;
+  s.version = 2;
+}
+
 /** 읽을 수 없으면 예외를 던진다 */
 export function deserialize(text: string): Game {
   const s = JSON.parse(text) as Saved;
+  if (s.version === 1) upgradeV1(s);
   if (s.version !== SAVE_VERSION) throw new Error(`저장 버전이 다르다: ${s.version}`);
   if (!Number.isFinite(s.energy) || !Number.isFinite(s.time)) throw new Error('저장이 손상되었다');
   const made: Design[] = [];
@@ -56,7 +67,7 @@ export function deserialize(text: string): Game {
   const main = grid(s.main);
   const known = new Set<string>(RESOURCES);
   const g = makeGame({
-    main, rt: main.cells.map((c, i) => (c ? { ...newRuntime(), ...s.rt[i] } : null)), flights: s.flights ?? [], energy: s.energy,
+    main, rt: main.cells.map((c, i) => (c ? { ...newRuntime(), ...s.rt[i] } : null)), flights: s.flights ?? [], loose: s.loose ?? [], energy: s.energy,
     levels: Object.fromEntries(Object.entries(s.levels).filter(([id]) => NODE[id])), void: s.void,
     blueprints: s.blueprints.map((b) => ({ id: b.id, name: b.name, design: made[b.design] })), nextBp: s.nextBp,
     registered: s.registered.filter((r) => known.has(r)), pinned: s.pinned && NODE[s.pinned] ? s.pinned : null, time: s.time, endedAt: s.endedAt,

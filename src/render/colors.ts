@@ -37,6 +37,7 @@ export function deviceLook(d: Device, out: Res | null): { icon: number; color: s
     case 'gen_up': case 'gen_down': case 'gen_electron': return { icon: resIcon(gen!), color: RES_COLOR[gen!] };
     case 'manual_assembler': return { icon: ICON.atoms, color: '#38d6ff' };
     case 'assembler': return { icon: ICON.atoms, color: d.recipe ? RES_COLOR[d.recipe] : '#38d6ff' };
+    case 'manual_storage': return { icon: ICON.storage, color: '#8fb4e8' };
     case 'storage': return { icon: ICON.storage, color: out ? RES_COLOR[out] : '#8fb4e8' };
     case 'void_in': return { icon: ICON.voidIn, color: '#8d7bff' };
     case 'void_out': return { icon: ICON.voidOut, color: d.res ? RES_COLOR[d.res] : '#8d7bff' };

@@ -27,44 +27,106 @@ async function drag(page: Page, a: [number, number], b: [number, number], inner 
 const settled = (page: Page) => page.waitForTimeout(350);
 const game = <T,>(page: Page, f: (g: any) => T) => page.evaluate(`(${f})(window.store.game)`) as Promise<T>;
 
-test('구간 1: 새 게임에서 쿼크를 끌어 첫 양성자를 만들고, 새로고침해도 이어진다', async ({ page }) => {
+test('초반 시나리오: 새 게임을 안내대로 끝까지 따라간다', async ({ page }) => {
   await open(page);
+  const guide = page.getByTestId('guide'), popup = page.getByTestId('popup');
   await expect(page.locator('.palette')).toHaveCount(0);
   await expect(page.locator('.tools')).toHaveCount(0);
-  for (const [y, n] of [[3.85, 2], [5.85, 1]] as const) {
-    await click(page, 3.85, y);
-    for (let i = 0; i < n; i++) { await page.getByTestId('popup').getByRole('button', { name: '만들기' }).click(); await expect(page.getByTestId('popup')).toContainText(`대기열 ${i + 1} / 5`); }
+  await expect(guide).toContainText('핵자 조립기로 끌어 넣기');
+  // 떠다니는 쿼크를 쫓아 잡아 넣는다. 조립 중이라 자리가 없으면 다시 해 본다
+  await expect.poll(async () => {
+    const left = await game(page, (g) => {
+      const slots = g.rt[45].slots, want = slots.filter((r: string) => r === 'up_quark').length < 2 ? 'up_quark' : 'down_quark';
+      const l = g.loose.find((x: any) => x.res === want);
+      return { n: g.loose.length, x: l?.x, y: l?.y };
+    });
+    if (left.n) await drag(page, [left.x, left.y], [5.5, 4.5]);
+    return left.n;
+  }, { timeout: 30_000, intervals: [150] }).toBe(0);
+  await expect(guide).toContainText('해금 트리를 열어', { timeout: 10_000 });
+  // 조립기는 옮길 수만 있다
+  await click(page, 5.9, 4.1);
+  await expect(popup.getByRole('button', { name: '철거' })).toHaveCount(0);
+  await popup.getByRole('button', { name: '옮기기' }).click(); await click(page, 6.5, 4.5);
+  expect(await game(page, (g) => g.main.cells[46]?.kind)).toBe('manual_assembler');
+
+  await page.keyboard.press('t'); await page.locator('[data-node=manual_quark_generator]').click(); await page.keyboard.press('t');
+  await expect(guide).toContainText('업쿼크 수동 생성기를 골라');
+  await expect(page.locator('[data-kind=manual_up]')).toContainText('무료');
+  await page.locator('[data-kind=manual_up]').click(); await click(page, 3.5, 3.5);
+  await expect(page.locator('[data-kind=manual_up]')).toContainText('20');
+  await page.locator('[data-kind=manual_down]').click(); await click(page, 3.5, 5.5);
+  await page.keyboard.press('Escape');
+  for (const y of [3, 5]) {
+    await expect(guide).toContainText(y === 3 ? '업쿼크 생성기를 눌러' : '다운쿼크 생성기를 눌러');
+    await click(page, 3.5, y + 0.5);
+    await popup.getByRole('button', { name: '출력 연결하기' }).click();
+    await expect(guide).toContainText('핵자 조립기를 누르면 이어진다');
+    await click(page, 6.5, 4.5);
   }
-  // 5칸 대기열의 첫 자리
-  const first = { x: 0.23 + 0.09, y: 0.5 - 0.09 };
-  await drag(page, [3 + first.x, 3 + first.y], [5.5, 4.5]);
-  await drag(page, [3 + first.x, 3 + first.y], [5.5, 4.5]);
-  await drag(page, [3 + first.x, 5 + first.y], [5.5, 4.5]);
-  await expect(page.locator('.palette')).toBeVisible();
-  await expect(page.getByTestId('energy')).toContainText('1');
+  expect(await game(page, (g) => g.main.wires.length)).toBe(2);
+  // 업쿼크만 만들면 조립기에 2개가 들어가고 나머지는 쌓인다
+  await click(page, 3.5, 3.5);
+  await expect(popup).toContainText('→ 핵자 조립기');
+  for (let i = 0; i < 12; i++) { await popup.getByRole('button', { name: '만들기' }).click(); await expect(popup.locator('.make')).toContainText(/만들기/, { timeout: 3000 }); }
+  await expect(guide).toContainText('‘기초 보관함’ 해금하기');
+  await page.keyboard.press('t'); await page.locator('[data-node=basic_storage]').click(); await page.keyboard.press('t');
+  await page.locator('[data-kind=manual_storage]').click(); await click(page, 8.5, 6.5); await page.keyboard.press('Escape');
+  await click(page, 3.5, 3.5); await popup.getByRole('button', { name: '출력 연결하기' }).click(); await click(page, 8.5, 6.5);
+  await expect(guide).toContainText('핵자 조립기를 눌러');
+  await click(page, 6.9, 4.1); await popup.getByRole('button', { name: '출력 연결하기' }).click(); await click(page, 8.5, 6.5);
+  await expect.poll(() => game(page, (g) => g.rt[68].store.proton ?? 0), { timeout: 8000 }).toBeGreaterThan(1);
+
+  await page.evaluate(() => { (window as any).store.game.energy = 20; });
+  await page.keyboard.press('t'); await page.locator('[data-node=click_boost]').click(); await page.locator('[data-node=quark_queue]').click(); await page.keyboard.press('t');
+  await expect(guide).toHaveCount(0);
+  await expect(page.locator('[data-tool=demolish]')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await click(page, 3.9, 5.1); await popup.locator('.make').click();
+  await expect(popup.locator('.make')).toContainText('만드는 중 2 / 2');
+  const before = await game(page, (g) => g.rt[53].making);
+  await click(page, 3.9, 5.1);
+  expect((await game(page, (g) => g.rt[53].making)) - before).toBeGreaterThan(0.19);
+
   await page.reload();
   await expect(page.locator('.palette')).toBeVisible();
-  expect(await game(page, (g) => g.rt[45].queue)).toEqual(['proton']);
+  expect(await game(page, (g) => g.main.wires.length)).toBe(4);
 });
 
-test('구간 2: 트리에서 사고, 선으로 잇고, 낱개가 선을 탄다', async ({ page }) => {
+test('구간 2: 팝업에서 잇고 끊고, 트리에서 고정한다', async ({ page }) => {
   await open(page, 'connect');
-  await page.keyboard.press('c');
-  await drag(page, [3.5, 3.5], [5.5, 4.5]);
-  await drag(page, [3.5, 5.5], [5.5, 4.5]);
-  expect(await game(page, (g) => g.main.wires.length)).toBe(2);
-  await page.keyboard.press('v');
+  const popup = page.getByTestId('popup');
   await click(page, 3.85, 3.85);
-  await page.getByTestId('popup').getByRole('button', { name: '만들기' }).click();
-  await expect.poll(() => game(page, (g) => g.rt[45].slots.length), { timeout: 5000 }).toBe(1);
+  await popup.getByRole('button', { name: '핵자 조립기 연결 끊기' }).click();
+  expect(await game(page, (g) => g.main.wires.length)).toBe(1);
+  await popup.getByRole('button', { name: '출력 연결하기' }).click();
+  await page.keyboard.press('Escape');
+  expect(await page.evaluate(() => (window as any).store.mode)).toBeNull();
+  // 연결 도구로 끌어서도 된다
+  await page.keyboard.press('c'); await drag(page, [3.5, 3.5], [5.5, 4.5]);
+  expect(await game(page, (g) => g.main.wires.length)).toBe(2);
+  // 고른 장치를 끌면 옮겨지고 선이 따라온다
+  await page.keyboard.press('v'); await drag(page, [3.85, 3.85], [1.5, 1.5]);
+  expect(await game(page, (g) => [g.main.cells[33], g.main.cells[11]?.kind, g.main.wires.some((w: any) => w.from === 11)])).toEqual([null, 'manual_up', true]);
   await page.keyboard.press('t');
   await page.locator('[data-node=void_pouch]').click();
   await expect(page.locator('[data-node=void_pouch]')).toHaveClass(/done/);
   await page.locator('[data-node=auto_generators]').click({ button: 'right' });
   await page.keyboard.press('Escape');
   await expect(page.locator('.goal')).toContainText('고정한 목표');
-  await expect(page.locator('.goal')).toContainText('자동 생성기');
   await expect(page.locator('.void')).toBeVisible();
+});
+
+test('펼침 창과 여러 장치도 버튼으로 잇는다', async ({ page }) => {
+  await open(page, 'warp2');
+  await page.locator('[data-tier="2"]').click(); await click(page, 4.5, 6.5); await page.keyboard.press('Escape');
+  const p = await at(page, 4.5, 6.5);
+  await page.mouse.dblclick(p.x, p.y); await settled(page);
+  await page.locator('.bp .pick').click(); await drag(page, [0.5, 0.5], [1.5, 0.5], true); await page.keyboard.press('Escape');
+  await drag(page, [0.2, 0.2], [1.8, 0.8], true);
+  await page.getByRole('button', { name: '출력 한꺼번에 연결하기' }).click();
+  await click(page, 3.42, 1.5, true);
+  await expect(page.locator('.sum')).toContainText('2/초');
 });
 
 test('구간 3: 자동 수소 줄을 복제하지 않고 손으로 깐다', async ({ page }) => {

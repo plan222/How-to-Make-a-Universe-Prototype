@@ -1,9 +1,9 @@
 // 게임 상태 → 그릴 것. 상태를 바꾸지 않는다.
 import type { GridResult, LinkStatus } from '../core/analysis';
-import { MANUAL_TIME, isManual, isManualGen, type Res } from '../core/data';
+import { BASIC_STORAGE_CAP, MANUAL_TIME, isManual, type Res } from '../core/data';
 import { RESULT, designId, outSide, portMid, portSide, supplyPort, type Grid } from '../core/design';
 import { isOutdated } from '../core/edit';
-import type { Game } from '../core/game';
+import { storeTotal, type Game, type Loose } from '../core/game';
 import { RES_COLOR, deviceLook, resIcon, rgb } from '../render/colors';
 import { portsOf } from '../render/icons';
 import type { Seg, Tile } from '../render/renderer';
@@ -11,15 +11,13 @@ import type { Seg, Tile } from '../render/renderer';
 const DIR = [[0, -1], [1, 0], [0, 1], [-1, 0]];
 export interface Pt { x: number; y: number }
 
-/** 쌓인 낱개의 자리. 칸 왼쪽 위가 (0,0) */
-export function queuePos(g: Game, kind: string, i: number): { x: number; y: number; s: number } {
-  const cap = g.stats.output_queue;
-  if (kind === 'manual_assembler') {
-    const cols = Math.ceil(cap / (cap > 5 ? 2 : 1)), row = Math.floor(i / cols), w = 0.54 / cols;
-    return { x: 0.23 + w * ((i % cols) + 0.5), y: (cap > 5 ? 0.66 : 0.7) + row * 0.1, s: Math.min(0.17, w * 1.25) };
-  }
-  const cols = cap <= 5 ? 3 : cap <= 10 ? 4 : 5, rows = Math.ceil(cap / cols), w = 0.54 / cols;
-  return { x: 0.23 + w * ((i % cols) + 0.5), y: 0.5 + (Math.floor(i / cols) - (rows - 1) / 2) * w, s: w * 1.1 };
+/** 조립기 칸에 낱개로 보이는 수. 나머지는 숫자로 쓴다 */
+export const SHOWN = 5;
+/** 쌓인 낱개의 자리. 칸 왼쪽 위가 (0,0). n 은 쌓인 수 — 많을수록 작아진다 */
+export function queuePos(kind: string, i: number, n: number): { x: number; y: number; s: number } {
+  if (kind === 'manual_assembler') return { x: 0.23 + 0.108 * (i + 0.5), y: 0.7, s: 0.15 };
+  const cols = n <= 6 ? 3 : n <= 12 ? 4 : n <= 20 ? 5 : 6, rows = Math.ceil(n / cols), w = 0.54 / cols;
+  return { x: 0.23 + w * ((i % cols) + 0.5), y: 0.5 + (Math.floor(i / cols) - (Math.max(rows, 2) - 1) / 2) * w, s: w * 1.15 };
 }
 export const slotPos = (i: number) => ({ x: 0.32 + i * 0.18, y: 0.3, s: 0.17 });
 
@@ -39,6 +37,7 @@ export function outdatedCells(g: Game, grid: Grid): Set<number> {
 /** 조립기 홈 · 쌓인 낱개의 막힘까지 본 상태 */
 export function isBlocked(g: Game, r: GridResult, grid: Grid, i: number, main: boolean): boolean {
   const d = grid.cells[i]!, s = r.cells[i];
+  if (d.kind === 'manual_storage') return main && storeTotal(g.rt[i]!) > BASIC_STORAGE_CAP - 1;
   if (isManual(d.kind)) return main && g.rt[i]!.queue.length >= g.stats.output_queue;
   return !!s && ['noOutput', 'noRecipe', 'noRes', 'blocked', 'voidFull', 'empty'].includes(s.reason) || (s?.reason === 'short' && s.act < 1e-6);
 }
@@ -70,12 +69,14 @@ export function buildItems(g: Game, margin: number, hide: { cell: number; index:
     if (!d || !isManual(d.kind)) return;
     const rt = g.rt[i]!, ox = (i % n) + margin, oy = Math.floor(i / n) + margin;
     rt.queue.forEach((res, k) => {
+      if (d.kind === 'manual_assembler' && k >= SHOWN) return;
       if (hide && hide.cell === i && hide.index === k) return;
-      const p = queuePos(g, d.kind, k);
+      const p = queuePos(d.kind, k, rt.queue.length);
       out.push({ res, tile: item(res, ox + p.x, oy + p.y, p.s, k) });
     });
-    if (!isManualGen(d.kind)) rt.slots.forEach((res, k) => { const p = slotPos(k); out.push({ res, tile: item(res, ox + p.x, oy + p.y, p.s, k) }); });
+    if (d.kind === 'manual_assembler') rt.slots.forEach((res, k) => { const p = slotPos(k); out.push({ res, tile: item(res, ox + p.x, oy + p.y, p.s, k) }); });
   });
+  g.loose.forEach((l: Loose, i) => { if (!l.held) out.push({ res: l.res, tile: item(l.res, l.x + margin, l.y + margin, 0.42, i) }); });
   for (const f of g.flights) {
     const l = g.last.links.find((x) => x.from === f.from && x.to === f.to);
     const path = l ? route(g.main, l) : [center(g.main, f.from), center(g.main, f.to)];

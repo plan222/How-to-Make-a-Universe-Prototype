@@ -5,7 +5,7 @@ import { analyze, evaluate, type Env } from '../../src/core/analysis';
 import { BASE_STATS, ELEMENTS, type Stats } from '../../src/core/data';
 import { RESULT, expandDesign, intern, links, price, supplyId, type Device } from '../../src/core/design';
 import { fmt } from '../../src/core/format';
-import { buyNode, dragItem, makeGame, newGame, nodeState, startMaking, tick, type Game } from '../../src/core/game';
+import { boost, buyNode, dropLoose, emptyStore, makeGame, newGame, nodeState, startMaking, storeTotal, tick, type Game } from '../../src/core/game';
 import * as E from '../../src/core/edit';
 import { deserialize, serialize } from '../../src/core/save';
 import { share } from '../../src/core/solver';
@@ -26,7 +26,7 @@ describe('구조', () => {
     }
   });
   it('트리 데이터 검증이 잘못을 잡는다', () => {
-    expect(NODES).toHaveLength(43);
+    expect(NODES).toHaveLength(46);
     const bad = structuredClone({ nodes: NODES, resources: [], stats: [] }) as TreeData;
     bad.nodes[1].requires.all[0].node = 'nope';
     bad.nodes[2].cost[0].values.push(1);
@@ -34,8 +34,8 @@ describe('구조', () => {
     expect(validateTree(bad)).toHaveLength(3);
   });
   it('업그레이드 수치', () => {
-    const s = computeStats({ output_queue: 3, carry_speed: 2, void_io_speed: 4, void_capacity: 3, assembly_ratio_1: 1, assembly_ratio_2: 1, warp_interior: 2, quark_production: 30 });
-    expect(s).toMatchObject({ output_queue: 20, carry_rate: 4, void_io_speed: 32, void_capacity: 1e6, assembly_ratio: 4, warp_interior_size: 5 });
+    const s = computeStats({ output_queue: 3, click_boost: 1, quark_queue: 1, carry_speed: 2, void_io_speed: 4, void_capacity: 3, assembly_ratio_1: 1, assembly_ratio_2: 1, warp_interior: 2, quark_production: 30 });
+    expect(s).toMatchObject({ output_queue: 35, click_boost: 0.2, make_queue: 2, carry_rate: 4, void_io_speed: 32, void_capacity: 1e6, assembly_ratio: 4, warp_interior_size: 5 });
     close(s.quark_production, 1e30);
   });
 });
@@ -129,73 +129,137 @@ describe('흐름', () => {
   });
 });
 
-describe('손으로 만들기', () => {
-  const make = (g: Game, c: number) => { expect(startMaking(g, c)).toBe(true); run(g, 1.1); };
-  const proton = (g: Game) => {
-    make(g, 33); make(g, 33); make(g, 53);
-    for (const c of [33, 33, 53]) expect(dragItem(g, c, 0, 45)).toBe(true);
-    run(g, 1.1);
+describe('초반 시나리오 (PRD 10.1)', () => {
+  const ASM = 45, p = E.mainPlace();
+  const feed = (g: Game, res: string) => { const l = g.loose.find((x) => x.res === res)!; return dropLoose(g, l, 5.5, 4.5); };
+  const proton = (g: Game) => { for (const r of ['up_quark', 'up_quark', 'down_quark']) expect(feed(g, r)).toBe(true); run(g, 1.1); };
+  const five = () => { const g = newGame(); for (let i = 0; i < 5; i++) proton(g); return g; };
+  const ready = () => {
+    const g = five();
+    expect(buyNode(g, 'manual_quark_generator')).toBe(true);
+    E.place(g, p, 33, { kind: 'manual_up', rot: 0 }); E.place(g, p, 53, { kind: 'manual_down', rot: 0 });
+    return g;
   };
-  it('쿼크를 끌어 첫 양성자를 만든다', () => {
+  it('쿼크 15개로 양성자 5개 = 5 E. 첫 해금은 하나뿐이고 그 전에는 쓸 곳이 없다', () => {
     const g = newGame();
-    proton(g);
-    expect(g.energy).toBe(1);
-    expect(g.rt[45]!.queue).toEqual(['proton']);
-    expect(g.events.some((e) => e.type === 'register' && e.res === 'proton')).toBe(true);
+    expect(g.loose.filter((l) => l.res === 'up_quark')).toHaveLength(10);
+    expect(g.loose.filter((l) => l.res === 'down_quark')).toHaveLength(5);
+    expect(NODES.filter((n) => nodeState(g, n.id) !== 'locked').map((n) => n.id)).toEqual(['manual_quark_generator']);
+    expect(E.place(g, p, 0, { kind: 'manual_up', rot: 0 })).toBe('locked');
+    for (let i = 0; i < 5; i++) proton(g);
+    expect(g.energy).toBe(5); expect(g.loose).toHaveLength(0);
   });
-  it('대기열이 차면 멈추고, 버리면 다시 만든다. 새 게임에서 연결까지 간다', () => {
+  it('생성기 해금 전에는 중성자로 쿼크를 낭비할 수 없다', () => {
     const g = newGame();
-    for (let i = 0; i < 10; i++) { proton(g); expect(dragItem(g, 45, 0, null)).toBe(true); }
-    expect(buyNode(g, 'connection')).toBe(true);
-    for (let i = 0; i < 5; i++) make(g, 33);
-    expect(startMaking(g, 33)).toBe(false);
+    expect([feed(g, 'down_quark'), feed(g, 'down_quark')]).toEqual([true, false]);
+    expect(g.loose).toHaveLength(14);
   });
-  it('조합이 안 되는 재료로 홈이 막히지 않는다', () => {
+  it('떠다니는 쿼크는 판을 벗어나거나 장치 안에 들어가지 않는다', () => {
     const g = newGame();
-    for (let i = 0; i < 3; i++) make(g, 33);
-    expect([0, 1, 2].map(() => dragItem(g, 33, 0, 45))).toEqual([true, true, false]);
-  });
-  it('이으면 낱개가 선을 타고, 자동 생성기 → 수동 조립기도 돈다', () => {
-    const g = makeGame({ ...newGame(), levels: levelsFor('assembler'), energy: 1000 });
-    const p = E.mainPlace();
-    expect(E.connect(g, p, 33, 45)).toBeNull();
-    make(g, 33); run(g, 1.5);
-    expect(g.rt[45]!.slots).toEqual(['up_quark']);
-    for (const [c, kind] of [[10, 'gen_up'], [30, 'gen_down']] as const) { expect(E.place(g, p, c, { kind, rot: 0 })).toBeNull(); expect(E.connect(g, p, c, 45)).toBeNull(); }
-    run(g, 10);
-    expect(g.rt[45]!.queue.length).toBeGreaterThanOrEqual(2);
-  });
-  it('막힘 방지: 시작 장치는 환불이 없고, 없으면 첫 1대가 무료', () => {
-    const g = newGame(), p = E.mainPlace();
-    E.remove(g, p, [33, 45]);
-    expect(g.energy).toBe(0);
-    expect(E.place(g, p, 0, { kind: 'manual_up', rot: 0 })).toBeNull();
-    expect(E.place(g, p, 1, { kind: 'manual_up', rot: 0 })).toBe('energy');
-  });
-});
-
-it('새 게임을 시나리오 없이 공간 왜곡 1단계 해금까지 플레이한다', () => {
-  const g = newGame(), p = E.mainPlace(), [up, down, asm] = [33, 53, 45];
-  /** 누르고, 옮기고, 넘치는 낱개는 버리는 손 */
-  const hand = () => {
-    for (const c of [up, down]) {
-      startMaking(g, c);
-      if (!g.levels.connection && g.rt[c]!.queue.length) dragItem(g, c, 0, asm);
+    for (let i = 0; i < 4000; i++) {
+      tick(g, 0.05);
+      for (const l of g.loose) { expect(l.x > 0 && l.y > 0 && l.x < 10 && l.y < 10).toBe(true); expect(Math.floor(l.y) * 10 + Math.floor(l.x)).not.toBe(ASM); }
     }
-    if (g.rt[asm]!.queue.length >= 3) dragItem(g, asm, 0, null);
+  });
+  it('생성기는 종류마다 첫 1대 무료, 그 뒤 20 E. 연결은 공짜. 철거는 안 되고 옮길 수는 있다', () => {
+    const g = ready();
+    expect(g.energy).toBe(0);
+    expect(E.place(g, p, 0, { kind: 'manual_up', rot: 0 })).toBe('energy');
+    g.energy = 20;
+    expect(E.place(g, p, 0, { kind: 'manual_up', rot: 0 })).toBeNull();
+    expect(g.energy).toBe(0);
+    expect(E.connect(g, p, 33, ASM)).toBeNull();
+    expect(E.remove(g, p, [ASM])).toBe('locked');
+    expect(E.move(g, p, ASM, 47)).toBeNull();
+    expect(g.main.cells[47]?.kind).toBe('manual_assembler');
+    expect(g.rt[47]!.queue).toHaveLength(5);
+    expect(g.main.wires[0]).toMatchObject({ from: 33, to: 47 });
+    expect(E.move(g, p, 47, 33)).toBe('occupied');
+  });
+  it('기초 보관함은 아무 쿼크 10개로 산다. 첫 1대는 무료이고 생성기 · 조립기에서 받는다', () => {
+    const g = ready();
+    for (let i = 0; i < 10; i++) { startMaking(g, i % 2 ? 33 : 53); run(g, 1.1); }
+    expect(g.energy).toBe(0);
+    expect(buyNode(g, 'basic_storage')).toBe(true);
+    expect(g.rt[33]!.queue.length + g.rt[53]!.queue.length).toBe(0);
+    expect(E.place(g, p, 48, { kind: 'manual_storage', rot: 0 })).toBeNull();
+    for (const f of [33, 53, ASM]) expect(E.connect(g, p, f, 48)).toBeNull();
+    startMaking(g, 33); startMaking(g, 53); run(g, 10);
+    expect(g.rt[48]!.store).toEqual({ up_quark: 1, down_quark: 1, proton: 5 });
+    // 보관함에서 조립기로 되돌려 쓸 수도 있다
+    g.rt[48]!.store = { up_quark: 2, down_quark: 1 };
+    expect(E.connect(g, p, 48, ASM)).toBeNull();
+    run(g, 6);
+    expect(g.energy).toBe(1);
+  });
+  it('한 칸에는 20개까지. 모두 가득 차도 쿼크 10개가 있으니 막히지 않는다', () => {
+    const g = ready();
+    E.connect(g, p, 33, ASM); E.connect(g, p, 53, ASM);
+    for (let i = 0; i < 4000; i++) { startMaking(g, 33); startMaking(g, 53); tick(g, 0.1); }
+    expect([33, 53, ASM].map((c) => g.rt[c]!.queue.length)).toEqual([20, 20, 20]);
+    expect(startMaking(g, 33)).toBe(false);
+    expect(nodeState(g, 'basic_storage')).toBe('ready');
+  });
+  it('클릭 강화: 0.2초씩, 0.1초에 한 번만', () => {
+    const g = makeGame({ ...SCENARIOS.generators.make(), levels: levelsFor('basic_storage') });
+    startMaking(g, 33);
+    expect(boost(g, 33)).toBe(false);
+    g.energy = 10; buyNode(g, 'click_boost');
+    expect([boost(g, 33), boost(g, 33)]).toEqual([true, false]);
+    expect(g.rt[33]!.making).toBeCloseTo(0.2);
     tick(g, 0.1);
-  };
-  const until = (e: number) => { for (let i = 0; g.energy < e; i++) { if (i > 40000) throw new Error(`막혔다: ${g.energy} / ${e}`); hand(); } };
-  const buy = (id: string, e: number) => { until(e); expect(buyNode(g, id), id).toBe(true); };
-  const put = (i: number, d: Device) => { until(price(d)); expect(E.place(g, p, i, d)).toBeNull(); };
-  buy('connection', 10);
-  E.connect(g, p, up, asm); E.connect(g, p, down, asm);
-  for (const [id, e] of [['manual_electron_generator', 15], ['recipe_hydrogen', 25], ['void_pouch', 80], ['auto_generators', 150], ['assembler', 250]] as const) buy(id, e);
-  put(0, { kind: 'gen_up', rot: 0 }); put(1, { kind: 'gen_up', rot: 0 }); put(2, { kind: 'gen_down', rot: 0 });
-  put(4, { kind: 'assembler', rot: 0, recipe: 'proton' }); put(6, { kind: 'void_in', rot: 0 });
-  for (const [a, b] of [[0, 4], [1, 4], [2, 4], [4, 6]]) expect(E.connect(g, p, a, b)).toBeNull();
-  buy('warp_1', 1000);
-  expect(g.time / 60).toBeLessThan(90);
+    expect(boost(g, 33)).toBe(true);
+    expect(g.rt[33]!.making).toBeCloseTo(0.5);
+    g.clickWait = 0;
+    expect(boost(g, 45)).toBe(false);
+  });
+  it('쿼크 대기열 증가: 한 번 눌러 2개를 만든다', () => {
+    const g = makeGame({ ...SCENARIOS.generators.make(), levels: levelsFor('quark_queue') });
+    g.main = { ...g.main, wires: [] };
+    startMaking(g, 33); run(g, 3);
+    expect(g.rt[33]!.queue).toHaveLength(2);
+  });
+  it('자동 생성기 → 핵자 조립기 → 기초 보관함', () => {
+    const g = makeGame({ ...SCENARIOS.connect.make(), levels: levelsFor('assembler'), energy: 1000 });
+    for (const [c, kind] of [[10, 'gen_up'], [30, 'gen_down']] as const) { expect(E.place(g, p, c, { kind, rot: 0 })).toBeNull(); expect(E.connect(g, p, c, ASM)).toBeNull(); }
+    E.place(g, p, 20, { kind: 'gen_up', rot: 0 }); E.place(g, p, 48, { kind: 'manual_storage', rot: 0 });
+    E.connect(g, p, ASM, 48); E.connect(g, p, 20, 48);
+    run(g, 60);
+    const total = Object.values(g.rt[48]!.store).reduce((a, x) => a + x, 0);
+    expect(g.rt[48]!.store.up_quark).toBeGreaterThan(10);
+    expect((g.rt[48]!.store.proton ?? 0) + (g.rt[48]!.store.neutron ?? 0)).toBeGreaterThan(5);
+    expect(total).toBeLessThanOrEqual(100.001);
+  });
+  it('첫 공개판 저장을 이어서 할 수 있다', () => {
+    const s = JSON.parse(serialize(SCENARIOS.connect.make()));
+    s.version = 1; delete s.loose; s.levels = { connection: 1, manual_electron_generator: 1 };
+    for (const r of s.rt) if (r) { delete r.orders; delete r.crafting; }
+    const g = deserialize(JSON.stringify(s));
+    expect(g.levels).toMatchObject({ manual_quark_generator: 1, quark_queue: 1, manual_electron_generator: 1 });
+    expect(g.levels.connection).toBeUndefined();
+    run(g, 2);
+  });
+  it('새 게임을 시나리오 없이 공간 왜곡 1단계 해금까지 플레이한다', () => {
+    const g = ready();
+    E.connect(g, p, 33, ASM); E.connect(g, p, 53, ASM);
+    let box = -1;
+    const hand = () => {
+      for (const c of [33, 53]) startMaking(g, c);
+      for (const c of [ASM, 33, 53]) if (boost(g, c)) break;
+      if (box >= 0 && storeTotal(g.rt[box]!) > 90) emptyStore(g, box);
+      tick(g, 0.1);
+    };
+    const buy = (id: string) => { for (let i = 0; nodeState(g, id) !== 'ready'; i++) { if (i > 40000) throw new Error(`막혔다: ${id}`); hand(); } expect(buyNode(g, id)).toBe(true); };
+    const put = (i: number, d: Device) => { while (E.place(g, p, i, d) === 'energy') hand(); };
+    buy('basic_storage');
+    put(48, { kind: 'manual_storage', rot: 0 }); box = 48;
+    E.connect(g, p, ASM, 48);
+    for (const id of ['click_boost', 'quark_queue', 'manual_electron_generator', 'recipe_hydrogen', 'void_pouch', 'auto_generators', 'assembler']) buy(id);
+    put(0, { kind: 'gen_up', rot: 0 }); put(1, { kind: 'gen_up', rot: 0 }); put(2, { kind: 'gen_down', rot: 0 });
+    put(4, { kind: 'assembler', rot: 0, recipe: 'proton' }); put(6, { kind: 'void_in', rot: 0 });
+    for (const [a, b] of [[0, 4], [1, 4], [2, 4], [4, 6]]) expect(E.connect(g, p, a, b)).toBeNull();
+    buy('warp_1');
+  });
 });
 
 describe('판과 공허주머니', () => {

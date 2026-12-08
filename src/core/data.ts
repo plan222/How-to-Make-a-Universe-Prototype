@@ -54,7 +54,7 @@ export const MAKE_ENERGY: Amounts = {
 };
 
 export const BASIC_KINDS = [
-  'manual_up', 'manual_down', 'manual_electron', 'manual_assembler',
+  'manual_up', 'manual_down', 'manual_electron', 'manual_assembler', 'manual_storage',
   'gen_up', 'gen_down', 'gen_electron', 'assembler', 'void_in', 'void_out', 'storage', 'star',
 ] as const;
 export type BasicKind = (typeof BASIC_KINDS)[number];
@@ -62,12 +62,12 @@ export type Kind = BasicKind | 'warp';
 
 export const KIND_NAME: Record<Kind, string> = {
   manual_up: '업쿼크 수동 생성기', manual_down: '다운쿼크 수동 생성기', manual_electron: '전자 수동 생성기',
-  manual_assembler: '수동 조립기', gen_up: '업쿼크 생성기', gen_down: '다운쿼크 생성기',
+  manual_assembler: '핵자 조립기', manual_storage: '기초 보관함', gen_up: '업쿼크 생성기', gen_down: '다운쿼크 생성기',
   gen_electron: '전자 생성기', assembler: '조립기', void_in: '공허주머니 입구', void_out: '공허주머니 출구',
   storage: '보관함', star: '항성 조립기', warp: '공간 왜곡 장치',
 };
 export const PRICE: Record<BasicKind, number> = {
-  manual_up: 20, manual_down: 20, manual_electron: 20, manual_assembler: 30,
+  manual_up: 20, manual_down: 20, manual_electron: 20, manual_assembler: 30, manual_storage: 30,
   gen_up: 50, gen_down: 50, gen_electron: 50, assembler: 80, void_in: 100, void_out: 100, storage: 100, star: 1000,
 };
 /** 공간 왜곡 장치 자체 가격은 단계 × 이 값 */
@@ -75,7 +75,8 @@ export const WARP_PRICE = 100;
 
 /** 해당 장치를 여는 노드. 없으면 시작부터 열려 있다 */
 export const KIND_NODE: Partial<Record<BasicKind, string>> = {
-  manual_electron: 'manual_electron_generator', gen_up: 'auto_generators', gen_down: 'auto_generators',
+  manual_up: 'manual_quark_generator', manual_down: 'manual_quark_generator', manual_assembler: 'manual_quark_generator',
+  manual_storage: 'basic_storage', manual_electron: 'manual_electron_generator', gen_up: 'auto_generators', gen_down: 'auto_generators',
   gen_electron: 'auto_generators', assembler: 'assembler', void_in: 'void_pouch', void_out: 'void_pouch',
   storage: 'storage', star: 'star_assembler',
 };
@@ -84,14 +85,22 @@ export const GEN_RES: Partial<Record<Kind, Res>> = {
   gen_up: 'up_quark', gen_down: 'down_quark', gen_electron: 'electron',
 };
 export const isManual = (k: Kind) => k.startsWith('manual_');
-export const isManualGen = (k: Kind) => isManual(k) && k !== 'manual_assembler';
+export const isManualGen = (k: Kind) => isManual(k) && !!GEN_RES[k];
 
 export const MAIN_SIZE = 10;
 export const MAX_TIER = 10;
 export const STAR_GOAL = 1e57;
 export const MANUAL_TIME = 1;
+/** 기초 보관함 한 대에 들어가는 낱개 수 */
+export const BASIC_STORAGE_CAP = 100;
+/** 클릭 강화는 이 간격보다 자주 발동하지 않는다 */
+export const CLICK_INTERVAL = 0.1;
+/** 새 게임에 떠다니는 쿼크 */
+export const START_QUARKS = { up_quark: 10, down_quark: 5 } as const;
+/** 비용에만 쓰는 이름. any_quark 는 업 · 다운쿼크를 섞어 센다 */
+export type CostRes = Res | 'energy' | 'any_quark';
 export const BASE_STATS = {
-  quark_production: 1, electron_production: 1, assembly_ratio: 1, carry_rate: 1, output_queue: 5,
+  quark_production: 1, electron_production: 1, assembly_ratio: 1, carry_rate: 1, output_queue: 20, click_boost: 0, make_queue: 1,
   void_io_speed: 2, void_capacity: 1000, warp_interior_size: 3,
 };
 export type Stats = typeof BASE_STATS;

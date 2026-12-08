@@ -107,6 +107,14 @@ function starBoard(ready: number): Game {
   return makeGame({ ...g, main, rt, energy: 1e57, registered: [...RESOURCES] });
 }
 
+/** 업 · 다운 수동 생성기를 조립기에 이은 판 */
+function handBoard() {
+  const b = new Builder(MAIN_SIZE);
+  b.add({ kind: 'manual_up' }, 33); b.add({ kind: 'manual_down' }, 53); b.add({ kind: 'manual_assembler' }, 45);
+  b.wire([33], 45, 0); b.wire([53], 45, 1);
+  return { main: b.grid(), rt: b.cells.map((c) => (c ? newRuntime(true) : null)) };
+}
+
 function gallery(): Game {
   const b = new Builder(MAIN_SIZE);
   BASIC_KINDS.forEach((kind, i) => b.add({ kind, recipe: kind === 'assembler' ? 'hydrogen' : undefined, res: kind === 'void_out' ? 'helium' : undefined }, i < 6 ? i : i + 4));
@@ -126,7 +134,12 @@ function gallery(): Game {
 
 export const SCENARIOS: Record<string, { text: string; make: () => Game }> = {
   start: { text: '새 게임', make: newGame },
-  connect: { text: '연결 · 전자 · 수소까지 해금', make: () => { const g = newGame(); g.energy = 120; return makeGame({ ...g, levels: levelsFor('recipe_hydrogen', 'output_queue:1', 'carry_speed:1'), registered: ['proton'] }); } },
+  generators: {
+    text: '생성기를 놓고 이은 직후 (기초 보관함 전)', make: () => {
+      return makeGame({ ...handBoard(), levels: levelsFor('manual_quark_generator'), energy: 3, registered: ['proton'] });
+    },
+  },
+  connect: { text: '초반 안내를 마치고 전자 · 수소까지 해금', make: () => makeGame({ ...handBoard(), energy: 120, levels: levelsFor('recipe_hydrogen', 'carry_speed:1'), registered: ['proton'] }) },
   auto: {
     text: '자동 수소 한 줄 → 공허주머니', make: () => {
       const b = new Builder(MAIN_SIZE);

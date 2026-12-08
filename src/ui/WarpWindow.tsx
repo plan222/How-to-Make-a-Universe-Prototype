@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import { KIND_NAME, RESOURCES, RES_NAME, type Res } from '../core/data';
 import type { Analysis } from '../core/analysis';
-import { RESULT, designPrice, hasOutput, links, type Design } from '../core/design';
+import { RESULT, designPrice, hasOutput, links, supplyId, type Design } from '../core/design';
 import * as E from '../core/edit';
 import { analysisOf } from '../core/game';
 import { useStore } from '../app/store';
@@ -80,9 +80,9 @@ export function WarpWindow({ l }: { l: Layout }) {
             <h4>{['위', '아래', '왼쪽'][port]} 공급으로 받을 자원</h4>
             <div class="recipes">
               {RESOURCES.filter((r: Res) => ['up_quark', 'down_quark', 'electron'].includes(r) || g.registered.includes(r)).map((r) => (
-                <button key={r} class={d.supply[port] === r ? 'on' : ''} data-supply={r} title={RES_NAME[r]} onClick={() => { E.setSupply(g, p, port, r); setPort(null); s.notify(); }}><ResIcon res={r} size={26} /></button>))}
+                <button key={r} class={d.supply[port] === r ? 'on' : ''} data-supply={r} title={RES_NAME[r]} onClick={() => { E.setSupply(g, p, port, r); s.notify(); }}><ResIcon res={r} size={26} /></button>))}
             </div>
-            <div class="acts"><button onClick={() => { E.setSupply(g, p, port, null); setPort(null); s.notify(); }}>쓰지 않음</button><button onClick={() => setPort(null)}>닫기</button></div>
+            <div class="acts">{d.supply[port] && <button class="link-btn" onClick={() => { s.setMode({ kind: 'link', from: [supplyId(port)] }); setPort(null); }}>이 공급 연결하기</button>}<button onClick={() => { E.setSupply(g, p, port, null); setPort(null); s.notify(); }}>쓰지 않음</button><button onClick={() => setPort(null)}>닫기</button></div>
           </div>
         )}
       </div>

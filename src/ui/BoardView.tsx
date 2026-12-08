@@ -1,19 +1,21 @@
 import { useEffect, useRef } from 'preact/hooks';
-import { SYMBOL, isManual } from '../core/data';
+import { BASIC_STORAGE_CAP, SYMBOL, isManual } from '../core/data';
 import { RESULT, fits, hasOutput, inPorts, links, portSide, supplyId, type Design, type Grid } from '../core/design';
 import { starPercent } from '../core/analysis';
 import * as E from '../core/edit';
-import { acceptsItem, analysisOf, dragItem } from '../core/game';
+import { acceptsItem, analysisOf, boost, dragItem, dropLoose, storeTotal, type Loose } from '../core/game';
 import { fmt } from '../core/format';
 import { store } from '../app/store';
 import { RES_COLOR, chipText, deviceLook } from '../render/colors';
 import { portsOf, resImage } from '../render/icons';
 import { Renderer, type Seg, type Tile } from '../render/renderer';
-import { BAD_COLOR, borderPort, buildItems, buildTiles, buildWires, ghostTile, item, queuePos, route, segments, type Pt } from './scene';
+import { BAD_COLOR, borderPort, buildItems, buildTiles, buildWires, ghostTile, item, SHOWN, queuePos, route, segments, type Pt } from './scene';
+import { guide } from './guide';
 import { px } from './px';
 
 interface Drag {
-  kind: 'item' | 'area' | 'fill' | 'wire';
+  kind: 'item' | 'loose' | 'move' | 'area' | 'fill' | 'wire';
+  loose?: Loose;
   from: Pt; now: Pt; moved: boolean;
   cell: number; index: number; done: Set<number>; warned: boolean;
 }
@@ -50,8 +52,14 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
     const i = cellAt(p), d = i >= 0 ? grid().cells[i] : null;
     if (!main || !d || !isManual(d.kind)) return null;
     let best = -1, near = 0.13;
-    store.game.rt[i]!.queue.forEach((_, k) => { const q = queuePos(store.game, d.kind, k), r = Math.hypot((p.x % 1) - q.x, (p.y % 1) - q.y); if (r < near) { near = r; best = k; } });
+    const all = store.game.rt[i]!.queue;
+    all.forEach((_, k) => { if (d.kind === 'manual_assembler' && k >= SHOWN) return; const q = queuePos(d.kind, k, all.length), r = Math.hypot((p.x % 1) - q.x, (p.y % 1) - q.y); if (r < near) { near = r; best = k; } });
     return best >= 0 ? { cell: i, index: best } : null;
+  };
+  const looseAt = (p: Pt) => {
+    let best: Loose | null = null, near = 0.32;
+    if (main) for (const l of store.game.loose) { const d = Math.hypot(p.x - l.x, p.y - l.y); if (d < near) { near = d; best = l; } }
+    return best;
   };
   const wireAt = (p: Pt) => {
     let best: ReturnType<typeof links>[number] | null = null, near = 0.12;
@@ -87,6 +95,18 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
     if (main && store.open && !store.screen && !store.dialog) { store.closeAll(); return; }
     if (!active()) return;
     if (e.button === 2) { store.setTool('select'); return; }
+    if (e.button === 0 && store.mode) {
+      const p = pos(e), i = cellAt(p), m = store.mode;
+      if (m.kind === 'move') {
+        if (i < 0) return;
+        const f = E.move(store.game, place(), m.cell, i);
+        if (f) store.fail(f); else { store.mode = null; store.sel = [i]; }
+        store.notify();
+      } else if (portAt(p) === RESULT) store.linkTo(RESULT);
+      else if (i >= 0 && grid().cells[i]) store.linkTo(i, nearPort(p, i));
+      else store.toast('받을 장치를 누르면 이어진다');
+      return;
+    }
     if (e.button !== 0) return;
     const p = pos(e), i = cellAt(p);
     mouse.current = p;
@@ -107,8 +127,11 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
     else {
       const port = portAt(p);
       if (port !== null && port !== RESULT) { onSupply?.(-port - 2); return; }
-      const it = itemAt(p);
-      drag.current = it ? { ...base, kind: 'item', ...it } : base;
+      const l = looseAt(p), it = itemAt(p);
+      // 고른 장치를 끌면 옮긴다. 영역 선택이 열리기 전에는 고르지 않아도 된다
+      const movable = i >= 0 && grid().cells[i] && ((store.sel.length === 1 && store.sel[0] === i) || !store.has('warp_1'));
+      if (l) { l.held = true; drag.current = { ...base, kind: 'loose', loose: l }; }
+      else drag.current = it ? { ...base, kind: 'item', ...it } : movable ? { ...base, kind: 'move' } : base;
     }
   };
   const move = (e: PointerEvent) => {
@@ -129,11 +152,15 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
     if (!d) return;
     const p = pos(e), i = cellAt(p);
     d.now = p;
-    if (d.kind === 'item') {
+    const refused = '지금은 그 재료가 들어갈 자리가 없다';
+    if (d.kind === 'loose') { if (!dropLoose(g, d.loose!, p.x, p.y)) store.toast(refused, 'warn'); }
+    else if (d.kind === 'move') {
+      if (!d.moved) { store.sel = [d.cell]; if (main) boost(g, d.cell); }
+      else if (i >= 0 && i !== d.cell) { const f = E.move(g, place(), d.cell, i); if (f) store.fail(f); else store.sel = [i]; }
+    } else if (d.kind === 'item') {
       if (d.moved && i >= 0) {
-        if (!g.main.cells[i]) dragItem(g, d.cell, d.index, null);
-        else if (!dragItem(g, d.cell, d.index, i) && i !== d.cell) store.toast('이 장치는 지금 그것을 받지 않는다', 'warn');
-      } else if (!d.moved) store.sel = [d.cell];
+        if (g.main.cells[i] && !dragItem(g, d.cell, d.index, i) && i !== d.cell) store.toast(refused, 'warn');
+      } else if (!d.moved) { store.sel = [d.cell]; boost(g, d.cell); }
     } else if (d.kind === 'wire') {
       if (!d.moved) {
         const w = wireAt(p);
@@ -158,7 +185,10 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
       else {
         const w = store.tool === 'wire' && !d.moved ? wireAt(p) : null;
         if (w && !w.auto) E.disconnect(g, place(), w);
-        else store.sel = list.filter((c) => grid().cells[c]);
+        else {
+          store.sel = list.filter((c) => grid().cells[c]);
+          if (!region && main && store.tool === 'select' && i >= 0) boost(g, i);
+        }
       }
     }
     store.notify();
@@ -224,12 +254,25 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
         }
       }
     }
-    if (d?.kind === 'item' && d.moved) {
-      const q = g.rt[d.cell]?.queue[d.index];
+    const ghost = store.mode?.kind === 'move' ? store.mode.cell : d?.kind === 'move' && d.moved ? d.cell : -1;
+    if (on && ghost >= 0 && hover >= 0 && gr.cells[ghost] && hover !== ghost) {
+      const c = gr.cells[ghost]!;
+      extra.push(ghostTile(hx + 0.5 + margin, hy + 0.5 + margin, deviceLook(c, null), portsOf(c), isManual(c.kind), !gr.cells[hover]));
+    }
+    const tileAt = (i: number) => tiles.find((x) => Math.floor(x.x - margin) === i % size && Math.floor(x.y - margin) === Math.floor(i / size));
+    const glow = 0.5 + 0.5 * Math.sin(now / 160) ** 2;
+    if (on && store.mode?.kind === 'link') {
+      const from = store.mode.from;
+      // 이을 수 있는 장치를 밝히고, 나머지는 흐리게
+      gr.cells.forEach((c, i) => { const t = c && tileAt(i); if (t) { t.blocked = 0; if (from.includes(i)) t.selected = 1; else if ('port' in E.pickPort(g, gr, from[0], i)) t.selected = glow; else t.alpha = 0.4; } });
+      const end = m && portAt(m) === RESULT ? borderPort(size, RESULT, 0.12) : m;
+      if (end) for (const f of from) wires.push(...segments([f >= 0 ? route(gr, { from: f, to: f, port: 0 })[0] : borderPort(size, f, 0.12), end], '#e8f2ff', margin, { flow: 1, width: 0.022 }));
+    }
+    if ((d?.kind === 'item' || d?.kind === 'loose') && d.moved) {
+      const q = d.loose?.res ?? g.rt[d.cell]?.queue[d.index];
       if (q) {
         items.push({ res: q, tile: item(q, d.now.x + margin, d.now.y + margin, 0.36) });
-        g.main.cells.forEach((c, i) => { if (c && acceptsItem(g, i, q)) { const t = tiles.find((x) => Math.floor(x.x - margin) === i % size && Math.floor(x.y - margin) === Math.floor(i / size)); if (t) t.selected = 0.5 + 0.5 * Math.sin(now / 160) ** 2; } });
-        if (hover >= 0 && !gr.cells[hover]) labels.push({ x: hx + 0.5, y: hy + 0.1, text: '놓으면 버린다' });
+        g.main.cells.forEach((c, i) => { const t = c && acceptsItem(g, i, q) ? tileAt(i) : null; if (t) t.selected = glow; });
       }
     }
     r.draw({ size, margin, time: now / 1000, grid: true, hover: hover >= 0 ? { x: hx, y: hy } : null, tiles: [...tiles, ...extra], wires, items: items.map((x) => x.tile) });
@@ -257,11 +300,18 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
       if (!c) return;
       const x = i % size, y = Math.floor(i / size), o = res.cells[i]?.out?.res;
       if (c.kind === 'warp') { text(String(c.design!.tier), x + 0.5, y + 0.5, 0.21, '#f2f8ff'); if (o) badge(SYMBOL[o], x + 0.78, y + 0.22, 0.105, RES_COLOR[o]); }
+      if (main && c.kind === 'manual_assembler' && g.rt[i]!.queue.length > SHOWN) badge(`${g.rt[i]!.queue.length} / ${g.stats.output_queue}`, x + 0.5, y + 0.86, 0.12, '#dbe9ff');
+      if (main && c.kind === 'manual_storage') badge(`${Math.floor(storeTotal(g.rt[i]!))} / ${BASIC_STORAGE_CAP}`, x + 0.5, y + 0.83, 0.12, '#dbe9ff');
       if (c.kind === 'assembler' && c.recipe) badge(SYMBOL[c.recipe], x + 0.78, y + 0.22, 0.12, RES_COLOR[c.recipe]);
       if (c.kind === 'void_out' && c.res) badge(SYMBOL[c.res], x + 0.78, y + 0.22, 0.12, RES_COLOR[c.res]);
       if (c.kind === 'storage' && o) badge(SYMBOL[o], x + 0.78, y + 0.22, 0.12, RES_COLOR[o]);
       if (c.kind === 'star' && main) badge(`${starPercent(g.rt[i]!.star).toFixed(1)}%`, x + 0.5, y + 0.83, 0.12, '#ffd98a');
     });
+    if (main && on) for (const i of guide(store)?.cells ?? []) {
+      const k = (now / 1400) % 1, o = 0.04 + 0.16 * k;
+      ctx.strokeStyle = `rgba(190,220,255,${(1 - k) * 0.95})`; ctx.lineWidth = 0.035;
+      ctx.beginPath(); ctx.roundRect((i % size) - o + 0.04, Math.floor(i / size) - o + 0.04, 0.92 + o * 2, 0.92 + o * 2, 0.16); ctx.stroke();
+    }
     for (const it of items) { const s = chipText(it.res); if (s) text(s, it.tile.x - margin, it.tile.y - margin, it.tile.scale * 0.42, '#fff'); }
     if (d && d.kind === 'area' && d.moved && (store.tool === 'demolish' || store.has('warp_1'))) {
       const list = areaOf(d), x0 = list[0] % size, y0 = Math.floor(list[0] / size), last = list[list.length - 1], bad = store.tool === 'demolish';
@@ -290,7 +340,7 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
       for (const f of store.floats) {
         const t = Math.max(0, (now - f.born) / 900);
         ctx.globalAlpha = 1 - t * t;
-        text(f.text, (f.cell % size) + 0.5, Math.floor(f.cell / size) + 0.1 - t * 0.35, 0.24, '#ffd84a');
+        text(f.text, (f.cell % size) + 0.5, Math.floor(f.cell / size) + 0.1 - t * 0.35, 0.24, f.color);
         ctx.globalAlpha = 1;
       }
     }
@@ -299,9 +349,9 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
 
   return (
     <div class="board" style={px({ width: span, height: span })} data-testid={main ? 'board' : 'inner-board'}>
-      <canvas ref={glRef} style={px({ width: span, height: span, cursor: store.tool === 'select' ? 'default' : 'crosshair' })}
+      <canvas ref={glRef} style={px({ width: span, height: span, cursor: store.tool === 'select' && !store.mode ? 'default' : 'crosshair' })}
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={() => { if (!drag.current) mouse.current = null; }}
-        onPointerCancel={() => { drag.current = null; }} onDblClick={dbl} onContextMenu={(e) => e.preventDefault()} />
+        onPointerCancel={() => { if (drag.current?.loose) drag.current.loose.held = false; drag.current = null; }} onDblClick={dbl} onContextMenu={(e) => e.preventDefault()} />
       <canvas ref={txRef} class="text" style={px({ width: span, height: span })} />
     </div>
   );

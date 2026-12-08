@@ -1,38 +1,28 @@
 import { useMemo } from 'preact/hooks';
 import { BASIC_KINDS, KIND_NAME, MAX_TIER, PRICE, RES_NAME, type BasicKind, type Res } from '../core/data';
 import { starPercent } from '../core/analysis';
-import { links, price, type Device } from '../core/design';
+import { price, type Device } from '../core/design';
 import * as E from '../core/edit';
 import { fmtTime } from '../core/format';
 import { analysisOf, bestStar, discardVoid, have, income, madeRate, nextGoal, voidTotal, type Game } from '../core/game';
 import { NODE, kindUnlocked, levelOf, nextCost } from '../core/tree';
-import { store, useStore, type Tool } from '../app/store';
+import { useStore, type Store, type Tool } from '../app/store';
+import { guide } from './guide';
 import { Cost, DeviceIcon, ResIcon, Reveal, num } from './bits';
 
-/** 다음 목표 카드의 한 줄 안내. 튜토리얼은 이것으로 대신한다 (UI U4) */
-function hint(g: Game): string | null {
-  const has = (id: string) => levelOf(g.levels, id) > 0;
-  const kinds = new Set(g.main.cells.map((c) => c?.kind));
-  if (!store.showPalette) {
-    if (!g.rt.some((r) => r && (r.queue.length || r.slots.length || r.making >= 0))) return '업쿼크 생성기를 누르고 ‘만들기’';
-    return '업쿼크 2 + 다운쿼크 1 을 조립기로 끌어 넣기';
-  }
-  if (!has('connection')) {
-    if (g.rt.some((r, i) => r && g.main.cells[i]?.kind === 'manual_assembler' && r.queue.length >= g.stats.output_queue)) return '조립기가 찼다 — 낱개를 빈 칸에 끌어다 버리기';
-    return '해금 트리(T)에서 ‘연결’ 열기';
-  }
-  if (!has('recipe_hydrogen') && !links(g.main).length) return '연결(C)로 생성기에서 조립기로 끌기';
-  if (has('assembler') && !kinds.has('assembler') && !kinds.has('warp')) return '조립기를 놓고 조합법을 고르기';
-  if (has('warp_1') && !kinds.has('warp')) return '빈 공간 왜곡 장치를 놓고 두 번 눌러 열기';
-  return null;
+/** 지금 할 일 한 줄. 튜토리얼은 이것과 강조로 대신한다 (UI U4) */
+export function GuideBar() {
+  const s = useStore(), t = s.mode?.kind === 'link' && !guide(s) ? '받을 장치를 누르면 이어진다 · Esc 취소'
+    : s.mode?.kind === 'move' ? '옮길 빈 칸을 누르기 · Esc 취소' : guide(s)?.text;
+  return t && s.screen !== 'elements' && s.screen !== 'ending' ? <div class="guide" data-testid="guide" key={t.split('—')[0]}>{t}</div> : null;
 }
+export const pulse = (s: Store, key: string) => (guide(s)?.ui?.includes(key) ? 'pulse' : '');
 
 export function TopBar() {
   const s = useStore(), g = s.game, goal = nextGoal(g), star = bestStar(g);
   const cost = goal ? nextCost(g.levels, NODE[goal]) : null;
   const rate = income(g), needE = cost?.find((c) => c.res === 'energy')?.amount ?? 0;
   const wait = needE <= g.energy ? 0 : rate > 0 ? (needE - g.energy) / rate : Infinity;
-  const tip = hint(g);
   return (
     <header class="top panel">
       <div class="stat energy" data-testid="energy"><ResIcon res="energy" size={30} /><div><b>{num(g.energy)}</b><small>+{num(rate)}/초</small></div></div>
@@ -40,8 +30,7 @@ export function TopBar() {
       {s.tier > 0 && <Reveal from="top" class="stat"><div><b>{s.tier} / {MAX_TIER}</b><small>공간 왜곡</small></div></Reveal>}
       <button class={`goal ${cost?.every((c) => have(g, c.res) >= c.amount) && goal ? 'ready' : ''}`} onClick={() => { s.screen = 'tree'; s.notify(); }}>
         <small>{g.pinned ? '고정한 목표' : '다음 목표'}</small>
-        {goal && cost ? <><b>{NODE[goal].name}{NODE[goal].maxLevel > 1 ? ` Lv.${levelOf(g.levels, goal) + 1}` : ''}</b><Cost list={cost.map((c) => ({ ...c, have: have(g, c.res) }))} /><span class="wait">{wait === 0 ? (cost.every((c) => have(g, c.res) >= c.amount) ? '지금 살 수 있음' : '원소가 모자람') : Number.isFinite(wait) ? `약 ${fmtTime(wait)}` : ''}</span></> : <b>모두 해금했다</b>}
-        {tip && <em>{tip}</em>}
+        {goal && cost ? <><b>{NODE[goal].name}{NODE[goal].maxLevel > 1 ? ` Lv.${levelOf(g.levels, goal) + 1}` : ''}</b><Cost list={cost.map((c) => ({ ...c, have: have(g, c.res) }))} /><span class="wait">{wait === 0 ? (cost.every((c) => have(g, c.res) >= c.amount) ? '지금 살 수 있음' : '재료가 모자람') : Number.isFinite(wait) ? `약 ${fmtTime(wait)}` : ''}</span></> : <b>모두 해금했다</b>}
       </button>
       {star && <Reveal from="top" class="stat sun"><button onClick={() => { s.starCell = star.cell; s.screen = 'star'; s.notify(); }}><i class="sun-dot" /><div><b>태양의 {starPercent(star.amount).toFixed(1)}%</b><small>항성 조립기</small></div></button></Reveal>}
       <button class="gear" title="설정" aria-label="설정" onClick={() => { s.screen = s.screen === 'settings' ? null : 'settings'; s.notify(); }}>
@@ -64,7 +53,7 @@ export function Palette() {
         {basicDevices(g).map((d, i) => {
           const free = E.isFree(g, s.place, d), p = free || !E.isReal(s.place) ? 0 : PRICE[d.kind as BasicKind];
           return (
-            <button key={d.kind} class={`${s.tool === 'place' && s.placing?.kind === d.kind ? 'on' : ''} ${s.usable(d) ? '' : 'off'} ${p > g.energy ? 'poor' : ''}`}
+            <button key={d.kind} class={`${s.tool === 'place' && s.placing?.kind === d.kind ? 'on' : ''} ${s.usable(d) ? '' : 'off'} ${pulse(s, d.kind)} ${p > g.energy ? 'poor' : ''}`}
               title={`${KIND_NAME[d.kind]}${i < 9 ? ` (${i + 1})` : ''}`} data-kind={d.kind} disabled={!s.usable(d)} onClick={() => s.pick(d)}>
               <DeviceIcon d={d} /><span>{p ? num(p) : '무료'}</span>{i < 9 && <kbd>{i + 1}</kbd>}
             </button>
@@ -126,24 +115,24 @@ export function Toolbar() {
   const tool = (t: Tool, name: string, key: string, go?: () => void) => <button class={s.tool === t && !s.pasting ? 'on' : ''} data-tool={t} onClick={go ?? (() => s.setTool(t))}>{name}<kbd>{key}</kbd></button>;
   return (
     <footer class="bottom">
-      {s.has('connection') && (
+      {s.showPalette && (
         <Reveal from="bottom" class="tools panel">
           {tool('select', s.tier > 0 ? '선택' : '고르기', 'V')}
           {tool('place', '배치', 'B', () => s.pick(s.placing ?? basicDevices(s.game)[0]))}
           {tool('wire', '연결', 'C')}
-          {tool('demolish', '철거', 'X')}
+          {s.canDemolish && tool('demolish', '철거', 'X')}
           <span class="tip">{TIPS[s.pasting ? 'paste' : s.tool]}</span>
         </Reveal>
       )}
       <div class="views panel">
-        {s.has('connection') && <button class={s.showWires ? 'on' : ''} onClick={() => { s.showWires = !s.showWires; s.notify(); }}>선 보기<kbd>L</kbd></button>}
-        <button class={s.screen === 'tree' ? 'on' : ''} data-open="tree" onClick={() => { s.screen = s.screen === 'tree' ? null : 'tree'; s.notify(); }}>해금 트리<kbd>T</kbd></button>
+        {s.showPalette && <button class={s.showWires ? 'on' : ''} onClick={() => { s.showWires = !s.showWires; s.notify(); }}>선 보기<kbd>L</kbd></button>}
+        <button class={s.screen === 'tree' ? 'on' : pulse(s, 'tree')} data-open="tree" onClick={() => { s.screen = s.screen === 'tree' ? null : 'tree'; s.notify(); }}>해금 트리<kbd>T</kbd></button>
         {s.has('recipe_helium') && <Reveal from="bottom"><button class={s.screen === 'elements' ? 'on' : ''} data-open="elements" onClick={() => { s.screen = s.screen === 'elements' ? null : 'elements'; s.notify(); }}>원소<kbd>E</kbd></button></Reveal>}
       </div>
     </footer>
   );
 }
 const TIPS = {
-  select: 'R 회전 · Esc 닫기', place: '끌면 이어서 놓는다 · R 회전 · Esc 그만',
+  select: '고른 장치를 끌면 옮긴다 · R 회전 · Esc 닫기', place: '끌면 이어서 놓는다 · R 회전 · Esc 그만',
   wire: '장치에서 끌어 잇기 · 선을 누르면 끊기 · 여럿을 골라 끌면 한꺼번에', demolish: '누르거나 끌어서 철거 · 전액 환불', paste: '누른 자리에 붙여넣기 · Esc 그만',
 };

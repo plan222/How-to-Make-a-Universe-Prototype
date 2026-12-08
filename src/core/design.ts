@@ -37,7 +37,7 @@ export const outSide = (d: Device) => ((1 + d.rot) % 4) as Side;
 export function inPorts(d: Device): number[] {
   switch (d.kind) {
     case 'manual_assembler': case 'assembler': return [0, 1, 2];
-    case 'void_in': case 'storage': case 'star': return [2];
+    case 'void_in': case 'storage': case 'manual_storage': case 'star': return [2];
     case 'warp': return [0, 1, 2].filter((p) => d.design!.supply[p]);
     default: return [];
   }
@@ -85,7 +85,7 @@ const containsIn = (kind: Kind) => {
 };
 const storageIn = containsIn('storage');
 const starIn = containsIn('star');
-export const hasStorage = (d: Device) => d.kind === 'storage' || (!!d.design && storageIn(d.design));
+export const hasStorage = (d: Device) => d.kind === 'storage' || d.kind === 'manual_storage' || (!!d.design && storageIn(d.design));
 export const hasStar = (d: Device) => d.kind === 'star' || (!!d.design && starIn(d.design));
 
 /** 이 격자에 넣을 수 있는 장치인가 (PRD 6.0). 단계가 엄격히 줄어드니 순환도 생기지 않는다 */

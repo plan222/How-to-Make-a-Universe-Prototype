@@ -1,5 +1,5 @@
 import raw from '../../Data/upgrade-tree.json';
-import { BASE_STATS, KIND_NODE, RECIPE_IDS, RESOURCES, type BasicKind, type Res, type Stats } from './data';
+import { BASE_STATS, KIND_NODE, RECIPE_IDS, RESOURCES, type BasicKind, type CostRes, type Res, type Stats } from './data';
 
 export interface TreeNode {
   id: string;
@@ -17,7 +17,7 @@ export function validateTree(d: TreeData): string[] {
   const errors: string[] = [];
   const ids = new Set(d.nodes.map((n) => n.id));
   if (ids.size !== d.nodes.length) errors.push('노드 id 가 겹친다');
-  const known = new Set<string>(['energy', ...RESOURCES]);
+  const known = new Set<string>(['energy', 'any_quark', ...RESOURCES]);
   for (const n of d.nodes) {
     for (const r of [...n.requires.all, ...n.requires.any]) if (!ids.has(r.node)) errors.push(`${n.id}: 없는 선행 노드 ${r.node}`);
     for (const c of n.cost) {
@@ -27,7 +27,7 @@ export function validateTree(d: TreeData): string[] {
     for (const e of n.effects) if (e.type !== 'unlock' && !(e.target in BASE_STATS)) errors.push(`${n.id}: 없는 수치 ${e.target}`);
   }
   // 코드가 id 로 찾는 노드
-  const wanted = ['connection', 'warp_interior', ...Object.values(KIND_NODE), ...Array.from({ length: 10 }, (_, i) => `warp_${i + 1}`),
+  const wanted = ['click_boost', 'quark_queue', 'warp_interior', ...Object.values(KIND_NODE), ...Array.from({ length: 10 }, (_, i) => `warp_${i + 1}`),
     ...RECIPE_IDS.filter((r) => r !== 'proton' && r !== 'neutron').map((r) => `recipe_${r}`)];
   for (const id of wanted) if (!ids.has(id)) errors.push(`코드가 쓰는 노드가 없다: ${id}`);
   return errors;
@@ -48,10 +48,10 @@ export function requirementsMet(lv: Levels, n: TreeNode): boolean {
 }
 
 /** 다음 레벨 비용. 최대 레벨이면 null */
-export function nextCost(lv: Levels, n: TreeNode): { res: Res | 'energy'; amount: number }[] | null {
+export function nextCost(lv: Levels, n: TreeNode): { res: CostRes; amount: number }[] | null {
   const l = levelOf(lv, n.id);
   if (l >= n.maxLevel) return null;
-  return n.cost.map((c) => ({ res: c.resource as Res | 'energy', amount: c.values[l] })).filter((c) => c.amount > 0);
+  return n.cost.map((c) => ({ res: c.resource as CostRes, amount: c.values[l] })).filter((c) => c.amount > 0);
 }
 
 export function computeStats(lv: Levels): Stats {
@@ -72,7 +72,11 @@ export function computeStats(lv: Levels): Stats {
 }
 
 export const kindUnlocked = (lv: Levels, k: BasicKind) => { const n = KIND_NODE[k]; return !n || levelOf(lv, n) > 0; };
-export const recipeUnlocked = (lv: Levels, r: Res) => r === 'proton' || r === 'neutron' || levelOf(lv, `recipe_${r}`) > 0;
+/** 중성자는 생성기와 함께 열린다. 처음 쿼크 15개로 중성자를 만들면 첫 해금 5 E 를 모을 수 없다 */
+export const recipeUnlocked = (lv: Levels, r: Res) =>
+  r === 'proton' || (r === 'neutron' ? levelOf(lv, 'manual_quark_generator') > 0 : levelOf(lv, `recipe_${r}`) > 0);
+/** 철거는 초반 안내가 끝난 뒤에 열린다. 그 전에는 옮기기만 된다 */
+export const canDemolish = (lv: Levels) => levelOf(lv, 'quark_queue') > 0;
 export function maxTier(lv: Levels): number {
   let t = 0;
   while (levelOf(lv, `warp_${t + 1}`) > 0) t++;

@@ -6,7 +6,7 @@ import {
   type Design, type Device, type Grid, type Wire,
 } from './design';
 import { envOf, newRuntime, refresh, storeBlocked, tierOf, type Blueprint, type Game } from './game';
-import { kindUnlocked, recipeUnlocked } from './tree';
+import { canDemolish, kindUnlocked, recipeUnlocked } from './tree';
 
 /** 열려 있는 곳. root 가 main 이면 path 는 메인 판 칸부터, 청사진이면 그 안의 칸부터다 */
 export interface Place {
@@ -54,9 +54,9 @@ export function canUse(g: Game, d: Device): boolean {
   if (d.kind !== 'warp') return kindUnlocked(g.levels, d.kind as BasicKind) && (!d.recipe || recipeUnlocked(g.levels, d.recipe));
   return d.design!.tier <= tierOf(g);
 }
-/** 막힘 방지: 시작 장치 셋은 판에 하나도 없으면 첫 1대가 무료 (ROADMAP A8) */
+/** 막힘 방지: 초반 장치 넷은 판에 하나도 없으면 첫 1대가 무료 (ROADMAP A8) */
 export const isFree = (g: Game, p: Place, d: Device) =>
-  isMain(p) && ['manual_up', 'manual_down', 'manual_assembler'].includes(d.kind) && !g.main.cells.some((c) => c?.kind === d.kind);
+  isMain(p) && ['manual_up', 'manual_down', 'manual_assembler', 'manual_storage'].includes(d.kind) && !g.main.cells.some((c) => c?.kind === d.kind);
 export const placeCost = (g: Game, p: Place, d: Device) => (!isReal(p) || isFree(g, p, d) ? 0 : price(d));
 
 export type Fail = 'energy' | 'tier' | 'occupied' | 'locked' | 'stored';
@@ -85,6 +85,7 @@ export const refundOf = (g: Game, p: Place, i: number) => {
   return !d || !isReal(p) || (isMain(p) && g.rt[i]!.free) ? 0 : price(d);
 };
 export function remove(g: Game, p: Place, list: number[]): Fail | null {
+  if (!canDemolish(g.levels)) return 'locked';
   const grid = gridAt(g, p);
   const cells = grid.cells.slice();
   const gone = new Set<number>();
@@ -105,6 +106,21 @@ export function remove(g: Game, p: Place, list: number[]): Fail | null {
   put(g, p, { ...grid, cells, wires: grid.wires.filter((w) => !gone.has(w.from) && !gone.has(w.to)) });
   if (isReal(p) && !isMain(p) && !hasStar(g.main.cells[p.path[0]]!)) g.rt[p.path[0]]!.star = 0;
   return fail;
+}
+
+/** 장치를 빈 칸으로 옮긴다. 값이 들지 않고, 이어진 선과 안에 든 것도 따라간다 */
+export function move(g: Game, p: Place, from: number, to: number): Fail | null {
+  const grid = gridAt(g, p);
+  if (from === to || !grid.cells[from]) return null;
+  if (grid.cells[to]) return 'occupied';
+  const cells = grid.cells.slice(), at = (i: number) => (i === from ? to : i);
+  cells[to] = cells[from]; cells[from] = null;
+  if (isMain(p)) {
+    g.rt[to] = g.rt[from]; g.rt[from] = null;
+    g.flights = g.flights.map((f) => ({ ...f, from: at(f.from), to: at(f.to) }));
+  }
+  put(g, p, { ...grid, cells, wires: grid.wires.map((w) => ({ ...w, from: at(w.from), to: at(w.to) })) });
+  return null;
 }
 
 /** 회전 · 조합법 · 꺼낼 자원 변경. 값이 들지 않는다 */
@@ -149,7 +165,9 @@ export function pickPort(g: Game, grid: Grid, from: number, to: number, prefer =
   if (!dst || !ports.length) return { error: '받는 입력이 없다' };
   if (dst.kind === 'assembler' && dst.recipe && res && !RECIPES[dst.recipe]![res]) return { error: `${RES_NAME[dst.recipe]} 조합법에 없는 재료다` };
   if (dst.kind === 'star' && res && res !== 'hydrogen') return { error: '수소만 받는다' };
-  if (dst.kind === 'void_in') return { port: ports[0] };
+  if (dst.kind === 'void_in' || dst.kind === 'manual_storage') return { port: ports[0] };
+  // 낱개로 받는 조립기는 입력을 가리지 않는다
+  if (handMade && dst.kind === 'manual_assembler') return { port: ports.includes(prefer) ? prefer : ports.find((q) => !all.some((l) => l.to === to && l.port === q)) ?? ports[0] };
   const feeds = (q: number) => all.filter((l) => l.to === to && l.port === q && !l.auto).map((l) => resOf(l.from)).filter((r) => r);
   const ok = ports.filter((q) => (dst.kind === 'warp' ? !res || dst.design!.supply[q] === res : true) && feeds(q).every((r) => r === res || (!res && handMade)));
   if (!ok.length) return { error: dst.kind === 'warp' ? '이 자원을 받는 공급이 없다' : '한 입력에는 같은 종류만 이을 수 있다' };

@@ -3,12 +3,13 @@ import { NODES, NODE, describe, levelOf, nextCost } from '../core/tree';
 import { buyNode, have, nodeState } from '../core/game';
 import { useStore } from '../app/store';
 import { Cost } from './bits';
+import { pulse } from './hud';
 import { px } from './px';
 
 const COL = 206, ROW = 112, W = 176, H = 92, PAD = 28;
 /** [열, 줄]. 위부터 공간 왜곡 줄 · 원소 줄 · 생산량 줄 (UI 9.5) */
 const POS: Record<string, [number, number]> = {
-  connection: [0, 3], output_queue: [1, 2], manual_electron_generator: [1, 3], carry_speed: [1, 4], recipe_hydrogen: [2, 3],
+  manual_quark_generator: [-3, 3], basic_storage: [-2, 3], click_boost: [-1, 3], quark_queue: [0, 3], output_queue: [1, 2], manual_electron_generator: [1, 3], carry_speed: [1, 4], recipe_hydrogen: [2, 3],
   auto_generators: [3, 3], void_pouch: [3, 5], assembler: [4, 3], void_io_speed: [4, 6], void_capacity: [4, 7], storage: [5, 5],
   assembly_ratio_1: [5, 4], warp_1: [5, 1], warp_interior: [6, 0], recipe_helium: [5, 3], recipe_nitrogen: [10, 4], assembly_ratio_2: [10, 5],
   quark_production: [6, 6], electron_production: [6, 7],
@@ -19,6 +20,9 @@ for (let t = 2; t <= 10; t++) POS[`warp_${t}`] = [4 + t, 1];
 POS.star_assembler = [20, 2];
 // 데이터에 새 노드가 생겨도 화면에서 빠지지 않게 맨 아래에 둔다
 NODES.filter((n) => !POS[n.id]).forEach((n, i) => { POS[n.id] = [7 + i, 7]; });
+
+// 초반 안내 노드 셋이 왼쪽에 더 있다
+for (const p of Object.values(POS)) p[0] += 3;
 
 const cols = Math.max(...Object.values(POS).map((p) => p[0])) + 1, rows = Math.max(...Object.values(POS).map((p) => p[1])) + 1;
 const xy = (id: string) => ({ x: PAD + POS[id][0] * COL, y: PAD + POS[id][1] * ROW });
@@ -65,7 +69,7 @@ export function TreeScreen() {
         {NODES.map((n) => {
           const p = xy(n.id), st = nodeState(g, n.id), cost = nextCost(g.levels, n), lv = levelOf(g.levels, n.id);
           return (
-            <button key={n.id} data-node={n.id} class={`node ${st} ${path?.has(n.id) ? 'hot' : ''} ${n.id === 'star_assembler' ? 'final' : ''}`} style={px({ left: p.x, top: p.y, width: W, height: H })}
+            <button key={n.id} data-node={n.id} class={`node ${st} ${path?.has(n.id) ? 'hot' : ''} ${pulse(s, n.id)} ${n.id === 'star_assembler' ? 'final' : ''}`} style={px({ left: p.x, top: p.y, width: W, height: H })}
               title={describe(n)} onPointerEnter={() => setHover(n.id)} onPointerLeave={() => setHover(null)}
               onClick={(e) => buy(n.id, e.shiftKey && n.maxLevel > 1)} onContextMenu={(e) => { e.preventDefault(); if (cost) { g.pinned = g.pinned === n.id ? null : n.id; s.notify(); } }}>
               <b>{n.name}{n.maxLevel > 1 && <em>Lv.{lv}</em>}{g.pinned === n.id && <i>고정</i>}</b>

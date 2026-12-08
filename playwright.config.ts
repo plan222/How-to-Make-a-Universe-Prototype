@@ -9,5 +9,5 @@ export default defineConfig({
     viewport: { width: 1920, height: 1080 },
     launchOptions: { args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] },
   },
-  webServer: { command: 'npx vite --port 5199 --strictPort', port: 5199, reuseExistingServer: true },
+  webServer: { command: 'npx vite --port 5199 --strictPort --bypass-lock', port: 5199, reuseExistingServer: true },
 });

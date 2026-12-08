@@ -1,4 +1,4 @@
-import { GEN_RES, MAKE_ENERGY, RECIPES, STAR_GOAL, isManual, type Amounts, type Res, type Stats } from './data';
+import { BASIC_STORAGE_CAP, GEN_RES, MAKE_ENERGY, RECIPES, STAR_GOAL, isManual, type Amounts, type Res, type Stats } from './data';
 import { RESULT, links, supplyId, supplyPort, type Design, type Grid, type Link } from './design';
 import { BIG, solve, type Edge, type Unit } from './solver';
 
@@ -173,6 +173,11 @@ export function evaluate(g: Grid, env: Env, supply: number[] = [0, 0, 0], main?:
         add(i, { needs: [BIG], out: 0, max: 1, store: { stock: main && r ? main.store(i)[r] ?? 0 : 0 } });
         break;
       }
+      case 'manual_storage': {
+        const room = main ? BASIC_STORAGE_CAP - Object.values(main.store(i)).reduce((s, x) => s + x, 0) : 0;
+        add(i, { needs: [Math.max(1e-9, room / (main?.dt ?? 1))], out: 0, max: room > 1e-6 ? 1 : 0 });
+        break;
+      }
       case 'star': add(i, { needs: [BIG], out: 0, max: 1 }); break;
       case 'manual_assembler': {
         const w = main?.manualWants(i) ?? {};
@@ -194,7 +199,7 @@ export function evaluate(g: Grid, env: Env, supply: number[] = [0, 0, 0], main?:
   const target = (to: number, port: number, res: Res): [number, number] | null => {
     if (to === RESULT) return [resultUnit, 0];
     const d = g.cells[to]!;
-    if (d.kind === 'void_in' || d.kind === 'storage') return [unitsOf[to][0], 0];
+    if (d.kind === 'void_in' || d.kind === 'storage' || d.kind === 'manual_storage') return [unitsOf[to][0], 0];
     if (d.kind === 'star') return res === 'hydrogen' ? [unitsOf[to][0], 0] : null;
     for (const u of unitsOf[to]) {
       const k = meta[u].needs?.findIndex((n) => n.res === res && (d.kind !== 'warp' || n.port === port)) ?? -1;
@@ -213,7 +218,7 @@ export function evaluate(g: Grid, env: Env, supply: number[] = [0, 0, 0], main?:
     if (!res || (s.from >= 0 && isManual(g.cells[s.from]!.kind))) continue;
     const dst = s.to >= 0 ? g.cells[s.to]! : null;
     const key = `${s.to},${s.port}`;
-    if (dst?.kind !== 'void_in' && (portRes.get(key) ?? res) !== res) { s.bad = 'mixed'; continue; }
+    if (dst?.kind !== 'void_in' && dst?.kind !== 'manual_storage' && (portRes.get(key) ?? res) !== res) { s.bad = 'mixed'; continue; }
     const t = target(s.to, s.port, res);
     if (!t) {
       if (dst && dst.kind !== 'manual_assembler' && !(dst.kind === 'assembler' && !dst.recipe)) s.bad = 'unused';
@@ -275,6 +280,7 @@ export function evaluate(g: Grid, env: Env, supply: number[] = [0, 0, 0], main?:
     const us = unitsOf[i];
     for (const u of us) if (meta[u].fx) addEffects(fx, meta[u].fx!, f.act[u], true);
     if (d.kind === 'void_in') addAmounts(fx.voidIn, cellIn[i], 1);
+    if (d.kind === 'manual_storage') addAmounts(fx.stored, cellIn[i], 1);
     if (d.kind === 'star') fx.star = cellIn[i].hydrogen ?? 0;
     if (d.kind === 'storage') {
       addAmounts(fx.stored, cellIn[i], 1);

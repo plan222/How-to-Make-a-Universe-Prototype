@@ -5,7 +5,7 @@ import * as E from '../core/edit';
 import { fmt, type Notation } from '../core/format';
 import { newGame, tick, type Game } from '../core/game';
 import { deserialize, serialize } from '../core/save';
-import { NODE, levelOf, maxTier } from '../core/tree';
+import { NODE, canDemolish, levelOf, maxTier } from '../core/tree';
 import { SCENARIOS } from './scenarios';
 
 export type Tool = 'select' | 'place' | 'wire' | 'demolish';
@@ -16,7 +16,7 @@ export interface Dialog {
   onOk: (text: string) => void;
 }
 export interface Toast { id: number; text: string; kind: 'info' | 'warn' }
-export interface Float { cell: number; text: string; born: number }
+export interface Float { cell: number; text: string; born: number; color: string }
 export interface Settings { notation: Notation; showWires: boolean }
 
 const SAVE_KEY = 'how-to-make-a-universe';
@@ -31,10 +31,14 @@ function loadSettings(): Settings {
   try { return { ...base, ...JSON.parse(read(SETTINGS_KEY) ?? '{}') }; } catch { return base; }
 }
 
-class Store {
+/** 팝업 버튼으로 들어가는 상태. 다음에 누르는 칸이 대상이다 */
+export type Mode = { kind: 'link'; from: number[] } | { kind: 'move'; cell: number };
+
+export class Store {
   game: Game;
   settings = loadSettings();
   tool: Tool = 'select';
+  mode: Mode | null = null;
   placing: Device | null = null;
   clip: E.Clip | null = null;
   pasting = false;
@@ -110,7 +114,8 @@ class Store {
     for (const e of ev) {
       if (e.type === 'unlock') { const n = NODE[e.node], l = levelOf(this.game.levels, e.node); this.toast(`해금: ${n.name}${n.maxLevel > 1 ? ` Lv.${l}` : ''}`); }
       else if (e.type === 'register') { if (e.res !== 'up_quark' && e.res !== 'down_quark' && e.res !== 'electron') this.toast(`처음 만들었다: ${RES_NAME[e.res]}`); }
-      else if (e.type === 'made') { if (e.energy > 0) this.floats.push({ cell: e.cell, text: `+${e.energy}`, born: performance.now() }); }
+      else if (e.type === 'made') { if (e.energy > 0) this.floats.push({ cell: e.cell, text: `+${e.energy}`, born: performance.now(), color: '#ffd84a' }); }
+      else if (e.type === 'boost') this.floats.push({ cell: e.cell, text: `−${e.amount}초`, born: performance.now(), color: '#9fd0ff' });
       else if (e.type === 'voidFull') this.toast('공허주머니가 가득 찼다', 'warn');
       else if (e.type === 'outdated') this.toast(`${e.name}: 구버전 ${fmt(e.count)}개`);
       else if (e.type === 'ending') { this.closeAll(); this.screen = 'ending'; this.save(); }
@@ -118,12 +123,22 @@ class Store {
   }
 
   get place(): E.Place { return this.open ?? this.main; }
-  setTool(t: Tool) { this.tool = t; this.pasting = false; if (t !== 'place') this.placing = null; if (t !== 'wire' && t !== 'select') this.sel = []; this.notify(); }
-  pick(d: Device) { this.tool = 'place'; this.pasting = false; this.placing = { ...d, rot: this.placing?.kind === d.kind ? this.placing.rot : 0 }; this.sel = []; this.notify(); }
+  setMode(m: Mode | null) { this.mode = m; this.tool = 'select'; this.placing = null; this.pasting = false; this.notify(); }
+  /** 이을 곳을 눌렀다. 실패하면 이유를 알리고 그대로 기다린다 */
+  linkTo(to: number, prefer = -1) {
+    if (this.mode?.kind !== 'link') return;
+    let done = 0, err: string | null = null;
+    for (const f of this.mode.from) { const e = f === to ? null : E.connect(this.game, this.place, f, to, prefer); if (e) err = e; else if (f !== to) done++; }
+    if (done) { this.mode = null; this.toast(done > 1 ? `${done}개를 이었다` : '이었다'); } else this.toast(err ?? '자기 자신에는 이을 수 없다', 'warn');
+    this.notify();
+  }
+  setTool(t: Tool) { this.tool = t; this.mode = null; this.pasting = false; if (t !== 'place') this.placing = null; if (t !== 'wire' && t !== 'select') this.sel = []; this.notify(); }
+  pick(d: Device) { this.tool = 'place'; this.mode = null; this.pasting = false; this.placing = { ...d, rot: this.placing?.kind === d.kind ? this.placing.rot : 0 }; this.sel = []; this.notify(); }
   fail(f: E.Fail | null) { if (f) this.toast(E.FAIL_TEXT[f], 'warn'); }
 
   // ── 펼침 창 ──
   openCell(i: number) {
+    this.mode = null;
     const base = this.open;
     this.open = base ? { ...base, path: [...base.path, i], dirty: [...base.dirty, false] } : { root: 'main', path: [i], dirty: [false] };
     this.sel = [];
@@ -140,6 +155,7 @@ class Store {
   /** n 겹만 남기고 닫는다. 닫는 겹은 청사진에 반영한다 */
   closeTo(n: number) {
     const p = this.open;
+    this.mode = null;
     if (!p) return;
     const old = E.commit(this.game, p, n);
     const cut = E.layers(p) - n;
@@ -185,6 +201,7 @@ class Store {
   escape() {
     if (this.dialog) this.dialog = null;
     else if (this.screen) { if (this.screen !== 'ending') this.screen = null; }
+    else if (this.mode) this.mode = null;
     else if (this.pasting || this.tool !== 'select') { this.setTool('select'); return; }
     else if (this.open) { this.closeTo(E.layers(this.open) - 1); return; }
     else this.sel = [];
@@ -193,7 +210,8 @@ class Store {
 
   // ── 드러나는 순서 (UI U4) ──
   has(id: string) { return levelOf(this.game.levels, id) > 0; }
-  get showPalette() { return this.game.registered.some((r) => r === 'proton' || r === 'neutron') || this.has('connection'); }
+  get showPalette() { return this.has('manual_quark_generator'); }
+  get canDemolish() { return canDemolish(this.game.levels); }
   get tier() { return maxTier(this.game.levels); }
 }
 

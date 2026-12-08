@@ -2,6 +2,8 @@
 
 쿼크 하나에서 시작해 태양 하나를 피우는 인크리멘탈 + 자동화 웹 게임의 프로토타입.
 
+**플레이: https://plan222.github.io/How-to-Make-a-Universe-Prototype/** — main 에 push 하면 테스트를 거쳐 자동으로 올라간다.
+
 ## 실행
 
 ```

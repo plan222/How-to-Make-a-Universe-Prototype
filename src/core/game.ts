@@ -1,6 +1,6 @@
 import {
-  ASSEMBLER_STOCK, BASIC_STORAGE_CAP, CLICK_INTERVAL, MAIN_SIZE, MAKE_ENERGY, WAVES, MANUAL_TIME, RECIPES, RECIPE_IDS, STAR_GOAL, GEN_RES, isManual, isManualGen,
-  type Amounts, type CostRes, type Res, type Stats,
+  ASSEMBLER_STOCK, BASIC_STORAGE_CAP, CLICK_INTERVAL, MAIN_SIZE, MAKE_ENERGY, WAVES, MANUAL_TIME, RECIPES, RECIPE_IDS, STAR_GOAL, GEN_RES, isManual, isManualGen, isQuark,
+  type Amounts, type CostRes, type Kind, type Res, type Stats,
 } from './data';
 import { addAmounts, analyze, evaluate, type Env, type GridResult } from './analysis';
 import { emptyGrid, expandDesign, hasStar, hasStorage, type Design, type Device, type Grid } from './design';
@@ -263,6 +263,9 @@ function takeItem(rt: Runtime, res: Res) {
   if (rt.store[res]! < 1e-9) delete rt.store[res];
 }
 
+/** 수동 장치가 하나를 만드는 데 걸리는 초. 수동 쿼크 생성 속도는 업 · 다운쿼크 생성기에만 걸린다 */
+export const makeTime = (g: Game, k: Kind) => MANUAL_TIME / (isQuark(GEN_RES[k]) ? g.stats.manual_quark_speed : 1);
+
 function tickManual(g: Game, dt: number): number {
   let earned = 0;
   const interval = 1 / g.stats.carry_rate, cap = g.stats.output_queue;
@@ -276,7 +279,7 @@ function tickManual(g: Game, dt: number): number {
     }
     if (rt.making >= 0) {
       rt.making += dt;
-      if (rt.making >= MANUAL_TIME - 1e-9) {
+      if (rt.making >= makeTime(g, d.kind) - 1e-9) {
         rt.making = -1;
         const res = GEN_RES[d.kind] ?? rt.crafting;
         rt.orders = Math.max(0, rt.orders - 1);

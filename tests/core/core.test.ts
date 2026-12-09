@@ -5,7 +5,7 @@ import { analyze, evaluate, type Env } from '../../src/core/analysis';
 import { BASE_STATS, ELEMENTS, type Stats } from '../../src/core/data';
 import { RESULT, expandDesign, intern, links, price, supplyId, type Device } from '../../src/core/design';
 import { fmt } from '../../src/core/format';
-import { boost, buyNode, dropLoose, emptyStore, makeGame, newGame, nodeState, startMaking, storeTotal, tick, type Game } from '../../src/core/game';
+import { boost, buyNode, makeTime, dropLoose, emptyStore, makeGame, newGame, nodeState, startMaking, storeTotal, tick, type Game } from '../../src/core/game';
 import * as E from '../../src/core/edit';
 import { deserialize, serialize } from '../../src/core/save';
 import { share } from '../../src/core/solver';
@@ -35,8 +35,8 @@ describe('구조', () => {
     expect(validateTree(bad)).toHaveLength(3);
   });
   it('업그레이드 수치', () => {
-    const s = computeStats({ output_queue: 3, click_boost: 1, quark_queue: 1, carry_speed: 2, void_io_speed: 4, void_capacity: 3, assembly_ratio_1: 1, assembly_ratio_2: 1, warp_interior: 2, quark_production: 30 });
-    expect(s).toMatchObject({ output_queue: 35, click_boost: 0.2, make_queue: 2, carry_rate: 4, void_io_speed: 32, void_capacity: 1e6, assembly_ratio: 4, warp_interior_size: 5 });
+    const s = computeStats({ click_boost: 1, quark_queue: 4, quark_queue_v2: 2, quark_production_v1: 5, void_io_speed: 4, void_capacity: 3, assembly_ratio_1: 1, assembly_ratio_2: 1, warp_interior: 2, quark_production: 30 });
+    expect(s).toMatchObject({ output_queue: 20, click_boost: 0.2, make_queue: 15, manual_quark_speed: 1.5, carry_rate: 1, void_io_speed: 32, void_capacity: 1e6, assembly_ratio: 4, warp_interior_size: 5 });
     close(s.quark_production, 1e30);
   });
 });
@@ -281,10 +281,19 @@ describe('초반 시나리오 (PRD 10.1)', () => {
     expect(boost(g, 45)).toBe(false);
   });
   it('쿼크 대기열 증가: 한 번 눌러 2개를 만든다', () => {
-    const g = makeGame({ ...SCENARIOS.generators.make(), levels: levelsFor('quark_queue') });
+    const g = makeGame({ ...SCENARIOS.generators.make(), levels: levelsFor('quark_queue:1') });
     g.main = { ...g.main, wires: [] };
     startMaking(g, 33); run(g, 3);
     expect(g.rt[33]!.queue).toHaveLength(2);
+  });
+  it('수동 쿼크 생성 속도: 업 · 다운쿼크 생성기만 빨라진다', () => {
+    const g = makeGame({ ...SCENARIOS.generators.make(), levels: levelsFor('quark_production_v1') });
+    expect(makeTime(g, 'manual_up')).toBeCloseTo(1 / 1.5);
+    expect(makeTime(g, 'manual_electron')).toBe(1);
+    expect(makeTime(g, 'manual_assembler')).toBe(1);
+    g.main = { ...g.main, wires: [] };
+    startMaking(g, 33); run(g, 2.1);
+    expect(g.rt[33]!.queue.length).toBe(3);
   });
   it('자동 생성기 → 핵자 조립기 → 기초 보관함', () => {
     const g = makeGame({ ...SCENARIOS.connect.make(), levels: levelsFor('assembler'), energy: 1000 });

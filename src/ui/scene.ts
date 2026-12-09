@@ -1,9 +1,9 @@
 // 게임 상태 → 그릴 것. 상태를 바꾸지 않는다.
 import type { GridResult, LinkStatus } from '../core/analysis';
-import { BASIC_STORAGE_CAP, MANUAL_TIME, isManual, type Res } from '../core/data';
+import { BASIC_STORAGE_CAP, isManual, type Res } from '../core/data';
 import { RESULT, designId, outSide, portMid, portSide, supplyPort, type Grid } from '../core/design';
 import { isOutdated } from '../core/edit';
-import { storeTotal, type Game, type Loose } from '../core/game';
+import { makeTime, storeTotal, type Game, type Loose } from '../core/game';
 import { RES_COLOR, deviceLook, resIcon, rgb } from '../render/colors';
 import { portsOf } from '../render/icons';
 import type { Seg, Tile } from '../render/renderer';
@@ -56,7 +56,7 @@ export function buildTiles(g: Game, grid: Grid, r: GridResult, main: boolean, ma
       x: (i % grid.size) + 0.5 + margin, y: Math.floor(i / grid.size) + 0.5 + margin, scale: 1, icon: look.icon, color: rgb(look.color),
       act: manual ? (making ? 1 : 0.25) : Math.min(1, Math.max(s?.reason === 'ok' ? 0.5 : 0, (s?.act ?? 0) ** 0.5)),
       selected: sel.has(i) ? 1 : 0, kind: manual ? 1 : 0, phase: (i * 1.7) % 6.28, ports: portsOf(d),
-      progress: making ? Math.min(1, rt.making / MANUAL_TIME) : d.kind === 'star' && rt ? Math.min(1, rt.star / 1e57) : 0,
+      progress: making ? Math.min(1, rt.making / makeTime(g, d.kind)) : d.kind === 'star' && rt ? Math.min(1, rt.star / 1e57) : 0,
       blocked: isBlocked(g, r, grid, i, main) && !sel.has(i) ? 1 : 0, dim: s?.reason === 'short' ? 1 : 0, old: old.has(i) ? 1 : 0,
     });
   });

@@ -55,7 +55,7 @@ export function levelsFor(...ids: string[]): Levels {
   for (const s of ids) { const [id, l] = s.split(':'); visit(id, l ? Number(l) : NODE[id].maxLevel); }
   return lv;
 }
-const BASE = ['output_queue', 'carry_speed', 'void_io_speed', 'void_capacity', 'storage'];
+const BASE = ['void_io_speed', 'void_capacity', 'storage'];
 
 /** 앞 단계를 겹친 청사진 목록과 함께 판을 채운다 */
 function stacked(depth: number, size: number, levels: Levels, first: Design, fill = 60): Game {
@@ -139,14 +139,14 @@ export const SCENARIOS: Record<string, { text: string; make: () => Game }> = {
       return makeGame({ ...handBoard(), levels: levelsFor('manual_quark_generator'), energy: 3, registered: ['proton'] });
     },
   },
-  connect: { text: '초반 안내를 마치고 전자 · 수소까지 해금', make: () => makeGame({ ...handBoard(), energy: 120, levels: levelsFor('recipe_hydrogen', 'carry_speed:1'), registered: ['proton'] }) },
+  connect: { text: '초반 안내를 마치고 전자 · 수소까지 해금', make: () => makeGame({ ...handBoard(), energy: 120, levels: levelsFor('recipe_hydrogen'), registered: ['proton'] }) },
   auto: {
     text: '자동 수소 한 줄 → 공허주머니', make: () => {
       const b = new Builder(MAIN_SIZE);
       const u = b.many('gen_up', 2), d = b.many('gen_down', 1), e = b.many('gen_electron', 1);
       const h = b.asm('hydrogen', [b.asm('proton', u, d)], e);
       b.wire([h], b.add({ kind: 'void_in' }));
-      return makeGame({ main: b.grid(), levels: levelsFor('assembler', 'void_pouch', 'void_io_speed:1', 'output_queue:1'), energy: 600, registered: ['proton', 'hydrogen'] });
+      return makeGame({ main: b.grid(), levels: levelsFor('assembler', 'void_pouch', 'void_io_speed:1'), energy: 600, registered: ['proton', 'hydrogen'] });
     },
   },
   warp1: { text: '공간 왜곡 1단계 해금 직후, 빈 장치 하나', make: () => { const b = new Builder(MAIN_SIZE); b.add(warp(new Builder(3, 1).design()), 44); return makeGame({ main: b.grid(), levels: levelsFor('warp_1', 'storage', 'void_capacity'), energy: 20000, registered: ['proton', 'hydrogen'] }); } },

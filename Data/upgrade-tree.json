@@ -177,6 +177,11 @@
       "note": "기본 20개. 수동 장치 한 칸에 쌓이는 낱개"
     },
     {
+      "id": "manual_quark_speed",
+      "name": "수동 쿼크 생성 속도",
+      "note": "기본 1. 수동 업 · 다운쿼크 생성기의 속도 배수"
+    },
+    {
       "id": "void_io_speed",
       "name": "공허주머니 입출력 속도",
       "note": "기본 초당 2개. 입구 · 출구마다 따로"
@@ -311,14 +316,17 @@
     },
     {
       "id": "quark_queue",
-      "name": "쿼크 대기열 증가",
+      "name": "쿼크 대기열 증가 초급",
       "status": "idea",
-      "maxLevel": 1,
+      "maxLevel": 4,
       "cost": [
         {
           "resource": "energy",
           "values": [
-            10
+            10,
+            20,
+            30,
+            40
           ]
         }
       ],
@@ -339,7 +347,7 @@
           "perLevel": true
         }
       ],
-      "description": "한 번 누르면 쿼크를 2개까지 예약한다",
+      "description": "한 번 누르면 예약하는 쿼크 +{value1}개",
       "designNote": "쌓아 두는 한도(칸 적재량)와 다른 값이다",
       "tags": [
         "초반"
@@ -422,85 +430,6 @@
       "pos": null
     },
     {
-      "id": "output_queue",
-      "name": "칸 적재량",
-      "status": "idea",
-      "maxLevel": 3,
-      "cost": [
-        {
-          "resource": "energy",
-          "values": [
-            30,
-            60,
-            120
-          ]
-        }
-      ],
-      "requires": {
-        "all": [
-          {
-            "node": "quark_queue",
-            "minLevel": 1
-          }
-        ],
-        "any": []
-      },
-      "effects": [
-        {
-          "type": "add",
-          "target": "output_queue",
-          "value": 5,
-          "perLevel": true
-        }
-      ],
-      "description": "한 칸에 쌓이는 낱개 +{value1}개",
-      "designNote": "",
-      "tags": [
-        "초반",
-        "용량"
-      ],
-      "pos": null
-    },
-    {
-      "id": "carry_speed",
-      "name": "낱개 운반",
-      "status": "idea",
-      "maxLevel": 2,
-      "cost": [
-        {
-          "resource": "energy",
-          "values": [
-            40,
-            100
-          ]
-        }
-      ],
-      "requires": {
-        "all": [
-          {
-            "node": "quark_queue",
-            "minLevel": 1
-          }
-        ],
-        "any": []
-      },
-      "effects": [
-        {
-          "type": "multiply",
-          "target": "carry_rate",
-          "value": 2,
-          "perLevel": true
-        }
-      ],
-      "description": "낱개가 선을 타는 속도 ×{value1}",
-      "designNote": "자동 구간의 선에는 상한이 없다. 이 업그레이드는 수동 구간 전용 (PRD 5.4)",
-      "tags": [
-        "초반",
-        "용량"
-      ],
-      "pos": null
-    },
-    {
       "id": "void_pouch",
       "name": "공허주머니",
       "status": "idea",
@@ -516,7 +445,7 @@
       "requires": {
         "all": [
           {
-            "node": "recipe_hydrogen",
+            "node": "quark_queue",
             "minLevel": 1
           }
         ],
@@ -536,7 +465,10 @@
         "초반",
         "공허주머니"
       ],
-      "pos": null
+      "pos": {
+        "x": 1200,
+        "y": 43
+      }
     },
     {
       "id": "void_io_speed",
@@ -654,7 +586,10 @@
       "tags": [
         "초반"
       ],
-      "pos": null
+      "pos": {
+        "x": 1783,
+        "y": 211
+      }
     },
     {
       "id": "assembler",
@@ -928,7 +863,7 @@
         {
           "resource": "energy",
           "values": [
-            7.41e+17
+            741000000000000000
           ]
         }
       ],
@@ -1150,8 +1085,8 @@
         {
           "resource": "energy",
           "values": [
-            100000000000.0,
-            1e+18
+            100000000000,
+            1000000000000000000
           ]
         }
       ],
@@ -1373,7 +1308,7 @@
         {
           "resource": "energy",
           "values": [
-            9.73e+17
+            973000000000000000
           ]
         }
       ],
@@ -1780,13 +1715,13 @@
         {
           "resource": "energy",
           "values": [
-            1e+17
+            100000000000000000
           ]
         },
         {
           "resource": "carbon",
           "values": [
-            1000000000000.0
+            1000000000000
           ]
         }
       ],
@@ -1832,9 +1767,9 @@
             238000000000,
             10700000000000,
             481000000000000,
-            2.16e+16,
-            9.73e+17,
-            4.38e+19,
+            21600000000000000,
+            973000000000000000,
+            43800000000000000000,
             1.97e+21,
             8.85e+22,
             3.98e+24,
@@ -2044,8 +1979,8 @@
             0,
             0,
             0,
-            1.67e+16,
-            7.51e+17,
+            16700000000000000,
+            751000000000000000,
             0,
             0,
             0,
@@ -2081,7 +2016,7 @@
             0,
             0,
             0,
-            2.77e+19,
+            27700000000000000000,
             1.24e+21,
             0,
             0,
@@ -2458,9 +2393,9 @@
             238000000000,
             10700000000000,
             481000000000000,
-            2.16e+16,
-            9.73e+17,
-            4.38e+19,
+            21600000000000000,
+            973000000000000000,
+            43800000000000000000,
             1.97e+21,
             8.85e+22,
             3.98e+24,
@@ -2670,8 +2605,8 @@
             0,
             0,
             0,
-            1.67e+16,
-            7.51e+17,
+            16700000000000000,
+            751000000000000000,
             0,
             0,
             0,
@@ -2707,7 +2642,7 @@
             0,
             0,
             0,
-            2.77e+19,
+            27700000000000000000,
             1.24e+21,
             0,
             0,
@@ -3108,6 +3043,88 @@
       "designNote": "트리의 마지막 일반 노드. 처음부터 맨 오른쪽에 보인다 (UI 9.5)",
       "tags": [
         "엔딩"
+      ],
+      "pos": null
+    },
+    {
+      "id": "quark_queue_v2",
+      "name": "쿼크 대기열 증가 중급",
+      "status": "idea",
+      "maxLevel": 5,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            100,
+            150,
+            225,
+            338,
+            507
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "quark_queue",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "add",
+          "target": "make_queue",
+          "value": 5,
+          "perLevel": true
+        }
+      ],
+      "description": "한 번 누르면 예약하는 쿼크 +{value1}개",
+      "designNote": "",
+      "tags": [
+        "초반"
+      ],
+      "pos": null
+    },
+    {
+      "id": "quark_production_v1",
+      "name": "수동 쿼크 생성 속도",
+      "status": "idea",
+      "maxLevel": 5,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            200,
+            400,
+            800,
+            1600,
+            3200
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "quark_queue_v2",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "add",
+          "target": "manual_quark_speed",
+          "value": 0.1,
+          "perLevel": true
+        }
+      ],
+      "description": "수동 쿼크 생성기가 쿼크를 만드는 속도가 레벨당 10% 빨라진다",
+      "designNote": "만드는 시간 = 1초 ÷ (1 + 0.1 × 레벨). 5레벨이면 약 0.67초. 전자 수동 생성기 · 핵자 조립기에는 걸리지 않는다",
+      "tags": [
+        "초반"
       ],
       "pos": null
     }

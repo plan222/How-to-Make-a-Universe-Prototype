@@ -104,7 +104,7 @@ export const WAVES = [{ up_quark: 2, down_quark: 1 }, { up_quark: 1, down_quark:
 /** 비용에만 쓰는 이름. any_nucleon 은 양성자 · 중성자를 섞어 센다 */
 export type CostRes = Res | 'energy' | 'any_nucleon';
 export const BASE_STATS = {
-  quark_production: 1, electron_production: 1, assembly_ratio: 1, carry_rate: 1, output_queue: 20, click_boost: 0, make_queue: 1, manual_quark_speed: 1,
+  quark_production: 1, electron_production: 1, assembly_ratio: 1, carry_rate: 1, output_queue: 20, click_boost: 0, make_queue: 1, manual_quark_time: 1,
   void_io_speed: 2, void_capacity: 1000, warp_interior_size: 3,
 };
 export type Stats = typeof BASE_STATS;

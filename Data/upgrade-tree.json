@@ -177,9 +177,9 @@
       "note": "기본 20개. 수동 장치 한 칸에 쌓이는 낱개"
     },
     {
-      "id": "manual_quark_speed",
-      "name": "수동 쿼크 생성 속도",
-      "note": "기본 1. 수동 업 · 다운쿼크 생성기의 속도 배수"
+      "id": "manual_quark_time",
+      "name": "수동 쿼크 생성 시간",
+      "note": "기본 1. 수동 업 · 다운쿼크 생성기가 하나를 만드는 시간에 곱한다"
     },
     {
       "id": "void_io_speed",
@@ -3116,13 +3116,13 @@
       "effects": [
         {
           "type": "add",
-          "target": "manual_quark_speed",
-          "value": 0.1,
+          "target": "manual_quark_time",
+          "value": -0.1,
           "perLevel": true
         }
       ],
-      "description": "수동 쿼크 생성기가 쿼크를 만드는 속도가 레벨당 10% 빨라진다",
-      "designNote": "만드는 시간 = 1초 ÷ (1 + 0.1 × 레벨). 5레벨이면 약 0.67초. 전자 수동 생성기 · 핵자 조립기에는 걸리지 않는다",
+      "description": "수동 쿼크 생성기가 쿼크를 만드는 시간이 레벨당 0.1초 줄어든다",
+      "designNote": "만드는 시간 = 1초 × (1 − 0.1 × 레벨). 5레벨이면 0.5초. 전자 수동 생성기 · 핵자 조립기에는 걸리지 않는다",
       "tags": [
         "초반"
       ],

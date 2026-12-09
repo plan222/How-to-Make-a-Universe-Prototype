@@ -264,7 +264,7 @@ function takeItem(rt: Runtime, res: Res) {
 }
 
 /** 수동 장치가 하나를 만드는 데 걸리는 초. 수동 쿼크 생성 속도는 업 · 다운쿼크 생성기에만 걸린다 */
-export const makeTime = (g: Game, k: Kind) => MANUAL_TIME / (isQuark(GEN_RES[k]) ? g.stats.manual_quark_speed : 1);
+export const makeTime = (g: Game, k: Kind) => MANUAL_TIME * (isQuark(GEN_RES[k]) ? g.stats.manual_quark_time : 1);
 
 function tickManual(g: Game, dt: number): number {
   let earned = 0;

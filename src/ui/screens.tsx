@@ -2,12 +2,14 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { ELEMENTS, RES_NAME, STAR_GOAL, SYMBOL, type Element } from '../core/data';
 import { starPercent } from '../core/analysis';
 import { fmtTime, type Notation } from '../core/format';
-import { madeRate, owned } from '../core/game';
+import { analysisOf, madeRate, owned } from '../core/game';
+import { fits, price } from '../core/design';
+import * as E from '../core/edit';
 import { NODES, levelOf, recipeUnlocked } from '../core/tree';
 import { store, useStore } from '../app/store';
 import { RES_COLOR } from '../render/colors';
 import { recipeText } from './Popup';
-import { num } from './bits';
+import { DeviceIcon, num } from './bits';
 import { px } from './px';
 
 // ── 원소 · 도감 (UI 8장) ─────────────────────────────
@@ -132,6 +134,43 @@ export function Ending() {
   );
 }
 
+// ── 청사진 선택 ──────────────────────────────────────
+export function BlueprintPicker() {
+  const s = useStore(), g = s.game, t = s.bpTarget;
+  const close = () => { s.screen = null; s.bpTarget = null; s.notify(); };
+  const grid = t && E.gridAt(g, t.place), cur = grid?.cells[t!.cell];
+  if (!t || !grid || cur?.kind !== 'warp') return null;
+  const rename = (id: number, name: string) => { s.dialog = { title: '청사진 이름 바꾸기', input: name, ok: '바꾸기', cancel: '취소', onOk: (x) => E.renameBlueprint(g, id, x) }; s.notify(); };
+  const remove = (id: number, name: string) => { s.dialog = { title: `“${name}” 청사진을 지울까요?`, body: '이미 놓은 장치는 그대로 남습니다.', ok: '지우기', cancel: '취소', danger: true, onOk: () => { E.deleteBlueprint(g, id); if (s.placing?.bp === id) s.setTool('select'); } }; s.notify(); };
+  const choose = (id: number) => { const f = E.applyBlueprint(g, t.place, t.cell, id); if (f) s.fail(f); else { s.toast('청사진대로 바꿨다'); close(); } s.notify(); };
+  return (
+    <div class="shade" onPointerDown={(e) => { if (e.target === e.currentTarget) close(); }}>
+      <div class="modal panel bp-pick" data-testid="bp-pick">
+        <button class="x" aria-label="닫기" onClick={close}>×</button>
+        <h2>청사진 선택</h2>
+        {!g.blueprints.length && <p class="empty">저장한 청사진이 없다</p>}
+        <div class="list">
+          {g.blueprints.map((b) => {
+            const d = E.bpDevice(b), a = analysisOf(g, b.design), out = a.modes.reduce((x, m) => x + m.out, 0);
+            const now = cur.bp === b.id && cur.design === b.design, ok = E.canUse(g, d) && fits(grid, d), cost = E.applyCost(g, t.place, t.cell, b.id);
+            return (
+              <div key={b.id} class={`row ${now ? 'on' : ''}`}>
+                <DeviceIcon d={d} out={a.outRes} size={44} />
+                <span class="txt"><b>{b.name}</b><small>{b.design.tier}단계{a.outRes && out < 1e60 ? ` · ${RES_NAME[a.outRes]} ${num(out)}/초` : ''} · 비용 {num(price(d))}</small></span>
+                <button onClick={() => rename(b.id, b.name)}>이름 변경</button>
+                <button class="danger" onClick={() => remove(b.id, b.name)}>삭제</button>
+                <button class="primary" data-bp={b.id} disabled={now || !ok} title={ok ? undefined : '이 자리에는 놓을 수 없는 단계다'} onClick={() => choose(b.id)}>
+                  {now ? '쓰는 중' : cost > 0 ? `고르기 · ${num(cost)}` : cost < 0 ? `고르기 · +${num(-cost)} 환불` : '고르기'}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ── 설정 · 확인 창 · 알림 ──────────────────────────────
 const askReset = () => { store.dialog = { title: '처음부터 다시 시작할까요?', body: '지금까지의 진행이 모두 지워집니다. 되돌릴 수 없습니다.', ok: '지우고 새로 시작', cancel: '취소', danger: true, onOk: () => store.reset() }; store.notify(); };
 const NOTATIONS: [Notation, string, string][] = [['sci', '과학적 표기', '6.80e18'], ['eng', '공학 표기', '6.80e18 · 120e18'], ['kor', '한국어 단위', '680경']];
@@ -164,7 +203,7 @@ export function DialogBox() {
         <h3>{d.title}</h3>
         {d.body && <p>{d.body}</p>}
         {d.input !== undefined && <input ref={input} defaultValue={d.input} maxLength={24} />}
-        <div class="acts">{d.cancel && <button type="button" onClick={() => { s.dialog = null; s.notify(); }}>{d.cancel}</button>}<button ref={ok} class={d.danger ? 'danger' : 'primary'}>{d.ok}</button></div>
+        <div class="acts">{d.cancel && <button type="button" onClick={() => { s.dialog = null; d.onCancel?.(); s.notify(); }}>{d.cancel}</button>}<button ref={ok} class={d.danger ? 'danger' : 'primary'}>{d.ok}</button></div>
       </form>
     </div>
   );

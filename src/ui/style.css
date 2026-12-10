@@ -180,6 +180,15 @@ small { color: var(--dim); }
 .modal.star { text-align: center; display: grid; justify-items: center; gap: 4px; }
 .modal.star h2 { color: #ffd08a; font-size: 28px; }
 .settings { width: 400px; display: grid; gap: 9px; }
+.warp-acts { display: flex; gap: 6px; margin-top: 6px; }
+.warp-acts button { flex: 1; }
+.bp-pick { width: min(620px, calc(100vw - 32px)); display: grid; gap: 12px; }
+.bp-pick .list { display: grid; gap: 6px; max-height: 60vh; overflow-y: auto; }
+.bp-pick .row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: rgba(24, 40, 80, .5); }
+.bp-pick .row.on { border-color: var(--hi); }
+.bp-pick .txt { flex: 1; min-width: 0; }
+.bp-pick .txt b, .bp-pick .txt small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bp-pick .empty { color: var(--dim); }
 .settings h4 { margin-top: 8px; color: #a9c4f2; }
 .settings label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
 .settings label small { margin-left: auto; }

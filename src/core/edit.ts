@@ -367,6 +367,36 @@ export function saveBlueprint(g: Game, p: Place, name: string): Blueprint {
   return b;
 }
 export const detach = (g: Game, p: Place) => relink(g, p, undefined);
+export function renameBlueprint(g: Game, id: number, name: string) {
+  const b = bpOf(g, id);
+  if (b && name.trim()) b.name = name.trim();
+}
+/** 칸 i 의 공간 왜곡 장치를 청사진대로 바꾼 값. 음수면 돌려받는다 */
+export function applyCost(g: Game, p: Place, i: number, id: number): number {
+  const d = gridAt(g, p).cells[i], b = bpOf(g, id);
+  return d && b && isReal(p) ? price(bpDevice(b)) - price(d) : 0;
+}
+/** 놓인 공간 왜곡 장치를 청사진대로 바꾼다. 차액만 내거나 돌려받는다 */
+export function applyBlueprint(g: Game, p: Place, i: number, id: number): Fail | null {
+  const grid = gridAt(g, p), d = grid.cells[i], b = bpOf(g, id);
+  if (!d || d.kind !== 'warp' || !b) return null;
+  const next: Device = { ...bpDevice(b), rot: d.rot };
+  if (!canUse(g, next)) return 'locked';
+  if (!fits(grid, next)) return 'tier';
+  const cost = applyCost(g, p, i, id);
+  if (g.energy < cost) return 'energy';
+  if (isMain(p) ? storeBlocked(g, i) && !hasStorage(next) : isReal(p) && hasStorage(d) && storeBlocked(g, p.path[0])) return 'stored';
+  g.energy -= cost;
+  const cells = grid.cells.slice();
+  cells[i] = next;
+  // 새 설계에 없는 입력 자리로 들어오던 선은 끊는다
+  const ports = inPorts(next);
+  const wires = grid.wires.filter((w) => w.to !== i || ports.includes(w.port));
+  if (isMain(p)) { g.rt[i]!.buf = {}; if (!hasStar(next)) g.rt[i]!.star = 0; }
+  put(g, p, { ...grid, cells, wires });
+  if (isReal(p) && !isMain(p) && !hasStar(g.main.cells[p.path[0]]!)) g.rt[p.path[0]]!.star = 0;
+  return null;
+}
 /** 청사진만 지운다. 놓인 장치는 이어진 청사진이 없는 장치로 남는다 */
 export const deleteBlueprint = (g: Game, id: number) => { g.blueprints = g.blueprints.filter((b) => b.id !== id); };
 

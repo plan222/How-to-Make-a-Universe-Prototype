@@ -7,7 +7,7 @@ import { MAIN_MARGIN, useLayout } from './layout';
 import { Popup } from './Popup';
 import { TreeScreen } from './TreeScreen';
 import { WarpWindow } from './WarpWindow';
-import { DialogBox, ElementsScreen, Ending, SettingsModal, StarModal, Toasts } from './screens';
+import { BlueprintPicker, DialogBox, ElementsScreen, Ending, SettingsModal, StarModal, Toasts } from './screens';
 import { px } from './px';
 
 function onKey(e: KeyboardEvent) {
@@ -63,6 +63,7 @@ export function App() {
       <Toolbar />
       {s.screen === 'star' && <StarModal />}
       {s.screen === 'settings' && <SettingsModal />}
+      {s.screen === 'blueprints' && <BlueprintPicker />}
       {s.screen === 'ending' && <Ending />}
       <Toasts />
       <DialogBox />

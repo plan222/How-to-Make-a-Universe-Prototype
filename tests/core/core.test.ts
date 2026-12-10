@@ -495,6 +495,30 @@ describe('공간 왜곡 장치와 청사진', () => {
     expect(b.design.cells[1]!.design).toBe(a.design);
     expect(E.isOutdated(g, g.main.cells[1]!)).toBe(true);
   });
+  it('빈 장치에 청사진을 고르면 차액만 내고 그 청사진과 이어진다. 이름도 바꾼다', () => {
+    const { g, main, open } = setup();
+    E.place(g, main, 0, warp(hydrogenDesign(3, 1)));
+    const bp = E.saveBlueprint(g, open(0), '수소');
+    E.place(g, main, 1, E.blankWarp(g, 1));
+    const before = g.energy, cost = E.applyCost(g, main, 1, bp.id);
+    expect(cost).toBe(price(E.bpDevice(bp)) - price(E.blankWarp(g, 1)));
+    expect(E.applyBlueprint(g, main, 1, bp.id)).toBeNull();
+    expect(g.energy).toBe(before - cost);
+    expect(g.main.cells[1]!.bp).toBe(bp.id);
+    expect(g.main.cells[1]!.design).toBe(bp.design);
+    expect(E.countPlaced(g, bp.id).total).toBe(2);
+    // 2단계 안에는 1단계 청사진만, 1단계 안에는 넣을 수 없다
+    E.place(g, main, 2, E.blankWarp(g, 2));
+    E.place(g, open(2), 0, E.blankWarp(g, 1));
+    expect(E.applyBlueprint(g, open(2), 0, bp.id)).toBeNull();
+    E.place(g, main, 3, E.blankWarp(g, 1));
+    g.energy = 0;
+    expect(E.applyBlueprint(g, main, 3, bp.id)).toBe('energy');
+    E.renameBlueprint(g, bp.id, '  수소 공장 ');
+    expect(bp.name).toBe('수소 공장');
+    E.renameBlueprint(g, bp.id, '   ');
+    expect(bp.name).toBe('수소 공장');
+  });
   it('판에 없는 청사진은 공짜로 고친다', () => {
     const { g } = setup();
     g.blueprints.push({ id: 1, name: 'x', design: hydrogenDesign(3, 1) });

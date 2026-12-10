@@ -9,11 +9,12 @@ import { NODE, canDemolish, levelOf, maxTier } from '../core/tree';
 import { SCENARIOS } from './scenarios';
 
 export type Tool = 'select' | 'place' | 'wire' | 'demolish';
-export type Screen = null | 'tree' | 'elements' | 'settings' | 'star' | 'ending';
+export type Screen = null | 'tree' | 'elements' | 'settings' | 'star' | 'ending' | 'blueprints';
 export interface Dialog {
   title: string; body?: string; input?: string;
   ok: string; cancel?: string; danger?: boolean;
   onOk: (text: string) => void;
+  onCancel?: () => void;
 }
 export interface Toast { id: number; text: string; kind: 'info' | 'warn' }
 export interface Float { cell: number; text: string; born: number; color: string }
@@ -49,6 +50,8 @@ export class Store {
   screen: Screen = null;
   /** 항성 상세를 연 칸 */
   starCell = 0;
+  /** 청사진 선택 화면이 바꿀 공간 왜곡 장치 */
+  bpTarget: { place: E.Place; cell: number } | null = null;
   dialog: Dialog | null = null;
   toasts: Toast[] = [];
   floats: Float[] = [];
@@ -168,12 +171,22 @@ export class Store {
     this.notify();
   }
   closeAll() { this.closeTo(0); }
-  saveOpen() {
-    const p = this.open!;
-    this.askReplace(E.commit(this.game, p, E.layers(p) - 1));
-    this.toast('청사진에 저장했다');
+  /** 편집 완료: 맨 안쪽 창을 닫는다. 청사진과 이어지지 않은 장치를 고쳤으면 청사진으로 저장할지 묻는다 */
+  finishEdit(n = this.open ? E.layers(this.open) - 1 : 0) {
+    const p = this.open;
+    if (!p) return;
+    const k = E.layers(p) - 1, d = E.gridAt(this.game, p);
+    if (p.root !== 'main' || E.linkedBp(this.game, p, k) !== undefined || !p.dirty[k] || !d.cells.some((c) => c)) { this.closeTo(n); return; }
+    const name = E.defaultName(this.game, d as never);
+    this.dialog = {
+      title: '청사진으로 저장하시겠습니까?', body: '저장하면 다른 공간 왜곡 장치에서 ‘청사진 선택’으로 같은 설계를 쓸 수 있습니다.',
+      input: name, ok: '저장', cancel: '저장 안 함',
+      onOk: (t) => { E.saveBlueprint(this.game, p, t.trim() || name); this.toast('청사진에 저장했다'); this.closeTo(n); },
+      onCancel: () => this.closeTo(n),
+    };
     this.notify();
   }
+  openBlueprints(place: E.Place, cell: number) { this.bpTarget = { place, cell }; this.screen = 'blueprints'; this.notify(); }
   private checkPlacing() {
     if (this.placing && !this.usable(this.placing)) { this.placing = null; this.tool = 'select'; }
   }
@@ -206,7 +219,7 @@ export class Store {
     else if (this.screen) { if (this.screen !== 'ending') this.screen = null; }
     else if (this.mode) this.mode = null;
     else if (this.pasting || this.tool !== 'select') { this.setTool('select'); return; }
-    else if (this.open) { this.closeTo(E.layers(this.open) - 1); return; }
+    else if (this.open) { this.finishEdit(); return; }
     else this.sel = [];
     this.notify();
   }

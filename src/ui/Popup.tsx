@@ -66,9 +66,12 @@ export function Popup({ main, x, y, cell }: { main: boolean; x: number; y: numbe
         {outs.length > 0 && <div class="outs">{outs.slice(0, 4).map((l) => { const t = l.to === RESULT ? '결과' : KIND_NAME[grid.cells[l.to]!.kind], r = main && d.kind === 'manual_storage' ? portKind(g, l.to, l.port) : null; return (
           <span key={`${l.to},${l.port}`}>→ {t}{r && <ResIcon res={r} size={15} />}{l.auto ? <small>맞닿음</small> : <button aria-label={`${t} 연결 끊기`} title="연결 끊기" onClick={set(() => E.disconnect(g, p, l))}>×</button>}</span>); })}{outs.length > 4 && <span>외 {outs.length - 4}</span>}</div>}
       </>}
+      {d.kind === 'warp' && <div class="warp-acts">
+        <button class="primary" onClick={() => s.openCell(i)}>편집</button>
+        <button disabled={!g.blueprints.length} title={g.blueprints.length ? undefined : '장치를 편집하고 청사진으로 저장하면 쓸 수 있다'} onClick={() => s.openBlueprints(p, i)}>청사진 선택</button>
+      </div>}
       <div class="foot">
         <small>{main && rt?.free ? '무료로 놓음' : `비용 ${num(price(d))}`}</small>
-        {d.kind === 'warp' && <button onClick={() => s.openCell(i)}>열기</button>}
         {main && d.design && outdatedCells(g, g.main).has(i) && <button title={s.money(E.upgradeCost(g, [i]))} onClick={set(() => s.fail(E.upgrade(g, [i])))}>교체</button>}
         <button onClick={() => s.setMode({ kind: 'move', cell: i })}>옮기기</button>
         {s.showPalette && <button title="회전 (R)" onClick={set(() => E.rotate(g, p, [i]))}>회전</button>}

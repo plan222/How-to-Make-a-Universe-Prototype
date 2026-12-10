@@ -190,11 +190,12 @@ test('구간 4: PRD 6.9 예시 1 을 만들어 청사진으로 저장하고, 놓
   await drag(page, [1.5, 1.5], [3.42, 1.5], true);
   await expect(page.locator('.sum')).toContainText('0.5/초');
   await expect(page.locator('.warns')).toContainText('노는 다운쿼크 생성기 1대 (50%)');
-  await page.getByRole('button', { name: '청사진에 저장' }).click();
+  // 편집 완료를 누르면 청사진으로 저장할지 묻는다
+  await page.getByRole('button', { name: '편집 완료' }).click();
+  await expect(page.getByTestId('dialog')).toContainText('청사진으로 저장하시겠습니까?');
   await expect(page.getByTestId('dialog').locator('input')).toHaveValue('양성자 생성기');
   await page.keyboard.press('Enter');
   await expect(page.locator('.bp')).toContainText('양성자 생성기');
-  await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
   await expect(page.getByTestId('warp')).toHaveCount(0);
 
   await page.locator('.bp .pick').click();
@@ -212,6 +213,20 @@ test('구간 4: PRD 6.9 예시 1 을 만들어 청사진으로 저장하고, 놓
   await expect(page.getByTestId('dialog')).toContainText('150');
   await page.getByRole('button', { name: '지금 전부 교체' }).click();
   await expect(page.locator('.bp .old')).toHaveCount(0);
+
+  // 빈 장치를 눌러 청사진을 고르고, 선택 화면에서 이름을 바꾼다
+  await page.locator('[data-tier="1"]').click(); await click(page, 8.5, 6.5);
+  await page.keyboard.press('Escape');
+  await click(page, 8.5, 6.5);
+  await page.getByRole('button', { name: '청사진 선택' }).click();
+  await page.getByTestId('bp-pick').getByRole('button', { name: '이름 변경' }).click();
+  await page.getByTestId('dialog').locator('input').fill('양성자 공장');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('bp-pick')).toContainText('양성자 공장');
+  await page.locator('[data-bp="1"]').click();
+  await expect(page.getByTestId('bp-pick')).toHaveCount(0);
+  expect(await game(page, (g) => g.main.cells[68]?.bp)).toBe(1);
+  await page.keyboard.press('Escape');
 
   // 2단계 안에 넣고 겹쳐 연다
   await page.locator('[data-tier="2"]').click(); await click(page, 8.5, 8.5);

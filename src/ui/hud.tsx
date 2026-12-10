@@ -78,7 +78,7 @@ function Blueprints() {
   const counts = useMemo(() => new Map(g.blueprints.map((b) => [b.id, E.countPlaced(g, b.id)])), [g.main, g.blueprints.map((b) => b.design).reduce((a, d) => a + JSON.stringify([d.tier, price({ kind: 'warp', rot: 0, design: d })]), ''), g.blueprints.length, s.open, s.dialog]);
   return (
     <div class="bps">
-      {!g.blueprints.length && <small class="empty">장치를 열어 ‘청사진에 저장’을 누르면 여기에 모인다</small>}
+      {!g.blueprints.length && <small class="empty">공간 왜곡 장치를 편집하고 청사진으로 저장하면 여기에 모인다</small>}
       {g.blueprints.map((b) => {
         const d = E.bpDevice(b), a = analysisOf(g, b.design), out = a.modes.reduce((x, m) => x + m.out, 0), old = counts.get(b.id)?.old ?? 0;
         const ok = s.usable(d), editing = s.open && s.open.root !== 'main' && s.open.root.bp === b.id;

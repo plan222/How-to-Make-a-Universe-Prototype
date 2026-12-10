@@ -54,9 +54,9 @@ export function canUse(g: Game, d: Device): boolean {
   if (d.kind !== 'warp') return kindUnlocked(g.levels, d.kind as BasicKind) && (!d.recipe || recipeUnlocked(g.levels, d.recipe));
   return d.design!.tier <= tierOf(g);
 }
-/** 막힘 방지: 초반 장치 넷은 판에 하나도 없으면 첫 1대가 무료 (ROADMAP A8) */
+/** 막힘 방지: 초반 장치 다섯은 판에 하나도 없으면 첫 1대가 무료 (ROADMAP A8) */
 export const isFree = (g: Game, p: Place, d: Device) =>
-  isMain(p) && ['manual_up', 'manual_down', 'manual_assembler', 'manual_storage'].includes(d.kind) && !g.main.cells.some((c) => c?.kind === d.kind);
+  isMain(p) && ['manual_up', 'manual_down', 'manual_electron', 'manual_assembler', 'manual_storage'].includes(d.kind) && !g.main.cells.some((c) => c?.kind === d.kind);
 export const placeCost = (g: Game, p: Place, d: Device) => (!isReal(p) || isFree(g, p, d) ? 0 : price(d));
 
 export type Fail = 'energy' | 'tier' | 'occupied' | 'locked' | 'stored';

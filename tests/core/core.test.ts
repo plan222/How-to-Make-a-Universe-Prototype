@@ -192,6 +192,13 @@ describe('초반 시나리오 (PRD 10.1)', () => {
     expect(g.main.wires[0]).toMatchObject({ from: 33, to: 47 });
     expect(E.move(g, p, 47, 33)).toBe('occupied');
   });
+  it('전자 수동 생성기도 첫 1대 무료', () => {
+    const g = makeGame({ ...SCENARIOS.connect.make(), energy: 100 });
+    expect(E.place(g, p, 70, { kind: 'manual_electron', rot: 0 })).toBeNull();
+    expect(g.energy).toBe(100);
+    expect(E.place(g, p, 71, { kind: 'manual_electron', rot: 0 })).toBeNull();
+    expect(g.energy).toBe(80);
+  });
   it('기초 보관함은 양성자 · 중성자 10개로 산다. 첫 1대는 무료이고 생성기 · 조립기에서 받는다', () => {
     const g = ready();
     for (let i = 0; i < 12; i++) { startMaking(g, 33); startMaking(g, 53); run(g, 1.1); }

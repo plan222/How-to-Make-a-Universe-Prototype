@@ -182,6 +182,11 @@
       "note": "기본 1. 수동 업 · 다운쿼크 생성기가 하나를 만드는 시간에 곱한다"
     },
     {
+      "id": "auto_click",
+      "name": "자동 장치 클릭 생산",
+      "note": "기본 0초. 자동 장치를 누르면 바로 만드는 생산량(초)"
+    },
+    {
       "id": "void_io_speed",
       "name": "공허주머니 입출력 속도",
       "note": "기본 초당 2개. 입구 · 출구마다 따로"
@@ -281,12 +286,15 @@
       "id": "click_boost",
       "name": "클릭 강화",
       "status": "idea",
-      "maxLevel": 1,
+      "maxLevel": 4,
       "cost": [
         {
           "resource": "energy",
           "values": [
-            10
+            10,
+            20,
+            40,
+            80
           ]
         }
       ],
@@ -303,11 +311,17 @@
         {
           "type": "add",
           "target": "click_boost",
-          "value": 0.2,
+          "value": 0.1,
           "perLevel": true
+        },
+        {
+          "type": "add",
+          "target": "click_boost",
+          "value": 0.1,
+          "perLevel": false
         }
       ],
-      "description": "일하는 생성기 · 조립기를 누르면 {value1}초 빨라진다",
+      "description": "일하는 수동 생성기 · 조립기를 누르면 그만큼 빨리 끝난다. 0.2초에서 레벨당 +{value1}초, 최대 0.5초",
       "designNote": "0.1초에 한 번까지만 발동한다",
       "tags": [
         "초반"
@@ -590,6 +604,47 @@
         "x": 1783,
         "y": 211
       }
+    },
+    {
+      "id": "auto_click",
+      "name": "자동 장치 클릭 생산",
+      "status": "idea",
+      "maxLevel": 5,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            300,
+            600,
+            1200,
+            2400,
+            4800
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "auto_generators",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "add",
+          "target": "auto_click",
+          "value": 1,
+          "perLevel": true
+        }
+      ],
+      "description": "일하는 자동 장치를 누르면 레벨당 {value1}초 생산량을 바로 만든다. 최대 5초",
+      "designNote": "클릭 강화와 같이 0.1초에 한 번까지. 지금 흐름 그대로 n초 분을 만들어 이어진 곳에 곧장 넣는다. 에너지도 그만큼 생긴다",
+      "tags": [
+        "초반"
+      ],
+      "pos": null
     },
     {
       "id": "assembler",

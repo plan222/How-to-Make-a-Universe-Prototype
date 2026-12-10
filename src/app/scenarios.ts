@@ -146,7 +146,7 @@ export const SCENARIOS: Record<string, { text: string; make: () => Game }> = {
       const u = b.many('gen_up', 2), d = b.many('gen_down', 1), e = b.many('gen_electron', 1);
       const h = b.asm('hydrogen', [b.asm('proton', u, d)], e);
       b.wire([h], b.add({ kind: 'void_in' }));
-      return makeGame({ main: b.grid(), levels: levelsFor('assembler', 'void_pouch', 'void_io_speed:1'), energy: 600, registered: ['proton', 'hydrogen'] });
+      return makeGame({ main: b.grid(), levels: levelsFor('assembler', 'auto_click', 'void_pouch', 'void_io_speed:1'), energy: 600, registered: ['proton', 'hydrogen'] });
     },
   },
   warp1: { text: '공간 왜곡 1단계 해금 직후, 빈 장치 하나', make: () => { const b = new Builder(MAIN_SIZE); b.add(warp(new Builder(3, 1).design()), 44); return makeGame({ main: b.grid(), levels: levelsFor('warp_1', 'storage', 'void_capacity'), energy: 20000, registered: ['proton', 'hydrogen'] }); } },

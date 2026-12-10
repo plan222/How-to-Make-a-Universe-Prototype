@@ -93,7 +93,7 @@ export const STAR_GOAL = 1e57;
 export const MANUAL_TIME = 1;
 export const isQuark = (r: Res | undefined) => r === 'up_quark' || r === 'down_quark';
 /** 기초 보관함 한 대에 들어가는 낱개 수 */
-export const BASIC_STORAGE_CAP = 100;
+export const BASIC_STORAGE_CAP = 1000;
 /** 핵자 조립기가 조립 칸 말고 더 받아 두는 재료 수. 종류마다 따로 세어 한 종류가 자리를 다 차지하지 않는다 */
 export const ASSEMBLER_STOCK = 6;
 /** 클릭 강화는 이 간격보다 자주 발동하지 않는다 */
@@ -104,7 +104,7 @@ export const WAVES = [{ up_quark: 2, down_quark: 1 }, { up_quark: 1, down_quark:
 /** 비용에만 쓰는 이름. any_nucleon 은 양성자 · 중성자를 섞어 센다 */
 export type CostRes = Res | 'energy' | 'any_nucleon';
 export const BASE_STATS = {
-  quark_production: 1, electron_production: 1, assembly_ratio: 1, carry_rate: 1, output_queue: 20, click_boost: 0, make_queue: 1, manual_quark_time: 1,
+  quark_production: 1, electron_production: 1, assembly_ratio: 1, carry_rate: 1, output_queue: 20, click_boost: 0, make_queue: 1, manual_quark_time: 1, auto_click: 0,
   void_io_speed: 2, void_capacity: 1000, warp_interior_size: 3,
 };
 export type Stats = typeof BASE_STATS;

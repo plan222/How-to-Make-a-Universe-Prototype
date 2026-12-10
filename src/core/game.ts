@@ -44,6 +44,7 @@ export type GameEvent =
   | { type: 'register'; res: Res }
   | { type: 'made'; cell: number; res: Res; energy: number }
   | { type: 'boost'; cell: number; amount: number }
+  | { type: 'burst'; cell: number; seconds: number; energy: number }
   | { type: 'voidFull' }
   | { type: 'outdated'; name: string; count: number }
   | { type: 'ending' };
@@ -204,12 +205,43 @@ export function startMaking(g: Game, cell: number): boolean {
 }
 /** 클릭 강화: 일하는 수동 장치를 누르면 그만큼 빨리 끝난다 */
 export function boost(g: Game, cell: number): boolean {
-  const rt = g.rt[cell];
-  if (!rt || rt.making < 0 || g.stats.click_boost <= 0 || g.clickWait > 1e-9) return false;
+  const rt = g.rt[cell], d = g.main.cells[cell];
+  if (!rt || !d || g.clickWait > 1e-9) return false;
+  if (!isManual(d.kind)) return burst(g, cell);
+  if (rt.making < 0 || g.stats.click_boost <= 0) return false;
   rt.making += g.stats.click_boost;
   g.clickWait = CLICK_INTERVAL;
   g.events.push({ type: 'boost', cell, amount: g.stats.click_boost });
   return true;
+}
+const BURSTS = new Set<Kind>(['gen_up', 'gen_down', 'gen_electron', 'assembler', 'void_out', 'warp']);
+/** 자동 장치 클릭: 그 장치가 지금 흐름대로 n초 동안 할 일을 바로 한다. 내보낸 것은 이어진 곳에 곧장 들어간다 */
+function burst(g: Game, cell: number): boolean {
+  const d = g.main.cells[cell]!, rt = g.rt[cell]!, k = g.stats.auto_click, fx = g.last.cellFx[cell];
+  if (k <= 0 || !BURSTS.has(d.kind) || !fx) return false;
+  const outs = g.last.links.filter((l) => l.from === cell && !l.bad && l.res && l.flow > 1e-12);
+  if (!outs.length && fx.energy <= 0 && fx.star <= 0 && !Object.keys(fx.stored).length) return false;
+  g.energy += fx.energy * k;
+  for (const r in fx.made) if (fx.made[r as Res]! > 1e-9) register(g, r as Res);
+  for (const r in fx.voidOut) g.void[r as Res] = Math.max(0, (g.void[r as Res] ?? 0) - fx.voidOut[r as Res]! * k);
+  addAmounts(rt.store, fx.stored, k);
+  rt.star += fx.star * k;
+  for (const l of outs) pour(g, l.to, l.port, l.res!, l.flow * k);
+  g.clickWait = CLICK_INTERVAL;
+  g.events.push({ type: 'burst', cell, seconds: k, energy: fx.energy * k });
+  return true;
+}
+/** 한꺼번에 넣는다. 자리가 정해진 곳은 넘치는 만큼 버린다 */
+function pour(g: Game, to: number, port: number, res: Res, n: number) {
+  const d = g.main.cells[to], rt = g.rt[to];
+  if (!d || !rt) return;
+  if (d.kind === 'void_in') addAmounts(g.void, { [res]: Math.min(n, Math.max(0, g.stats.void_capacity - voidTotal(g))) }, 1);
+  else if (d.kind === 'storage') addAmounts(rt.store, { [res]: n }, 1);
+  else if (d.kind === 'manual_storage') addAmounts(rt.store, { [res]: Math.min(n, Math.max(0, BASIC_STORAGE_CAP - storeTotal(rt))) }, 1);
+  else if (d.kind === 'star') { if (res === 'hydrogen') rt.star += n; }
+  else if (d.kind === 'assembler') rt.buf[res] = (rt.buf[res] ?? 0) + n;
+  else if (d.kind === 'warp') { const p = port >= 0 ? port : d.design!.supply.indexOf(res); if (p >= 0) rt.buf[`p${p}`] = (rt.buf[`p${p}`] ?? 0) + n; }
+  else if (d.kind === 'manual_assembler') for (let j = 0; j < Math.floor(n + 1e-9) && acceptsItem(g, to, res); j++) giveItem(g, to, res);
 }
 /** 쌓인 낱개를 손으로 옮긴다 */
 export function dragItem(g: Game, from: number, index: number, to: number): boolean {

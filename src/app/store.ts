@@ -115,7 +115,8 @@ export class Store {
       if (e.type === 'unlock') { const n = NODE[e.node], l = levelOf(this.game.levels, e.node); this.toast(`해금: ${n.name}${n.maxLevel > 1 ? ` Lv.${l}` : ''}`); }
       else if (e.type === 'register') { if (e.res !== 'up_quark' && e.res !== 'down_quark' && e.res !== 'electron') this.toast(`처음 만들었다: ${RES_NAME[e.res]}`); }
       else if (e.type === 'made') { if (e.energy > 0) this.floats.push({ cell: e.cell, text: `+${e.energy}`, born: performance.now(), color: '#ffd84a' }); }
-      else if (e.type === 'boost') this.floats.push({ cell: e.cell, text: `−${e.amount}초`, born: performance.now(), color: '#9fd0ff' });
+      else if (e.type === 'boost') this.floats.push({ cell: e.cell, text: `−${Math.round(e.amount * 100) / 100}초`, born: performance.now(), color: '#9fd0ff' });
+      else if (e.type === 'burst') this.floats.push({ cell: e.cell, text: e.energy > 0 ? `+${fmt(e.energy, this.settings.notation)}` : `+${e.seconds}초`, born: performance.now(), color: e.energy > 0 ? '#ffd84a' : '#9fd0ff' });
       else if (e.type === 'voidFull') this.toast('공허주머니가 가득 찼다', 'warn');
       else if (e.type === 'outdated') this.toast(`${e.name}: 구버전 ${fmt(e.count)}개`);
       else if (e.type === 'ending') { this.closeAll(); this.screen = 'ending'; this.save(); }

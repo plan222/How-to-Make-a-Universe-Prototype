@@ -1,4 +1,4 @@
-import { useMemo } from 'preact/hooks';
+import { useMemo, useState } from 'preact/hooks';
 import { BASIC_KINDS, KIND_NAME, MAX_TIER, PRICE, RES_NAME, type BasicKind, type Res } from '../core/data';
 import { starPercent } from '../core/analysis';
 import { price, type Device } from '../core/design';
@@ -8,6 +8,8 @@ import { analysisOf, bestStar, discardVoid, have, income, madeRate, nextGoal, vo
 import { NODE, kindUnlocked, levelOf, nextCost } from '../core/tree';
 import { useStore, type Store, type Tool } from '../app/store';
 import { guide } from './guide';
+import { deviceHelp } from './help';
+import { px } from './px';
 import { Cost, DeviceIcon, ResIcon, Reveal, num } from './bits';
 
 /** 지금 할 일 한 줄. 튜토리얼은 이것과 강조로 대신한다 (UI U4) */
@@ -46,7 +48,9 @@ export function Palette() {
   const s = useStore(), g = s.game;
   if (!s.showPalette) return null;
   const stored = (Object.entries(g.void) as [Res, number][]).filter(([, v]) => v >= 0.5);
+  const [tip, setTip] = useState<{ kind: BasicKind; idx: number; x: number; y: number } | null>(null);
   return (
+    <>
     <Reveal class="palette panel">
       <h3>기본 장치</h3>
       <div class="basics">
@@ -54,8 +58,9 @@ export function Palette() {
           const free = E.isFree(g, s.place, d), p = free || !E.isReal(s.place) ? 0 : PRICE[d.kind as BasicKind];
           return (
             <button key={d.kind} class={`${s.tool === 'place' && s.placing?.kind === d.kind ? 'on' : ''} ${s.usable(d) ? '' : 'off'} ${pulse(s, d.kind)} ${p > g.energy ? 'poor' : ''}`}
-              title={`${KIND_NAME[d.kind]}${i < 9 ? ` (${i + 1})` : ''}`} data-kind={d.kind} disabled={!s.usable(d)} onClick={() => s.pick(d)}>
-              <DeviceIcon d={d} /><span>{p ? num(p) : '무료'}</span>{i < 9 && <kbd>{i + 1}</kbd>}
+              aria-label={KIND_NAME[d.kind]} data-kind={d.kind} disabled={!s.usable(d)} onClick={() => s.pick(d)}
+              onPointerEnter={(e) => { const r = e.currentTarget.getBoundingClientRect(); setTip({ kind: d.kind as BasicKind, idx: i, x: r.right, y: r.top }); }} onPointerLeave={() => setTip(null)}>
+              <DeviceIcon d={d} size={42} /><em>{KIND_NAME[d.kind]}</em><span>{p ? num(p) : '무료'}</span>{i < 9 && <kbd>{i + 1}</kbd>}
             </button>
           );
         })}
@@ -70,6 +75,23 @@ export function Palette() {
         </Reveal>
       )}
     </Reveal>
+    {tip && <DeviceTip {...tip} />}
+    </>
+  );
+}
+/** 기본 장치에 마우스를 올리면 팔레트 오른쪽에 뜨는 설명 */
+function DeviceTip({ kind, idx: i, x, y }: { kind: BasicKind; idx: number; x: number; y: number }) {
+  const s = useStore(), g = s.game, d: Device = { kind, rot: 0 };
+  const free = E.isFree(g, s.place, d), [first, ...rest] = deviceHelp(g, kind);
+  const why = !E.canUse(g, d) ? '아직 해금하지 않았다' : !s.usable(d) ? '공간 왜곡 장치 안에는 넣을 수 없다' : null;
+  return (
+    <div class="dev-tip panel" role="tooltip" data-testid="dev-tip" style={px({ left: Math.max(x, 244) + 10, top: Math.min(y, innerHeight - 220) })}>
+      <h4><DeviceIcon d={d} size={30} />{KIND_NAME[kind]}{i < 9 && <kbd>{i + 1}</kbd>}</h4>
+      <p class="lead">{first}</p>
+      {rest.map((t) => <p key={t}>{t}</p>)}
+      <p class="price">{free && E.isReal(s.place) ? '판에 하나도 없어서 이번 1대는 무료' : `가격 ${num(PRICE[kind])} · 철거하면 전액 환불`}</p>
+      {why && <p class="bad">{why}</p>}
+    </div>
   );
 }
 function Blueprints() {

@@ -1,0 +1,151 @@
+// 초반 페이스: 새 게임에서 공간 왜곡 1단계 해금까지 core 함수만으로 플레이하는 봇 (PRD 12.5)
+// 실행: npm run pace
+import { expect, it } from 'vitest';
+import { PRICE, isManual, isManualGen, type BasicKind } from '../../src/core/data';
+import type { Device } from '../../src/core/design';
+import * as E from '../../src/core/edit';
+import {
+  START_CELL, acceptsItem, boost, buyNode, dropLoose, emptyStore, income, newGame, refresh, startMaking, storeTotal, tick, type Game,
+} from '../../src/core/game';
+import { NODE, levelOf, nextCost, requirementsMet } from '../../src/core/tree';
+import { clock, report } from './report';
+
+export interface EarlyOpt {
+  name: string;
+  /** 초당 클릭 */
+  cps: number;
+  /** 떠다니는 쿼크를 초당 몇 개 끌어 넣나 */
+  drag: number;
+  /** 필수 노드 말고 편의 업그레이드도 사나 */
+  optional: boolean;
+  /** 자동 장치 클릭 생산을 쓰나 */
+  autoClick: boolean;
+  limit?: number;
+}
+const p = E.mainPlace();
+const N = 10;
+const REQUIRED = ['manual_quark_generator', 'basic_storage', 'click_boost', 'quark_queue', 'manual_electron_generator', 'recipe_hydrogen', 'auto_generators', 'assembler', 'warp_1'];
+
+export function earlyPace(o: EarlyOpt) {
+  const g: Game = newGame();
+  const log: { t: number; what: string; energy: number; income: number }[] = [];
+  const optional = ['quark_queue', 'click_boost', 'quark_queue_v2', 'quark_production_v1', ...(o.autoClick ? ['auto_click'] : [])];
+  // 옆 칸끼리 맞닿아 저절로 이어지지 않게 체스판 한 색만 쓴다
+  const free = () => {
+    const c: number[] = [];
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if ((x + y) % 2 === 1 && !g.main.cells[y * N + x]) c.push(y * N + x);
+    c.sort((a, b) => Math.hypot((a % N) - 5, Math.floor(a / N) - 4.5) - Math.hypot((b % N) - 5, Math.floor(b / N) - 4.5));
+    return c[0];
+  };
+  const put = (kind: BasicKind, extra: Partial<Device> = {}) => {
+    const c = free();
+    if (c === undefined || E.place(g, p, c, { kind, rot: 0, ...extra })) return -1;
+    refresh(g);
+    return c;
+  };
+  const link = (a: number, b: number) => { E.connect(g, p, a, b); refresh(g); };
+  const buy = (id: string) => {
+    if (!buyNode(g, id)) return false;
+    log.push({ t: g.time, what: `${NODE[id].name}${NODE[id].maxLevel > 1 ? ` Lv.${levelOf(g.levels, id)}` : ''}`, energy: g.energy, income: income(g) });
+    return true;
+  };
+  const cost = (id: string) => (nextCost(g.levels, NODE[id]) ?? [{ res: 'energy', amount: Infinity }]).reduce((s, x) => s + (x.res === 'energy' ? x.amount : 0), 0);
+  const price = (k: BasicKind) => (E.isFree(g, p, { kind: k, rot: 0 }) ? 0 : PRICE[k]);
+  /** 지금 짓는 편이 다음 필수 노드에 더 빨리 닿게 하면 짓는다 */
+  const worth = (c: number, gain: number, need: number) => {
+    if (c > g.energy) return false;
+    if (!need) return true;
+    const I = Math.max(0.3, income(g)), e = g.energy;
+    return Math.max(0, need - (e - c)) / (I + gain) < Math.max(0, need - e) / I;
+  };
+
+  // 수동 묶음: 핵자 조립기 + 업 2 · 다운 1, 수소가 열리면 전자 생성기 · 수소 조립기
+  const groups: { asm: number; gens: number[]; h?: number; sink: number }[] = [];
+  const autos: { h: number; sink: number }[] = [];
+  let sink = -1, clickT = 0, dragT = 0, rr = 0;
+  const dt = 0.05, limit = o.limit ?? 3600;
+  while (g.time < limit && !g.levels.warp_1) {
+    dragT += dt;
+    if (g.loose.length && dragT >= 1 / o.drag) {
+      const l = g.loose.find((x) => acceptsItem(g, START_CELL, x.res));
+      if (l) { dropLoose(g, l, 5.5, 4.5); dragT = 0; }
+    }
+    const req = REQUIRED.find((id) => !g.levels[id]);
+    if (req && requirementsMet(g.levels, NODE[req])) buy(req);
+    const need = req ? cost(req) : 0;
+    // 편의 업그레이드: 수입 60초 분 이하이고 다음 필수 노드를 크게 늦추지 않으면
+    if (o.optional) for (const id of optional) {
+      const c = cost(id);
+      if (requirementsMet(g.levels, NODE[id]) && c <= g.energy - (req === 'basic_storage' ? 0 : need * 0.5) && c <= Math.max(20, income(g) * 60)) buy(id);
+    }
+
+    if (g.levels.manual_quark_generator && !groups.length) {
+      const u = put('manual_up'), d = put('manual_down');
+      link(u, START_CELL); link(d, START_CELL);
+      groups.push({ asm: START_CELL, gens: [u, d], sink: -1 });
+    }
+    if (g.levels.basic_storage && sink < 0) { sink = put('manual_storage'); link(START_CELL, sink); groups[0].sink = sink; }
+    if (sink >= 0 && !g.levels.auto_generators) {
+      const gr = groups.find((x) => x.gens.length < 3);
+      if (gr && worth(price('manual_up'), 1, need)) { const u = put('manual_up'); link(u, gr.asm); gr.gens.push(u); }
+      else if (g.levels.recipe_hydrogen) {
+        const h = groups.find((x) => x.h === undefined);
+        if (h && worth(price('manual_electron') + price('manual_assembler'), 3, need)) {
+          const e = put('manual_electron'), a = put('manual_assembler');
+          link(h.asm, a); link(e, a); link(a, h.sink); h.h = a;
+        }
+      }
+      if (groups.every((x) => x.gens.length >= 3 && (!g.levels.recipe_hydrogen || x.h !== undefined)) && groups.length < 4 && worth(90, 1, need)) {
+        const a = put('manual_assembler'), gens = [put('manual_up'), put('manual_up'), put('manual_down')];
+        gens.forEach((x) => link(x, a));
+        link(a, sink);
+        groups.push({ asm: a, gens, sink });
+      }
+    }
+    // 자동 수소 줄: 업 2 · 다운 1 · 전자 1 · 조립기 2 → 기초 보관함
+    if (g.levels.assembler && autos.length < 8 && free() !== undefined && worth(PRICE.gen_up * 4 + PRICE.assembler * 2 + PRICE.manual_storage, 6, need)) {
+      const s = put('manual_storage'), pr = put('assembler', { recipe: 'proton' }), h = put('assembler', { recipe: 'hydrogen' });
+      for (const k of ['gen_up', 'gen_up', 'gen_down'] as const) link(put(k), pr);
+      link(pr, h); link(put('gen_electron'), h); link(h, s);
+      autos.push({ h, sink: s });
+    }
+    // 가득 찬 보관함은 비운다
+    for (const s of [...autos.map((a) => a.sink), sink]) if (s >= 0 && storeTotal(g.rt[s]!) > 990) emptyStore(g, s);
+
+    clickT += dt;
+    while (clickT >= 1 / o.cps) {
+      clickT -= 1 / o.cps;
+      if (o.autoClick && g.stats.auto_click > 0 && autos.length) {
+        const best = autos.map((a) => a.h).sort((a, b) => (g.last.cellFx[b]?.energy ?? 0) - (g.last.cellFx[a]?.energy ?? 0))[0];
+        if (boost(g, best)) continue;
+      }
+      const manual = g.main.cells.flatMap((c, i) => (c && isManual(c.kind) && c.kind !== 'manual_storage' ? [i] : []));
+      if (!manual.length) break;
+      // 예약이 빈 생성기 먼저, 그다음 일하는 장치를 돌아가며 누른다 (화면의 좌클릭과 같다)
+      const idle = manual.find((i) => isManualGen(g.main.cells[i]!.kind) && g.rt[i]!.orders === 0 && g.rt[i]!.queue.length < g.stats.output_queue);
+      const i = idle ?? manual[rr++ % manual.length];
+      boost(g, i);
+      if (isManualGen(g.main.cells[i]!.kind)) startMaking(g, i);
+    }
+    tick(g, dt);
+    g.events = [];
+  }
+  return { log, end: g.levels.warp_1 ? g.time : null, income: income(g) };
+}
+
+export const EARLY: EarlyOpt[] = [
+  { name: '필수 노드만, 초당 4클릭', cps: 4, drag: 1, optional: false, autoClick: false },
+  { name: '편의 업그레이드도 사고 자동 장치 클릭 생산 씀, 초당 4클릭', cps: 4, drag: 1, optional: true, autoClick: true },
+  { name: '편의 업그레이드도 사고 자동 장치 클릭 생산 씀, 초당 1클릭', cps: 1, drag: 0.5, optional: true, autoClick: true },
+];
+
+it('초반 페이스: 새 게임부터 공간 왜곡 1단계까지', () => {
+  for (const o of EARLY) {
+    const r = earlyPace(o);
+    report(`초반 페이스 — ${o.name}`, [
+      ...r.log.map((x) => `${clock(x.t).padStart(8)}  ${x.what.padEnd(18)} 수입 ${x.income.toFixed(1)} E/초`),
+      r.end ? `공간 왜곡 1단계: ${clock(r.end)}` : '한 시간 안에 공간 왜곡 1단계에 닿지 못함',
+    ]);
+    expect(r.end).not.toBeNull();
+  }
+}, 600000);

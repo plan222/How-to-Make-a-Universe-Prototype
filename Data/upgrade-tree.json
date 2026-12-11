@@ -210,6 +210,101 @@
       "id": "make_queue",
       "name": "쿼크 대기열",
       "note": "기본 1개. 수동 생성기에 예약할 수 있는 쿼크 수"
+    },
+    {
+      "id": "energy_proton",
+      "name": "양성자 에너지 배율",
+      "note": "기본 1. 만들 때 에너지에 곱한다"
+    },
+    {
+      "id": "energy_neutron",
+      "name": "중성자 에너지 배율",
+      "note": "기본 1. 만들 때 에너지에 곱한다"
+    },
+    {
+      "id": "energy_hydrogen",
+      "name": "수소 에너지 배율",
+      "note": "기본 1. 만들 때 에너지에 곱한다"
+    },
+    {
+      "id": "energy_helium",
+      "name": "헬륨 에너지 배율",
+      "note": "기본 1. 만들 때 에너지에 곱한다"
+    },
+    {
+      "id": "energy_lithium",
+      "name": "리튬 에너지 배율",
+      "note": "기본 1. 만들 때 에너지에 곱한다"
+    },
+    {
+      "id": "energy_beryllium",
+      "name": "베릴륨 에너지 배율",
+      "note": "기본 1. 만들 때 에너지에 곱한다"
+    },
+    {
+      "id": "energy_boron",
+      "name": "붕소 에너지 배율",
+      "note": "기본 1. 만들 때 에너지에 곱한다"
+    },
+    {
+      "id": "energy_carbon",
+      "name": "탄소 에너지 배율",
+      "note": "기본 1. 만들 때 에너지에 곱한다"
+    },
+    {
+      "id": "energy_nitrogen",
+      "name": "질소 에너지 배율",
+      "note": "기본 1. 만들 때 에너지에 곱한다"
+    },
+    {
+      "id": "energy_oxygen",
+      "name": "산소 에너지 배율",
+      "note": "기본 1. 만들 때 에너지에 곱한다"
+    },
+    {
+      "id": "energy_neon",
+      "name": "네온 에너지 배율",
+      "note": "기본 1. 만들 때 에너지에 곱한다"
+    },
+    {
+      "id": "energy_magnesium",
+      "name": "마그네슘 에너지 배율",
+      "note": "기본 1. 만들 때 에너지에 곱한다"
+    },
+    {
+      "id": "energy_silicon",
+      "name": "규소 에너지 배율",
+      "note": "기본 1. 만들 때 에너지에 곱한다"
+    },
+    {
+      "id": "energy_sulfur",
+      "name": "황 에너지 배율",
+      "note": "기본 1. 만들 때 에너지에 곱한다"
+    },
+    {
+      "id": "energy_argon",
+      "name": "아르곤 에너지 배율",
+      "note": "기본 1. 만들 때 에너지에 곱한다"
+    },
+    {
+      "id": "energy_calcium",
+      "name": "칼슘 에너지 배율",
+      "note": "기본 1. 만들 때 에너지에 곱한다"
+    },
+    {
+      "id": "energy_titanium",
+      "name": "타이타늄 에너지 배율",
+      "note": "기본 1. 만들 때 에너지에 곱한다"
+    },
+    {
+      "id": "energy_chromium",
+      "name": "크로뮴 에너지 배율",
+      "note": "기본 1. 만들 때 에너지에 곱한다"
+    },
+    {
+      "id": "energy_iron",
+      "name": "철 에너지 배율",
+      "note": "기본 1. 만들 때 에너지에 곱한다"
     }
   ],
   "nodes": [
@@ -286,7 +381,7 @@
       "id": "click_boost",
       "name": "클릭 강화",
       "status": "idea",
-      "maxLevel": 4,
+      "maxLevel": 5,
       "cost": [
         {
           "resource": "energy",
@@ -294,7 +389,8 @@
             10,
             20,
             40,
-            80
+            80,
+            160
           ]
         }
       ],
@@ -313,15 +409,9 @@
           "target": "click_boost",
           "value": 0.1,
           "perLevel": true
-        },
-        {
-          "type": "add",
-          "target": "click_boost",
-          "value": 0.1,
-          "perLevel": false
         }
       ],
-      "description": "일하는 수동 생성기 · 조립기를 누르면 그만큼 빨리 끝난다. 0.2초에서 레벨당 +{value1}초, 최대 0.5초",
+      "description": "일하는 수동 생성기 · 조립기를 누르면 그만큼 빨리 끝난다. 레벨당 {value1}초, 최대 0.5초",
       "designNote": "0.1초에 한 번까지만 발동한다",
       "tags": [
         "초반"
@@ -3149,6 +3239,766 @@
       "designNote": "만드는 시간 = 1초 × (1 − 0.1 × 레벨). 5레벨이면 0.5초. 전자 수동 생성기 · 핵자 조립기에는 걸리지 않는다",
       "tags": [
         "초반"
+      ],
+      "pos": null
+    },
+    {
+      "id": "energy_proton",
+      "name": "양성자 에너지",
+      "status": "idea",
+      "maxLevel": 4,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            50,
+            200,
+            800,
+            3200
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "basic_storage",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "add",
+          "target": "energy_proton",
+          "value": 1,
+          "perLevel": true
+        }
+      ],
+      "description": "양성자 하나를 만들 때 생기는 에너지 +100%. 최대 ×5",
+      "designNote": "비용은 양성자 · 중성자 50 · 200 · 800 · 3,200, 원소는 그 조합법 비용의 ×2 · ×8 · ×32 · ×128. 나중에 레벨을 늘릴 수 있다",
+      "tags": [
+        "에너지"
+      ],
+      "pos": null
+    },
+    {
+      "id": "energy_neutron",
+      "name": "중성자 에너지",
+      "status": "idea",
+      "maxLevel": 4,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            50,
+            200,
+            800,
+            3200
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "basic_storage",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "add",
+          "target": "energy_neutron",
+          "value": 1,
+          "perLevel": true
+        }
+      ],
+      "description": "중성자 하나를 만들 때 생기는 에너지 +100%. 최대 ×5",
+      "designNote": "비용은 양성자 · 중성자 50 · 200 · 800 · 3,200, 원소는 그 조합법 비용의 ×2 · ×8 · ×32 · ×128. 나중에 레벨을 늘릴 수 있다",
+      "tags": [
+        "에너지"
+      ],
+      "pos": null
+    },
+    {
+      "id": "energy_hydrogen",
+      "name": "수소 에너지",
+      "status": "idea",
+      "maxLevel": 4,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            80,
+            320,
+            1280,
+            5120
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "recipe_hydrogen",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "add",
+          "target": "energy_hydrogen",
+          "value": 1,
+          "perLevel": true
+        }
+      ],
+      "description": "수소 하나를 만들 때 생기는 에너지 +100%. 최대 ×5",
+      "designNote": "비용은 양성자 · 중성자 50 · 200 · 800 · 3,200, 원소는 그 조합법 비용의 ×2 · ×8 · ×32 · ×128. 나중에 레벨을 늘릴 수 있다",
+      "tags": [
+        "에너지"
+      ],
+      "pos": null
+    },
+    {
+      "id": "energy_helium",
+      "name": "헬륨 에너지",
+      "status": "idea",
+      "maxLevel": 4,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            20000000,
+            80000000,
+            320000000,
+            1280000000
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "recipe_helium",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "add",
+          "target": "energy_helium",
+          "value": 1,
+          "perLevel": true
+        }
+      ],
+      "description": "헬륨 하나를 만들 때 생기는 에너지 +100%. 최대 ×5",
+      "designNote": "비용은 양성자 · 중성자 50 · 200 · 800 · 3,200, 원소는 그 조합법 비용의 ×2 · ×8 · ×32 · ×128. 나중에 레벨을 늘릴 수 있다",
+      "tags": [
+        "에너지"
+      ],
+      "pos": null
+    },
+    {
+      "id": "energy_lithium",
+      "name": "리튬 에너지",
+      "status": "idea",
+      "maxLevel": 4,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            10560000000,
+            42240000000,
+            168960000000,
+            675840000000
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "recipe_lithium",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "add",
+          "target": "energy_lithium",
+          "value": 1,
+          "perLevel": true
+        }
+      ],
+      "description": "리튬 하나를 만들 때 생기는 에너지 +100%. 최대 ×5",
+      "designNote": "비용은 양성자 · 중성자 50 · 200 · 800 · 3,200, 원소는 그 조합법 비용의 ×2 · ×8 · ×32 · ×128. 나중에 레벨을 늘릴 수 있다",
+      "tags": [
+        "에너지"
+      ],
+      "pos": null
+    },
+    {
+      "id": "energy_beryllium",
+      "name": "베릴륨 에너지",
+      "status": "idea",
+      "maxLevel": 4,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            476000000000,
+            1904000000000,
+            7616000000000,
+            30464000000000
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "recipe_beryllium",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "add",
+          "target": "energy_beryllium",
+          "value": 1,
+          "perLevel": true
+        }
+      ],
+      "description": "베릴륨 하나를 만들 때 생기는 에너지 +100%. 최대 ×5",
+      "designNote": "비용은 양성자 · 중성자 50 · 200 · 800 · 3,200, 원소는 그 조합법 비용의 ×2 · ×8 · ×32 · ×128. 나중에 레벨을 늘릴 수 있다",
+      "tags": [
+        "에너지"
+      ],
+      "pos": null
+    },
+    {
+      "id": "energy_boron",
+      "name": "붕소 에너지",
+      "status": "idea",
+      "maxLevel": 4,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            21400000000000,
+            85600000000000,
+            342400000000000,
+            1370000000000000.0
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "recipe_boron",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "add",
+          "target": "energy_boron",
+          "value": 1,
+          "perLevel": true
+        }
+      ],
+      "description": "붕소 하나를 만들 때 생기는 에너지 +100%. 최대 ×5",
+      "designNote": "비용은 양성자 · 중성자 50 · 200 · 800 · 3,200, 원소는 그 조합법 비용의 ×2 · ×8 · ×32 · ×128. 나중에 레벨을 늘릴 수 있다",
+      "tags": [
+        "에너지"
+      ],
+      "pos": null
+    },
+    {
+      "id": "energy_carbon",
+      "name": "탄소 에너지",
+      "status": "idea",
+      "maxLevel": 4,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            962000000000000,
+            3850000000000000.0,
+            1.54e+16,
+            6.16e+16
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "recipe_carbon",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "add",
+          "target": "energy_carbon",
+          "value": 1,
+          "perLevel": true
+        }
+      ],
+      "description": "탄소 하나를 만들 때 생기는 에너지 +100%. 최대 ×5",
+      "designNote": "비용은 양성자 · 중성자 50 · 200 · 800 · 3,200, 원소는 그 조합법 비용의 ×2 · ×8 · ×32 · ×128. 나중에 레벨을 늘릴 수 있다",
+      "tags": [
+        "에너지"
+      ],
+      "pos": null
+    },
+    {
+      "id": "energy_nitrogen",
+      "name": "질소 에너지",
+      "status": "idea",
+      "maxLevel": 4,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            1.95e+18,
+            7.78e+18,
+            3.11e+19,
+            1.25e+20
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "recipe_nitrogen",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "add",
+          "target": "energy_nitrogen",
+          "value": 1,
+          "perLevel": true
+        }
+      ],
+      "description": "질소 하나를 만들 때 생기는 에너지 +100%. 최대 ×5",
+      "designNote": "비용은 양성자 · 중성자 50 · 200 · 800 · 3,200, 원소는 그 조합법 비용의 ×2 · ×8 · ×32 · ×128. 나중에 레벨을 늘릴 수 있다",
+      "tags": [
+        "에너지"
+      ],
+      "pos": null
+    },
+    {
+      "id": "energy_oxygen",
+      "name": "산소 에너지",
+      "status": "idea",
+      "maxLevel": 4,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            3.94e+21,
+            1.58e+22,
+            6.3e+22,
+            2.52e+23
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "recipe_oxygen",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "add",
+          "target": "energy_oxygen",
+          "value": 1,
+          "perLevel": true
+        }
+      ],
+      "description": "산소 하나를 만들 때 생기는 에너지 +100%. 최대 ×5",
+      "designNote": "비용은 양성자 · 중성자 50 · 200 · 800 · 3,200, 원소는 그 조합법 비용의 ×2 · ×8 · ×32 · ×128. 나중에 레벨을 늘릴 수 있다",
+      "tags": [
+        "에너지"
+      ],
+      "pos": null
+    },
+    {
+      "id": "energy_neon",
+      "name": "네온 에너지",
+      "status": "idea",
+      "maxLevel": 4,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            7.96e+24,
+            3.18e+25,
+            1.27e+26,
+            5.09e+26
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "recipe_neon",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "add",
+          "target": "energy_neon",
+          "value": 1,
+          "perLevel": true
+        }
+      ],
+      "description": "네온 하나를 만들 때 생기는 에너지 +100%. 최대 ×5",
+      "designNote": "비용은 양성자 · 중성자 50 · 200 · 800 · 3,200, 원소는 그 조합법 비용의 ×2 · ×8 · ×32 · ×128. 나중에 레벨을 늘릴 수 있다",
+      "tags": [
+        "에너지"
+      ],
+      "pos": null
+    },
+    {
+      "id": "energy_magnesium",
+      "name": "마그네슘 에너지",
+      "status": "idea",
+      "maxLevel": 4,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            1.61e+28,
+            6.44e+28,
+            2.58e+29,
+            1.03e+30
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "recipe_magnesium",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "add",
+          "target": "energy_magnesium",
+          "value": 1,
+          "perLevel": true
+        }
+      ],
+      "description": "마그네슘 하나를 만들 때 생기는 에너지 +100%. 최대 ×5",
+      "designNote": "비용은 양성자 · 중성자 50 · 200 · 800 · 3,200, 원소는 그 조합법 비용의 ×2 · ×8 · ×32 · ×128. 나중에 레벨을 늘릴 수 있다",
+      "tags": [
+        "에너지"
+      ],
+      "pos": null
+    },
+    {
+      "id": "energy_silicon",
+      "name": "규소 에너지",
+      "status": "idea",
+      "maxLevel": 4,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            3.26e+31,
+            1.3e+32,
+            5.22e+32,
+            2.09e+33
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "recipe_silicon",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "add",
+          "target": "energy_silicon",
+          "value": 1,
+          "perLevel": true
+        }
+      ],
+      "description": "규소 하나를 만들 때 생기는 에너지 +100%. 최대 ×5",
+      "designNote": "비용은 양성자 · 중성자 50 · 200 · 800 · 3,200, 원소는 그 조합법 비용의 ×2 · ×8 · ×32 · ×128. 나중에 레벨을 늘릴 수 있다",
+      "tags": [
+        "에너지"
+      ],
+      "pos": null
+    },
+    {
+      "id": "energy_sulfur",
+      "name": "황 에너지",
+      "status": "idea",
+      "maxLevel": 4,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            6.6e+34,
+            2.64e+35,
+            1.06e+36,
+            4.22e+36
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "recipe_sulfur",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "add",
+          "target": "energy_sulfur",
+          "value": 1,
+          "perLevel": true
+        }
+      ],
+      "description": "황 하나를 만들 때 생기는 에너지 +100%. 최대 ×5",
+      "designNote": "비용은 양성자 · 중성자 50 · 200 · 800 · 3,200, 원소는 그 조합법 비용의 ×2 · ×8 · ×32 · ×128. 나중에 레벨을 늘릴 수 있다",
+      "tags": [
+        "에너지"
+      ],
+      "pos": null
+    },
+    {
+      "id": "energy_argon",
+      "name": "아르곤 에너지",
+      "status": "idea",
+      "maxLevel": 4,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            1.33e+38,
+            5.34e+38,
+            2.13e+39,
+            8.54e+39
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "recipe_argon",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "add",
+          "target": "energy_argon",
+          "value": 1,
+          "perLevel": true
+        }
+      ],
+      "description": "아르곤 하나를 만들 때 생기는 에너지 +100%. 최대 ×5",
+      "designNote": "비용은 양성자 · 중성자 50 · 200 · 800 · 3,200, 원소는 그 조합법 비용의 ×2 · ×8 · ×32 · ×128. 나중에 레벨을 늘릴 수 있다",
+      "tags": [
+        "에너지"
+      ],
+      "pos": null
+    },
+    {
+      "id": "energy_calcium",
+      "name": "칼슘 에너지",
+      "status": "idea",
+      "maxLevel": 4,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            2.7e+41,
+            1.08e+42,
+            4.32e+42,
+            1.73e+43
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "recipe_calcium",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "add",
+          "target": "energy_calcium",
+          "value": 1,
+          "perLevel": true
+        }
+      ],
+      "description": "칼슘 하나를 만들 때 생기는 에너지 +100%. 최대 ×5",
+      "designNote": "비용은 양성자 · 중성자 50 · 200 · 800 · 3,200, 원소는 그 조합법 비용의 ×2 · ×8 · ×32 · ×128. 나중에 레벨을 늘릴 수 있다",
+      "tags": [
+        "에너지"
+      ],
+      "pos": null
+    },
+    {
+      "id": "energy_titanium",
+      "name": "타이타늄 에너지",
+      "status": "idea",
+      "maxLevel": 4,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            5.46e+44,
+            2.18e+45,
+            8.74e+45,
+            3.49e+46
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "recipe_titanium",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "add",
+          "target": "energy_titanium",
+          "value": 1,
+          "perLevel": true
+        }
+      ],
+      "description": "타이타늄 하나를 만들 때 생기는 에너지 +100%. 최대 ×5",
+      "designNote": "비용은 양성자 · 중성자 50 · 200 · 800 · 3,200, 원소는 그 조합법 비용의 ×2 · ×8 · ×32 · ×128. 나중에 레벨을 늘릴 수 있다",
+      "tags": [
+        "에너지"
+      ],
+      "pos": null
+    },
+    {
+      "id": "energy_chromium",
+      "name": "크로뮴 에너지",
+      "status": "idea",
+      "maxLevel": 4,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            1.1e+48,
+            4.42e+48,
+            1.77e+49,
+            7.07e+49
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "recipe_chromium",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "add",
+          "target": "energy_chromium",
+          "value": 1,
+          "perLevel": true
+        }
+      ],
+      "description": "크로뮴 하나를 만들 때 생기는 에너지 +100%. 최대 ×5",
+      "designNote": "비용은 양성자 · 중성자 50 · 200 · 800 · 3,200, 원소는 그 조합법 비용의 ×2 · ×8 · ×32 · ×128. 나중에 레벨을 늘릴 수 있다",
+      "tags": [
+        "에너지"
+      ],
+      "pos": null
+    },
+    {
+      "id": "energy_iron",
+      "name": "철 에너지",
+      "status": "idea",
+      "maxLevel": 4,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            2.24e+51,
+            8.96e+51,
+            3.58e+52,
+            1.43e+53
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "recipe_iron",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "add",
+          "target": "energy_iron",
+          "value": 1,
+          "perLevel": true
+        }
+      ],
+      "description": "철 하나를 만들 때 생기는 에너지 +100%. 최대 ×5",
+      "designNote": "비용은 양성자 · 중성자 50 · 200 · 800 · 3,200, 원소는 그 조합법 비용의 ×2 · ×8 · ×32 · ×128. 나중에 레벨을 늘릴 수 있다",
+      "tags": [
+        "에너지"
       ],
       "pos": null
     }

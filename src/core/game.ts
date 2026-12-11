@@ -1,5 +1,5 @@
 import {
-  ASSEMBLER_STOCK, BASIC_STORAGE_CAP, CLICK_INTERVAL, MAIN_SIZE, MAKE_ENERGY, WAVES, MANUAL_TIME, RECIPES, RECIPE_IDS, STAR_GOAL, GEN_RES, isManual, isManualGen, isQuark,
+  ASSEMBLER_STOCK, BASIC_STORAGE_CAP, CLICK_INTERVAL, MAIN_SIZE, energyOf, WAVES, MANUAL_TIME, RECIPES, RECIPE_IDS, STAR_GOAL, GEN_RES, isManual, isManualGen, isQuark,
   type Amounts, type CostRes, type Kind, type Res, type Stats,
 } from './data';
 import { addAmounts, analyze, evaluate, type Env, type GridResult } from './analysis';
@@ -338,7 +338,7 @@ function tickManual(g: Game, dt: number): number {
         rt.crafting = null;
         if (res) {
           rt.queue.push(res);
-          const e = MAKE_ENERGY[res] ?? 0;
+          const e = energyOf(g.stats, res);
           earned += e;
           register(g, res);
           g.events.push({ type: 'made', cell: i, res, energy: e });

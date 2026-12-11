@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { analyze, evaluate, type Env } from '../../src/core/analysis';
-import { BASE_STATS, ELEMENTS, chainEnergy, type Stats } from '../../src/core/data';
+import { BASE_STATS, ELEMENTS, chainEnergy, energyOf, type Stats } from '../../src/core/data';
 import { RESULT, expandDesign, intern, links, price, supplyId, type Device } from '../../src/core/design';
 import { fmt } from '../../src/core/format';
 import { boost, buyNode, makeTime, pending, dropLoose, emptyStore, makeGame, newGame, nodeState, startMaking, storeTotal, tick, type Game } from '../../src/core/game';
@@ -33,7 +33,7 @@ describe('구조', () => {
     expect(chainEnergy('helium')).toBe(44);
   });
   it('트리 데이터 검증이 잘못을 잡는다', () => {
-    expect(NODES).toHaveLength(46);
+    expect(NODES).toHaveLength(65);
     const bad = structuredClone({ nodes: NODES, resources: [], stats: [] }) as TreeData;
     bad.nodes[1].requires.all[0].node = 'nope';
     bad.nodes[2].cost[0].values.push(1);
@@ -42,7 +42,7 @@ describe('구조', () => {
   });
   it('업그레이드 수치', () => {
     const s = computeStats({ click_boost: 1, quark_queue: 4, quark_queue_v2: 2, quark_production_v1: 5, void_io_speed: 4, void_capacity: 3, assembly_ratio_1: 1, assembly_ratio_2: 1, warp_interior: 2, quark_production: 30 });
-    expect(s).toMatchObject({ output_queue: 20, click_boost: 0.2, make_queue: 15, manual_quark_time: 0.5, carry_rate: 1, void_io_speed: 32, void_capacity: 1e6, assembly_ratio: 4, warp_interior_size: 5 });
+    expect(s).toMatchObject({ output_queue: 20, click_boost: 0.1, make_queue: 15, manual_quark_time: 0.5, carry_rate: 1, void_io_speed: 32, void_capacity: 1e6, assembly_ratio: 4, warp_interior_size: 5 });
     close(s.quark_production, 1e30);
   });
 });
@@ -280,16 +280,16 @@ describe('초반 시나리오 (PRD 10.1)', () => {
     expect(startMaking(g, 33)).toBe(false);
     expect(nodeState(g, 'basic_storage')).toBe('ready');
   });
-  it('클릭 강화: 0.2초씩, 0.1초에 한 번만', () => {
+  it('클릭 강화: 1레벨은 0.1초씩, 0.1초에 한 번만', () => {
     const g = makeGame({ ...SCENARIOS.generators.make(), levels: levelsFor('basic_storage') });
     startMaking(g, 33);
     expect(boost(g, 33)).toBe(false);
     g.energy = 10; buyNode(g, 'click_boost');
     expect([boost(g, 33), boost(g, 33)]).toEqual([true, false]);
-    expect(g.rt[33]!.making).toBeCloseTo(0.2);
+    expect(g.rt[33]!.making).toBeCloseTo(0.1);
     tick(g, 0.1);
     expect(boost(g, 33)).toBe(true);
-    expect(g.rt[33]!.making).toBeCloseTo(0.5);
+    expect(g.rt[33]!.making).toBeCloseTo(0.3);
     g.clickWait = 0;
     expect(boost(g, 45)).toBe(false);
   });
@@ -333,9 +333,23 @@ describe('초반 시나리오 (PRD 10.1)', () => {
     expect((g.rt[48]!.store.proton ?? 0) + (g.rt[48]!.store.neutron ?? 0)).toBeGreaterThan(5);
     expect(total).toBeLessThanOrEqual(1000.001);
   });
-  it('클릭 강화는 4레벨에 0.5초', () => {
-    expect(computeStats({ click_boost: 1 }).click_boost).toBeCloseTo(0.2);
-    expect(computeStats({ click_boost: 4 }).click_boost).toBeCloseTo(0.5);
+  it('클릭 강화는 0.1초에서 5레벨에 0.5초', () => {
+    expect(computeStats({ click_boost: 1 }).click_boost).toBeCloseTo(0.1);
+    expect(computeStats({ click_boost: 5 }).click_boost).toBeCloseTo(0.5);
+  });
+  it('에너지 증가: 생산물마다 따로, 레벨당 +100% 최대 ×5', () => {
+    const s = computeStats({ energy_proton: 4, energy_hydrogen: 1 });
+    expect(energyOf(s, 'proton')).toBe(5);
+    expect(energyOf(s, 'neutron')).toBe(1);
+    expect(energyOf(s, 'hydrogen')).toBe(10);
+    expect(chainEnergy('hydrogen', s)).toBe(15);
+    const g = makeGame({ ...SCENARIOS.generators.make(), levels: levelsFor('energy_proton:4') });
+    g.rt[ASM]!.slots = ['up_quark', 'up_quark', 'down_quark'];
+    const e = g.energy;
+    run(g, 1.1);
+    expect(g.energy - e).toBeCloseTo(5);
+    const a = makeGame(SCENARIOS.auto.make()), b = makeGame({ ...SCENARIOS.auto.make(), levels: { ...SCENARIOS.auto.make().levels, energy_hydrogen: 2 } });
+    expect(b.last.fx.energy).toBeGreaterThan(a.last.fx.energy);
   });
   it('자동 장치 클릭 생산: 누르면 그 장치의 n초 분을 바로 만든다', () => {
     const g = makeGame({ ...SCENARIOS.connect.make(), levels: levelsFor('assembler', 'auto_click:3'), energy: 1000 });

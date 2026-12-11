@@ -1,4 +1,4 @@
-import { BASIC_STORAGE_CAP, GEN_RES, MAKE_ENERGY, RECIPES, STAR_GOAL, isManual, type Amounts, type Res, type Stats } from './data';
+import { BASIC_STORAGE_CAP, GEN_RES, MADE, RECIPES, energyOf, STAR_GOAL, isManual, type Amounts, type Res, type Stats } from './data';
 import { RESULT, links, supplyId, supplyPort, type Design, type Grid, type Link } from './design';
 import { BIG, solve, type Edge, type Unit } from './solver';
 
@@ -67,7 +67,7 @@ const UNBOUNDED = 1e70;
 
 let caches = new Map<string, WeakMap<Design, Analysis>>();
 export function analyze(d: Design, env: Env): Analysis {
-  const key = `${env.quark_production},${env.electron_production},${env.assembly_ratio},${env.void_io_speed},${env.voidFull}`;
+  const key = `${env.quark_production},${env.electron_production},${env.assembly_ratio},${env.void_io_speed},${env.voidFull},${MADE.map((r) => env[`energy_${r}`]).join()}`;
   let cache = caches.get(key);
   if (!cache) {
     if (caches.size > 8) caches = new Map();
@@ -158,7 +158,7 @@ export function evaluate(g: Grid, env: Env, supply: number[] = [0, 0, 0], main?:
         const rate = env.assembly_ratio * Math.max(env.quark_production, env.electron_production);
         const r = Object.entries(RECIPES[d.recipe]!) as [Res, number][];
         fx.made[d.recipe] = rate;
-        fx.energy = rate * MAKE_ENERGY[d.recipe]!;
+        fx.energy = rate * energyOf(env, d.recipe);
         add(i, { needs: r.map(([, n]) => n * rate), out: rate, max: 1 }, { fx, needs: r.map(([res]) => ({ port: -1, res })) });
         break;
       }

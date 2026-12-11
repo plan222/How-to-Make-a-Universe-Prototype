@@ -53,9 +53,9 @@ export const MAKE_ENERGY: Amounts = {
   calcium: 1265, titanium: 1459, chromium: 1663, iron: 1875,
 };
 
-/** 쿼크 · 전자부터 이 자원 하나를 만들기까지 생기는 에너지 전부 (만드는 단계마다의 합) */
-export function chainEnergy(r: Res): number {
-  return (MAKE_ENERGY[r] ?? 0) + Object.entries(RECIPES[r] ?? {}).reduce((s, [k, n]) => s + chainEnergy(k as Res) * n, 0);
+/** 쿼크 · 전자부터 이 자원 하나를 만들기까지 생기는 에너지 전부 (만드는 단계마다의 합). s 를 주면 에너지 증가 노드를 곱한다 */
+export function chainEnergy(r: Res, s?: Stats): number {
+  return (s ? energyOf(s, r) : MAKE_ENERGY[r] ?? 0) + Object.entries(RECIPES[r] ?? {}).reduce((t, [k, n]) => t + chainEnergy(k as Res, s) * n, 0);
 }
 
 export const BASIC_KINDS = [
@@ -108,8 +108,14 @@ export const CLICK_INTERVAL = 0.1;
 export const WAVES = [{ up_quark: 2, down_quark: 1 }, { up_quark: 1, down_quark: 2 }, { up_quark: 6, down_quark: 6 }] as const;
 /** 비용에만 쓰는 이름. any_nucleon 은 양성자 · 중성자를 섞어 센다 */
 export type CostRes = Res | 'energy' | 'any_nucleon';
+/** 만들 때 에너지가 생기는 것. 저마다 에너지 증가 노드(energy_<자원>)가 있다 */
+export const MADE = ['proton', 'neutron', ...ELEMENTS] as const;
+export type Made = (typeof MADE)[number];
+const ENERGY_STATS = Object.fromEntries(MADE.map((r) => [`energy_${r}`, 1])) as Record<`energy_${Made}`, number>;
 export const BASE_STATS = {
   quark_production: 1, electron_production: 1, assembly_ratio: 1, carry_rate: 1, output_queue: 20, click_boost: 0, make_queue: 1, manual_quark_time: 1, auto_click: 0,
-  void_io_speed: 2, void_capacity: 1000, warp_interior_size: 3,
+  void_io_speed: 2, void_capacity: 1000, warp_interior_size: 3, ...ENERGY_STATS,
 };
 export type Stats = typeof BASE_STATS;
+/** 에너지 증가 노드까지 곱한, 하나 만들 때 생기는 에너지 */
+export const energyOf = (s: Stats, r: Res): number => (MAKE_ENERGY[r] ?? 0) * ((s as Record<string, number>)[`energy_${r}`] ?? 1);

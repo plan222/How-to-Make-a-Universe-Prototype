@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { ELEMENTS, MAKE_ENERGY, RECIPES, RES_NAME, STAR_GOAL, SYMBOL, chainEnergy, type Element, type Res } from '../core/data';
+import { ELEMENTS, MAKE_ENERGY, RECIPES, energyOf, RES_NAME, STAR_GOAL, SYMBOL, chainEnergy, type Element, type Res } from '../core/data';
 import { starPercent } from '../core/analysis';
 import { fmtTime, type Notation } from '../core/format';
 import { analysisOf, madeRate, owned } from '../core/game';
@@ -40,12 +40,12 @@ function nextUse(r: Res) {
 /** 이 화면에서 이미 본 원소. 그 뒤에 등록된 것만 켜지는 연출을 한다 */
 const seen = new Set<string>(store.game.registered);
 /** 칸에 쓰는 만들 때 에너지. 쿼크 · 전자는 0 */
-const Energy = ({ r }: { r: Res }) => <em class="en"><ResIcon res="energy" size={11} />+{num(MAKE_ENERGY[r] ?? 0)}</em>;
+const Energy = ({ r }: { r: Res }) => <em class="en"><ResIcon res="energy" size={11} />+{num(energyOf(store.game.stats, r))}</em>;
 export function ElementsScreen() {
   useEffect(() => () => store.game.registered.forEach((r) => seen.add(r)), []);
   const s = useStore(), g = s.game, [hover, setHover] = useState<Res>('hydrogen');
   const use = nextUse(hover), uses = [...PARTICLES, ...ELEMENTS].filter((r) => r !== hover && RECIPES[r]?.[hover]);
-  const made = MAKE_ENERGY[hover] ?? 0, chain = chainEnergy(hover), raw = !RECIPES[hover];
+  const made = energyOf(g.stats, hover), chain = chainEnergy(hover, g.stats), raw = !RECIPES[hover], boost = made / (MAKE_ENERGY[hover] || 1);
   return (
     <section class="full elements" data-testid="elements">
       <div class="ptable">
@@ -62,7 +62,7 @@ export function ElementsScreen() {
         })}
         <div class="detail" style={{ '--c': RES_COLOR[hover] }}>
           <h2>{SYMBOL[hover]} <span>{RES_NAME[hover]}</span></h2>
-          <p class="energy"><ResIcon res="energy" size={18} />{raw ? <>만들 때 에너지가 생기지 않는다 — 조립되어야 에너지가 된다</> : <>만들 때 <b>+{num(made)}</b>{chain > made && <> · 쿼크 · 전자부터 모두 <b>+{num(chain)}</b></>}</>}</p>
+          <p class="energy"><ResIcon res="energy" size={18} />{raw ? <>만들 때 에너지가 생기지 않는다 — 조립되어야 에너지가 된다</> : <>만들 때 <b>+{num(made)}</b>{boost > 1 && <> (×{num(boost)})</>}{chain > made && <> · 쿼크 · 전자부터 모두 <b>+{num(chain)}</b></>}</>}</p>
           {!raw && <p>조합법 <b>{recipeText(hover)}</b>{!recipeUnlocked(g.levels, hover) && ' (미해금)'}</p>}
           <p>보유 <b>{num(owned(g, hover))}</b> · 생산 <b>{num(madeRate(g, hover))}/초</b></p>
           <p>{use ? <>다음 쓰임 <b>{use.name}</b> — {num(use.amount)}개 필요</> : hover === 'hydrogen' ? <>쓰임 <b>태양</b> — {num(STAR_GOAL)}개</> : '남은 업그레이드 비용에는 쓰이지 않는다'}</p>

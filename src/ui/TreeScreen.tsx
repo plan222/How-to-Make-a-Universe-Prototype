@@ -18,6 +18,10 @@ for (let t = 2; t <= 10; t++) POS[`warp_${t}`] = [3 + t, 1];
 ['lithium', 'beryllium', 'boron', 'carbon', 'oxygen', 'neon', 'magnesium', 'silicon', 'sulfur', 'argon', 'calcium', 'titanium', 'chromium', 'iron']
   .forEach((r, i) => { POS[`recipe_${r}`] = [5 + i, 3]; });
 POS.star_assembler = [19, 2];
+// 에너지 증가: 원소는 그 조합법 바로 위(질소는 곁가지라 오른쪽), 수소 · 핵자는 아래
+['helium', 'lithium', 'beryllium', 'boron', 'carbon', 'oxygen', 'neon', 'magnesium', 'silicon', 'sulfur', 'argon', 'calcium', 'titanium', 'chromium', 'iron']
+  .forEach((r) => { POS[`energy_${r}`] = [POS[`recipe_${r}`][0], 2]; });
+POS.energy_nitrogen = [10, 4]; POS.energy_hydrogen = [1, 4]; POS.energy_proton = [-2, 4]; POS.energy_neutron = [-2, 5];
 // 데이터에 새 노드가 생겨도 화면에서 빠지지 않게 맨 아래에 둔다
 NODES.filter((n) => !POS[n.id]).forEach((n, i) => { POS[n.id] = [6 + i, 7]; });
 

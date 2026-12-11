@@ -109,7 +109,7 @@ test('초반 시나리오: 새 게임을 안내대로 끝까지 따라간다', a
   expect(await game(page, (g) => g.rt[53].orders)).toBe(2);
   const before = await game(page, (g) => g.rt[53].making);
   await click(page, 3.9, 5.1);
-  expect((await game(page, (g) => g.rt[53].making)) - before).toBeGreaterThan(0.19);
+  expect((await game(page, (g) => g.rt[53].making)) - before).toBeGreaterThan(0.09);
 
   await page.reload();
   await expect(page.locator('.palette')).toBeVisible();

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { ELEMENTS, RES_NAME, STAR_GOAL, SYMBOL, type Element } from '../core/data';
+import { ELEMENTS, MAKE_ENERGY, RECIPES, RES_NAME, STAR_GOAL, SYMBOL, chainEnergy, type Element, type Res } from '../core/data';
 import { starPercent } from '../core/analysis';
 import { fmtTime, type Notation } from '../core/format';
 import { analysisOf, madeRate, owned } from '../core/game';
@@ -9,7 +9,7 @@ import { NODES, levelOf, recipeUnlocked } from '../core/tree';
 import { store, useStore } from '../app/store';
 import { RES_COLOR } from '../render/colors';
 import { recipeText } from './Popup';
-import { DeviceIcon, num } from './bits';
+import { DeviceIcon, ResIcon, num } from './bits';
 import { px } from './px';
 
 // ── 원소 · 도감 (UI 8장) ─────────────────────────────
@@ -17,13 +17,16 @@ const SPOT: Record<Element, [number, number]> = {
   hydrogen: [1, 1], helium: [18, 1], lithium: [1, 2], beryllium: [2, 2], boron: [13, 2], carbon: [14, 2], nitrogen: [15, 2], oxygen: [16, 2], neon: [18, 2],
   magnesium: [2, 3], silicon: [14, 3], sulfur: [16, 3], argon: [18, 3], calcium: [2, 4], titanium: [4, 4], chromium: [6, 4], iron: [8, 4],
 };
+const PARTICLES: Res[] = ['up_quark', 'down_quark', 'electron', 'proton', 'neutron'];
+/** 입자는 표 아래 빈 줄 왼쪽에 둔다 */
+const PART_ROW = 6;
 const BLANKS: [number, number][] = [];
 for (let y = 1; y <= 7; y++) for (let x = 1; x <= 18; x++) {
   const real = y === 1 ? x === 1 || x === 18 : y <= 3 ? x <= 2 || x >= 13 : true;
-  if (real && !Object.values(SPOT).some(([a, b]) => a === x && b === y)) BLANKS.push([x, y]);
+  if (real && !Object.values(SPOT).some(([a, b]) => a === x && b === y) && !(y === PART_ROW && x <= PARTICLES.length)) BLANKS.push([x, y]);
 }
 /** 이 원소를 쓰는, 아직 사지 않은 가장 가까운 업그레이드 */
-function nextUse(r: Element) {
+function nextUse(r: Res) {
   let best: { name: string; amount: number; energy: number } | null = null;
   for (const n of NODES) {
     const c = n.cost.find((x) => x.resource === r), lv = levelOf(store.game.levels, n.id);
@@ -36,10 +39,13 @@ function nextUse(r: Element) {
 }
 /** 이 화면에서 이미 본 원소. 그 뒤에 등록된 것만 켜지는 연출을 한다 */
 const seen = new Set<string>(store.game.registered);
+/** 칸에 쓰는 만들 때 에너지. 쿼크 · 전자는 0 */
+const Energy = ({ r }: { r: Res }) => <em class="en"><ResIcon res="energy" size={11} />+{num(MAKE_ENERGY[r] ?? 0)}</em>;
 export function ElementsScreen() {
   useEffect(() => () => store.game.registered.forEach((r) => seen.add(r)), []);
-  const s = useStore(), g = s.game, [hover, setHover] = useState<Element>('hydrogen');
-  const use = nextUse(hover), uses = ELEMENTS.filter((r) => r !== hover && recipeText(r).split(' + ').some((t) => t.split(' ')[0] === SYMBOL[hover]));
+  const s = useStore(), g = s.game, [hover, setHover] = useState<Res>('hydrogen');
+  const use = nextUse(hover), uses = [...PARTICLES, ...ELEMENTS].filter((r) => r !== hover && RECIPES[r]?.[hover]);
+  const made = MAKE_ENERGY[hover] ?? 0, chain = chainEnergy(hover), raw = !RECIPES[hover];
   return (
     <section class="full elements" data-testid="elements">
       <div class="ptable">
@@ -47,22 +53,29 @@ export function ElementsScreen() {
         {ELEMENTS.map((r) => {
           const known = g.registered.includes(r), open = recipeUnlocked(g.levels, r);
           return (
-            <button key={r} data-element={r} class={`el ${known ? 'known' : ''} ${known && !seen.has(r) ? 'fresh' : ''} ${r === 'nitrogen' ? 'side' : ''}`} style={{ gridColumn: SPOT[r][0], gridRow: SPOT[r][1], '--c': RES_COLOR[r] }} onPointerEnter={() => setHover(r)} onFocus={() => setHover(r)}>
+            <button key={r} data-element={r} class={`el ${known ? 'known' : ''} ${known && !seen.has(r) ? 'fresh' : ''} ${r === 'nitrogen' ? 'side' : ''} ${hover === r ? 'on' : ''}`} style={{ gridColumn: SPOT[r][0], gridRow: SPOT[r][1], '--c': RES_COLOR[r] }} onPointerEnter={() => setHover(r)} onFocus={() => setHover(r)}>
               <b>{SYMBOL[r]}</b>
               {known ? <><span>{num(owned(g, r))}</span><small>{num(madeRate(g, r))}/초</small></> : <><small class="rc">{recipeText(r)}</small>{!open && <span class="lock" aria-label="잠김"><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><path d="M4 7V5a4 4 0 0 1 8 0v2h1v8H3V7zm2 0h4V5a2 2 0 0 0-4 0z" /></svg></span>}</>}
+              <Energy r={r} />
             </button>
           );
         })}
         <div class="detail" style={{ '--c': RES_COLOR[hover] }}>
           <h2>{SYMBOL[hover]} <span>{RES_NAME[hover]}</span></h2>
-          <p>조합법 <b>{recipeText(hover)}</b>{!recipeUnlocked(g.levels, hover) && ' (미해금)'}</p>
+          <p class="energy"><ResIcon res="energy" size={18} />{raw ? <>만들 때 에너지가 생기지 않는다 — 조립되어야 에너지가 된다</> : <>만들 때 <b>+{num(made)}</b>{chain > made && <> · 쿼크 · 전자부터 모두 <b>+{num(chain)}</b></>}</>}</p>
+          {!raw && <p>조합법 <b>{recipeText(hover)}</b>{!recipeUnlocked(g.levels, hover) && ' (미해금)'}</p>}
           <p>보유 <b>{num(owned(g, hover))}</b> · 생산 <b>{num(madeRate(g, hover))}/초</b></p>
           <p>{use ? <>다음 쓰임 <b>{use.name}</b> — {num(use.amount)}개 필요</> : hover === 'hydrogen' ? <>쓰임 <b>태양</b> — {num(STAR_GOAL)}개</> : '남은 업그레이드 비용에는 쓰이지 않는다'}</p>
-          {uses.length > 0 && <p>재료로 쓰는 원소 <b>{uses.map((r) => SYMBOL[r]).join(' · ')}</b></p>}
+          {uses.length > 0 && <p>재료로 쓰는 것 <b>{uses.map((r) => SYMBOL[r]).join(' · ')}</b></p>}
           {hover === 'nitrogen' && <p>탄소에서 갈라진 곁가지. 사다리를 오르는 데는 쓰이지 않는다</p>}
         </div>
+        {PARTICLES.map((r, i) => (
+          <button key={r} data-particle={r} class={`el known ${hover === r ? 'on' : ''}`} style={{ gridColumn: i + 1, gridRow: PART_ROW, '--c': RES_COLOR[r] }} onPointerEnter={() => setHover(r)} onFocus={() => setHover(r)}>
+            <b>{SYMBOL[r]}</b><small>{RES_NAME[r]}</small><Energy r={r} />
+          </button>
+        ))}
       </div>
-      <p class="legend">보유량은 공허주머니와 모든 보관함의 합계 · E 닫기</p>
+      <p class="legend">칸 아래 ⚡ 는 하나 만들 때 생기는 에너지 · 보유량은 공허주머니와 모든 보관함의 합계 · E 닫기</p>
     </section>
   );
 }

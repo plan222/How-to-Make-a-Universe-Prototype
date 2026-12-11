@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { analyze, evaluate, type Env } from '../../src/core/analysis';
-import { BASE_STATS, ELEMENTS, type Stats } from '../../src/core/data';
+import { BASE_STATS, ELEMENTS, chainEnergy, type Stats } from '../../src/core/data';
 import { RESULT, expandDesign, intern, links, price, supplyId, type Device } from '../../src/core/design';
 import { fmt } from '../../src/core/format';
 import { boost, buyNode, makeTime, pending, dropLoose, emptyStore, makeGame, newGame, nodeState, startMaking, storeTotal, tick, type Game } from '../../src/core/game';
@@ -25,6 +25,12 @@ describe('구조', () => {
       expect(s, f).not.toMatch(/from '(preact|\.\.\/(ui|render|app))/);
       expect(s, f).not.toMatch(/Date\.now|Math\.random|performance\.now|document\.|window\./);
     }
+  });
+  it('도감: 쿼크부터 모두 생기는 에너지', () => {
+    expect(chainEnergy('up_quark')).toBe(0);
+    expect(chainEnergy('proton')).toBe(1);
+    expect(chainEnergy('hydrogen')).toBe(6);
+    expect(chainEnergy('helium')).toBe(44);
   });
   it('트리 데이터 검증이 잘못을 잡는다', () => {
     expect(NODES).toHaveLength(46);

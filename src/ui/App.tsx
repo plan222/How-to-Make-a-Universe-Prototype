@@ -17,7 +17,7 @@ function onKey(e: KeyboardEvent) {
   const mod = e.metaKey || e.ctrlKey;
   const toggle = (k: 'tree' | 'elements') => { s.screen = s.screen === k ? null : k; s.notify(); };
   if (!mod && !e.altKey && e.code === 'KeyT') return toggle('tree');
-  if (!mod && !e.altKey && e.code === 'KeyE' && s.has('recipe_helium')) return toggle('elements');
+  if (!mod && !e.altKey && e.code === 'KeyE' && s.has('manual_quark_generator')) return toggle('elements');
   if (s.screen) return;
   const p = s.place;
   if (mod) {

@@ -53,6 +53,11 @@ export const MAKE_ENERGY: Amounts = {
   calcium: 1265, titanium: 1459, chromium: 1663, iron: 1875,
 };
 
+/** 쿼크 · 전자부터 이 자원 하나를 만들기까지 생기는 에너지 전부 (만드는 단계마다의 합) */
+export function chainEnergy(r: Res): number {
+  return (MAKE_ENERGY[r] ?? 0) + Object.entries(RECIPES[r] ?? {}).reduce((s, [k, n]) => s + chainEnergy(k as Res) * n, 0);
+}
+
 export const BASIC_KINDS = [
   'manual_up', 'manual_down', 'manual_electron', 'manual_assembler', 'manual_storage',
   'gen_up', 'gen_down', 'gen_electron', 'assembler', 'void_in', 'void_out', 'storage', 'star',

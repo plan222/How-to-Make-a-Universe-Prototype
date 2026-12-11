@@ -177,6 +177,9 @@ small { color: var(--dim); }
 @keyframes light { from { background: var(--c); box-shadow: 0 0 40px var(--c); } }
 .el .lock { position: absolute; right: 4px; top: 3px; color: var(--dim); }
 .el.side { border-style: dashed; }
+.el.on { outline: 2px solid var(--c); outline-offset: 1px; }
+.el .en { font-style: normal; font-size: 10.5px; display: inline-flex; align-items: center; gap: 1px; color: #ffd84a; margin-top: 1px; }
+.detail .energy { display: flex; align-items: center; gap: 6px; font-size: 17px; color: var(--text, #e8f2ff); }
 .detail { grid-column: 3 / 13; grid-row: 1 / 4; padding: 8px 26px; display: grid; align-content: center; gap: 7px; font-size: 15px; color: var(--dim); }
 .detail h2 { font-size: 40px; line-height: 1.1; color: var(--c); } .detail h2 span { font-size: 20px; color: var(--text); }
 .detail b { color: var(--text); }

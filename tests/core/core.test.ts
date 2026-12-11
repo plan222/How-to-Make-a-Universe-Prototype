@@ -290,14 +290,15 @@ describe('초반 시나리오 (PRD 10.1)', () => {
   it('생산 대기: 생성기는 예약 수, 핵자 조립기는 만드는 중 + 지금 재료로 더 만들 수 있는 수', () => {
     const g = makeGame({ ...SCENARIOS.generators.make(), levels: levelsFor('quark_queue:2') });
     g.main = { ...g.main, wires: [] };
-    expect(pending(g, 33)).toEqual({ n: 0, max: 3 });
+    expect(pending(g, 33)).toMatchObject({ progress: -1, wait: 0, full: false });
     startMaking(g, 33);
-    expect(pending(g, 33)).toEqual({ n: 3, max: 3 });
+    expect(pending(g, 33)).toMatchObject({ progress: 0, wait: 2, full: true });
     run(g, 1.05);
-    expect(pending(g, 33)!.n).toBe(2);
+    expect(pending(g, 33)).toMatchObject({ wait: 1, full: false });
+    expect(pending(g, 33)!.progress).toBeGreaterThan(0);
     const a = g.rt[ASM]!;
     a.slots = ['up_quark', 'up_quark']; a.stock = ['down_quark', 'up_quark', 'down_quark', 'down_quark', 'up_quark'];
-    expect(pending(g, ASM)!.n).toBe(2);
+    expect(pending(g, ASM)!.wait).toBe(2);
     expect(pending(g, 0)).toBeNull();
   });
   it('쿼크 대기열 증가: 한 번 눌러 2개를 만든다', () => {

@@ -152,20 +152,24 @@ function loadSlots(g: Game, rt: Runtime) {
   rt.stock = pool;
 }
 /** 수동 장치에 걸린 생산 대기. 생성기는 예약 수(만드는 중 포함), 조립기는 만드는 중 + 지금 재료로 더 만들 수 있는 수 */
-export function pending(g: Game, cell: number): { n: number; max: number } | null {
+/** 수동 생성기 · 핵자 조립기의 생산 대기. progress 는 만드는 중인 것의 진행(0~1, 쉬면 -1), wait 는 그 뒤에 기다리는 수 */
+export function pending(g: Game, cell: number): { progress: number; wait: number; full: boolean; res: Res | null } | null {
   const d = g.main.cells[cell], rt = g.rt[cell];
   if (!d || !rt) return null;
-  if (isManualGen(d.kind)) return { n: rt.orders, max: g.stats.make_queue };
+  const progress = rt.making >= 0 ? Math.min(1, rt.making / makeTime(g, d.kind)) : -1;
+  if (isManualGen(d.kind)) {
+    return { progress, wait: Math.max(0, rt.orders - (progress >= 0 ? 1 : 0)), full: rt.orders >= g.stats.make_queue, res: GEN_RES[d.kind] ?? null };
+  }
   if (d.kind !== 'manual_assembler') return null;
   const c = countOf([...rt.slots, ...rt.stock]);
-  let n = rt.making >= 0 ? 1 : 0;
+  let wait = 0;
   for (;;) {
     const r = HAND_RECIPES.find((x) => recipeUnlocked(g.levels, x) && Object.entries(RECIPES[x]!).every(([k, m]) => (c[k as Res] ?? 0) >= m));
     if (!r) break;
     for (const [k, m] of Object.entries(RECIPES[r]!)) c[k as Res]! -= m;
-    n++;
+    wait++;
   }
-  return { n, max: 0 };
+  return { progress, wait, full: false, res: rt.crafting };
 }
 export const emptySlots = (g: Game, cell: number) => { const rt = g.rt[cell]; if (rt) { rt.slots = []; rt.stock = []; } };
 

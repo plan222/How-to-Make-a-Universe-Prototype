@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'preact/hooks';
-import { BASIC_STORAGE_CAP, GEN_RES, SYMBOL, isManual, isManualGen } from '../core/data';
+import { BASIC_STORAGE_CAP, SYMBOL, isManual, isManualGen } from '../core/data';
 import { RESULT, fits, hasOutput, inPorts, links, portSide, supplyId, type Design, type Grid } from '../core/design';
 import { starPercent } from '../core/analysis';
 import * as E from '../core/edit';
@@ -331,27 +331,23 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
       ctx.strokeStyle = `rgba(190,220,255,${(1 - k) * 0.95})`; ctx.lineWidth = 0.035;
       ctx.beginPath(); ctx.roundRect((i % size) - o + 0.04, Math.floor(i / size) - o + 0.04, 0.92 + o * 2, 0.92 + o * 2, 0.16); ctx.stroke();
     }
-    // 생산 대기: 칸 위쪽에 점으로. 생성기는 빈 점까지 그려 대기열 크기를 보이고, 많으면 막대와 수로 쓴다
+    // 생산 대기: 칸 위쪽 테두리에 띠. 막대는 만드는 중인 것의 진행, 숫자는 그 뒤에 기다리는 수.
+    // 칸 크기와 상관없이 같은 픽셀 크기로 그린다. 쉬면 숨기고, 대기열이 가득이면 테두리가 금색
     if (main) g.main.cells.forEach((c, i) => {
       const q = c && pending(g, i);
-      if (!q || (!q.n && !q.max)) return;
-      const x = i % size, y = Math.floor(i / size) + 0.045, res = GEN_RES[c!.kind], color = res ? RES_COLOR[res] : '#ffd84a';
-      const dots = q.max ? q.max : q.n;
-      if (dots <= 10) {
-        const gap = Math.min(0.075, 0.6 / dots), x0 = x + 0.5 - (gap * (dots - 1)) / 2;
-        for (let k = 0; k < dots; k++) {
-          ctx.beginPath(); ctx.arc(x0 + k * gap, y, 0.026, 0, Math.PI * 2);
-          if (k < q.n) { ctx.fillStyle = color; ctx.fill(); } else { ctx.strokeStyle = 'rgba(200,220,255,.45)'; ctx.lineWidth = 0.01; ctx.stroke(); }
-        }
-      } else if (q.max) {
-        const w = 0.46, x0 = x + 0.27 - 0.06;
-        ctx.fillStyle = 'rgba(6,12,28,.85)'; ctx.beginPath(); ctx.roundRect(x0, y - 0.026, w, 0.052, 0.026); ctx.fill();
-        ctx.fillStyle = color; ctx.beginPath(); ctx.roundRect(x0, y - 0.026, Math.max(0.052, (w * q.n) / q.max), 0.052, 0.026); if (q.n) ctx.fill();
-        text(String(q.n), x0 + w + 0.08, y, 0.11, '#e8f2ff');
-      } else {
-        for (let k = 0; k < 8; k++) { ctx.beginPath(); ctx.arc(x + 0.255 + k * 0.06, y, 0.026, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill(); }
-        text(`+${q.n - 8}`, x + 0.8, y, 0.085, '#e8f2ff');
-      }
+      if (!q || (q.progress < 0 && !q.wait)) return;
+      const u = 1 / cell, cx = (i % size) + 0.5, cy = Math.floor(i / size) + 0.035;
+      const label = `×${q.wait}`, fh = 12 * u;
+      ctx.font = '700 100px system-ui, sans-serif';
+      const tw = (ctx.measureText(label).width / 100) * fh, bw = 24 * u, bh = 5 * u, pad = 7 * u, gap = 6 * u, h = 18 * u;
+      const w = pad * 2 + bw + gap + tw, x0 = cx - w / 2;
+      const full = q.full ? '#ffc861' : null, color = q.res ? RES_COLOR[q.res] : '#ffd84a';
+      ctx.fillStyle = 'rgba(8,14,30,.94)'; ctx.strokeStyle = full ?? 'rgba(130,160,210,.35)'; ctx.lineWidth = (full ? 1.5 : 1) * u;
+      ctx.beginPath(); ctx.roundRect(x0, cy - h / 2, w, h, h / 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = 'rgba(120,150,200,.22)';
+      ctx.beginPath(); ctx.roundRect(x0 + pad, cy - bh / 2, bw, bh, bh / 2); ctx.fill();
+      if (q.progress > 0) { ctx.fillStyle = color; ctx.beginPath(); ctx.roundRect(x0 + pad, cy - bh / 2, Math.max(bh, bw * q.progress), bh, bh / 2); ctx.fill(); }
+      text(label, x0 + pad + bw + gap + tw / 2, cy, fh, full ?? '#e8f2ff');
     });
     if (main) g.main.cells.forEach((c, i) => {
       if (c?.kind !== 'manual_assembler') return;

@@ -116,7 +116,7 @@ export function longPace(opt: { start: number; startIncome: number }) {
     else if (target.ratio === 2) whole('assembly_ratio_2', { ...target, ratio: 4 });
     // 생산량: 쿼크 · 전자를 한 레벨씩 같이 (둘 다 올라야 수소가 는다)
     const q = levelOf(lv, 'quark_production');
-    if (q < 30) {
+    if (q < NODE.quark_production.maxLevel) {
       let cost = energyCost(lv, 'quark_production') + energyCost(lv, 'electron_production') + chainCost(lv, 'recipe_helium');
       const r = recipeFor(lv, 'quark_production');
       if (r) cost += chainCost(lv, r);

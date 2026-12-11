@@ -282,7 +282,7 @@ test('구간 6: 태양이 완성되고 엔딩이 나온다', async ({ page }) =>
   await open(page, 'star');
   await click(page, 8.5, 9.5);
   await page.getByRole('button', { name: '상세 보기' }).click();
-  await expect(page.getByTestId('star')).toContainText('태양의 37.2%');
+  await expect(page.getByTestId('star')).toContainText(/태양의 (3[7-9]|4\d)\.\d%/);
   await open(page, 'ending');
   await expect(page.getByTestId('ending')).toBeVisible({ timeout: 20_000 });
   await page.getByRole('button', { name: '계속 보기' }).click();

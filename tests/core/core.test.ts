@@ -9,7 +9,7 @@ import { boost, buyNode, makeTime, pending, dropLoose, emptyStore, makeGame, new
 import * as E from '../../src/core/edit';
 import { deserialize, serialize } from '../../src/core/save';
 import { share } from '../../src/core/solver';
-import { NODES, computeStats, validateTree, type TreeData } from '../../src/core/tree';
+import { NODE, NODES, computeStats, validateTree, type TreeData } from '../../src/core/tree';
 import { route } from '../../src/ui/scene';
 import { Builder, SCENARIOS, hydrogenDesign, levelsFor, stack } from '../../src/app/scenarios';
 
@@ -449,14 +449,15 @@ describe('판과 공허주머니', () => {
   it('원소 비용은 공허주머니와 모든 보관함에서 빠진다', () => {
     const b = new Builder(10);
     b.add({ kind: 'storage' }); b.add({ kind: 'storage' }, 5);
-    const g = makeGame({ main: b.grid(), levels: levelsFor('recipe_helium'), energy: 2e8, void: { helium: 94000 } });
-    g.rt[0]!.store.helium = 1e5;
+    const need = NODE.quark_production.cost.find((c) => c.resource === 'helium')!.values[0];
+    const g = makeGame({ main: b.grid(), levels: levelsFor('recipe_helium'), energy: 2e8, void: { helium: need * 0.3 } });
+    g.rt[0]!.store.helium = need * 0.3;
     expect(nodeState(g, 'quark_production')).toBe('poor');
-    g.rt[5]!.store.helium = 1.5e5;
+    g.rt[5]!.store.helium = need * 0.6;
     expect(buyNode(g, 'quark_production')).toBe(true);
     expect(g.void.helium ?? 0).toBe(0);
     expect(g.rt[0]!.store.helium ?? 0).toBe(0);
-    close(g.rt[5]!.store.helium!, 50000);
+    close(g.rt[5]!.store.helium!, need * 0.2);
   });
   it('17종 원소를 모두 배선으로 만든다', () => {
     const g = SCENARIOS.elements.make();
@@ -603,7 +604,7 @@ describe('저장과 시나리오', () => {
     const t = performance.now();
     run(g, 5);
     expect((performance.now() - t) / 100).toBeLessThan(8);
-    close(g.last.fx.made.hydrogen!, 60 * 5 * 25 ** 9 * 1e30);
+    close(g.last.fx.made.hydrogen!, 60 * 5 * 25 ** 9 * 1e40);
   });
   it('ending: 태양이 완성된다', () => {
     const g = SCENARIOS.ending.make();

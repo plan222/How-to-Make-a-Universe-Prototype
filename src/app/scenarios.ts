@@ -95,9 +95,11 @@ function elementBoard(): Game {
   return makeGame({ main: b.grid(), levels, blueprints: bps, nextBp: 4, energy: 1e30 });
 }
 
+/** 장기 페이스에서 태양이 완성될 때의 생산량 레벨 */
+const END_LEVEL = 40;
 function starBoard(ready: number): Game {
-  // 지금 수치로는 닿을 수 없는 구간이라, 트리 최대치의 판에 항성만 거의 채워 둔다
-  const levels = Object.fromEntries(NODES.map((n) => [n.id, n.maxLevel]));
+  // 트리 최대치의 판에 항성만 거의 채워 둔다. 생산량은 장기 페이스가 태양에 닿는 Lv.40
+  const levels = { ...Object.fromEntries(NODES.map((n) => [n.id, n.maxLevel])), quark_production: END_LEVEL, electron_production: END_LEVEL };
   const g = stacked(10, 5, levels, hydrogenDesign(5, 5, 2), 60);
   const main = { ...g.main, cells: g.main.cells.slice(), wires: g.main.wires.map((w) => ({ ...w, to: 98 })) };
   main.cells[98] = { kind: 'star', rot: 0 };
@@ -152,7 +154,7 @@ export const SCENARIOS: Record<string, { text: string; make: () => Game }> = {
   warp1: { text: '공간 왜곡 1단계 해금 직후, 빈 장치 하나', make: () => { const b = new Builder(MAIN_SIZE); b.add(warp(new Builder(3, 1).design()), 44); return makeGame({ main: b.grid(), levels: levelsFor('warp_1', 'storage', 'void_capacity'), energy: 20000, registered: ['proton', 'hydrogen'] }); } },
   warp2: { text: '2단계, 1단계 수소 장치로 채운 판', make: () => { const g = stacked(1, 3, levelsFor('warp_2', 'recipe_helium', ...BASE), hydrogenDesign(3, 1), 40); g.energy = 5e7; return g; } },
   depth6: { text: '6단계 (내부 5 × 5, 생산량 Lv.16)', make: () => { const g = stacked(6, 5, levelsFor('warp_6', 'warp_interior', 'assembly_ratio_2', 'recipe_silicon', 'recipe_nitrogen', 'quark_production:16', 'electron_production:16', ...BASE), hydrogenDesign(5, 5, 2)); g.energy = 1e32; return g; } },
-  depth10: { text: '10단계로 채운 판', make: () => { const g = stacked(10, 5, levelsFor('warp_10', 'warp_interior', 'assembly_ratio_2', 'recipe_iron', 'recipe_nitrogen', 'quark_production', 'electron_production', ...BASE), hydrogenDesign(5, 5, 2)); g.energy = 1e57; return g; } },
+  depth10: { text: '10단계로 채운 판 (생산량 Lv.40)', make: () => { const g = stacked(10, 5, levelsFor('warp_10', 'warp_interior', 'assembly_ratio_2', 'recipe_iron', 'recipe_nitrogen', `quark_production:${END_LEVEL}`, `electron_production:${END_LEVEL}`, ...BASE), hydrogenDesign(5, 5, 2)); g.energy = 1e57; return g; } },
   elements: { text: '원소 17종을 모두 만드는 판', make: elementBoard },
   star: { text: '항성 조립기에 붓는 중 (37%)', make: () => starBoard(STAR_GOAL * 0.372) },
   ending: {

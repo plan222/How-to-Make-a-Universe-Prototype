@@ -18,12 +18,12 @@ const SPOT: Record<Element, [number, number]> = {
   magnesium: [2, 3], silicon: [14, 3], sulfur: [16, 3], argon: [18, 3], calcium: [2, 4], titanium: [4, 4], chromium: [6, 4], iron: [8, 4],
 };
 const PARTICLES: Res[] = ['up_quark', 'down_quark', 'electron', 'proton', 'neutron'];
-/** 입자는 표 아래 빈 줄 왼쪽에 둔다 */
-const PART_ROW = 6;
+/** 입자는 맨 윗줄에 두고, 주기율표는 한 줄 아래부터 그린다 (빈 줄은 6줄까지만) */
+const PART_ROW = 1, TOP = 1;
 const BLANKS: [number, number][] = [];
-for (let y = 1; y <= 7; y++) for (let x = 1; x <= 18; x++) {
+for (let y = 1; y <= 6; y++) for (let x = 1; x <= 18; x++) {
   const real = y === 1 ? x === 1 || x === 18 : y <= 3 ? x <= 2 || x >= 13 : true;
-  if (real && !Object.values(SPOT).some(([a, b]) => a === x && b === y) && !(y === PART_ROW && x <= PARTICLES.length)) BLANKS.push([x, y]);
+  if (real && !Object.values(SPOT).some(([a, b]) => a === x && b === y)) BLANKS.push([x, y + TOP]);
 }
 /** 이 원소를 쓰는, 아직 사지 않은 가장 가까운 업그레이드 */
 function nextUse(r: Res) {
@@ -53,7 +53,7 @@ export function ElementsScreen() {
         {ELEMENTS.map((r) => {
           const known = g.registered.includes(r), open = recipeUnlocked(g.levels, r);
           return (
-            <button key={r} data-element={r} class={`el ${known ? 'known' : ''} ${known && !seen.has(r) ? 'fresh' : ''} ${r === 'nitrogen' ? 'side' : ''} ${hover === r ? 'on' : ''}`} style={{ gridColumn: SPOT[r][0], gridRow: SPOT[r][1], '--c': RES_COLOR[r] }} onPointerEnter={() => setHover(r)} onFocus={() => setHover(r)}>
+            <button key={r} data-element={r} class={`el ${known ? 'known' : ''} ${known && !seen.has(r) ? 'fresh' : ''} ${r === 'nitrogen' ? 'side' : ''} ${hover === r ? 'on' : ''}`} style={{ gridColumn: SPOT[r][0], gridRow: SPOT[r][1] + TOP, '--c': RES_COLOR[r] }} onPointerEnter={() => setHover(r)} onFocus={() => setHover(r)}>
               <b>{SYMBOL[r]}</b>
               {known ? <><span>{num(owned(g, r))}</span><small>{num(madeRate(g, r))}/초</small></> : <><small class="rc">{recipeText(r)}</small>{!open && <span class="lock" aria-label="잠김"><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><path d="M4 7V5a4 4 0 0 1 8 0v2h1v8H3V7zm2 0h4V5a2 2 0 0 0-4 0z" /></svg></span>}</>}
               <Energy r={r} />

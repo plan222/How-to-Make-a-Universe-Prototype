@@ -1,9 +1,9 @@
 import { useEffect, useRef } from 'preact/hooks';
-import { BASIC_STORAGE_CAP, SYMBOL, isManual, isManualGen } from '../core/data';
+import { BASIC_STORAGE_CAP, GEN_RES, SYMBOL, isManual, isManualGen } from '../core/data';
 import { RESULT, fits, hasOutput, inPorts, links, portSide, supplyId, type Design, type Grid } from '../core/design';
 import { starPercent } from '../core/analysis';
 import * as E from '../core/edit';
-import { acceptsItem, analysisOf, boost, dragItem, dropLoose, startMaking, storeTotal, type Loose } from '../core/game';
+import { acceptsItem, analysisOf, boost, dragItem, dropLoose, pending, startMaking, storeTotal, type Loose } from '../core/game';
 import { fmt } from '../core/format';
 import { store } from '../app/store';
 import { RES_COLOR, chipText, deviceLook } from '../render/colors';
@@ -58,6 +58,9 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
   };
   /** 수동 생성기는 왼쪽으로 누르면 만들고, 메뉴는 오른쪽으로 누를 때만 뜬다 */
   const isGen = (i: number) => store.isManualGen(i);
+  /** 핵자 조립기도 왼쪽은 빨리 만들기만, 메뉴는 오른쪽 */
+  const isAsm = (i: number) => main && i >= 0 && grid().cells[i]?.kind === 'manual_assembler';
+  const hurry = (i: number) => { boost(store.game, i); store.sel = []; };
   const make = (i: number) => {
     const g = store.game;
     boost(g, i);
@@ -143,7 +146,7 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
       if (port !== null && port !== RESULT) { onSupply?.(-port - 2); return; }
       const l = looseAt(p), it = itemAt(p);
       // 고른 장치를 끌면 옮긴다. 영역 선택이 열리기 전에는 고르지 않아도 된다
-      const movable = i >= 0 && grid().cells[i] && ((store.sel.length === 1 && store.sel[0] === i) || !store.has('warp_1'));
+      const movable = i >= 0 && grid().cells[i] && ((store.sel.length === 1 && store.sel[0] === i) || !store.has('warp_1') || isAsm(i));
       if (!l && isGen(i)) { make(i); if (store.has('warp_1')) drag.current = base; }
       else if (l) { l.held = true; drag.current = { ...base, kind: 'loose', loose: l }; }
       else drag.current = it ? { ...base, kind: 'item', ...it } : movable ? { ...base, kind: 'move' } : base;
@@ -170,12 +173,12 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
     const refused = '지금은 그 재료가 들어갈 자리가 없다';
     if (d.kind === 'loose') { if (!dropLoose(g, d.loose!, p.x, p.y)) store.toast(refused, 'warn'); }
     else if (d.kind === 'move') {
-      if (!d.moved) { store.sel = [d.cell]; if (main) boost(g, d.cell); }
+      if (!d.moved) { if (isAsm(d.cell)) hurry(d.cell); else { store.sel = [d.cell]; if (main) boost(g, d.cell); } }
       else if (i >= 0 && i !== d.cell) { const f = E.move(g, place(), d.cell, i); if (f) store.fail(f); else store.sel = [i]; }
     } else if (d.kind === 'item') {
       if (d.moved && i >= 0) {
         if (g.main.cells[i] && !dragItem(g, d.cell, d.index, i) && i !== d.cell) store.toast(refused, 'warn');
-      } else if (!d.moved) { store.sel = [d.cell]; boost(g, d.cell); }
+      } else if (!d.moved) { if (isAsm(d.cell)) hurry(d.cell); else { store.sel = [d.cell]; boost(g, d.cell); } }
     } else if (d.kind === 'wire') {
       if (!d.moved) {
         const w = wireAt(p);
@@ -200,6 +203,7 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
       else {
         const w = store.tool === 'wire' && !d.moved ? wireAt(p) : null;
         if (w && !w.auto) E.disconnect(g, place(), w);
+        else if (!region && store.tool === 'select' && isAsm(i)) hurry(i);
         else {
           store.sel = list.length === 1 && isGen(list[0]) ? [] : list.filter((c) => grid().cells[c]);
           if (!region && main && store.tool === 'select' && store.sel.includes(i)) boost(g, i);
@@ -327,6 +331,28 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
       ctx.strokeStyle = `rgba(190,220,255,${(1 - k) * 0.95})`; ctx.lineWidth = 0.035;
       ctx.beginPath(); ctx.roundRect((i % size) - o + 0.04, Math.floor(i / size) - o + 0.04, 0.92 + o * 2, 0.92 + o * 2, 0.16); ctx.stroke();
     }
+    // 생산 대기: 칸 위쪽에 점으로. 생성기는 빈 점까지 그려 대기열 크기를 보이고, 많으면 막대와 수로 쓴다
+    if (main) g.main.cells.forEach((c, i) => {
+      const q = c && pending(g, i);
+      if (!q || (!q.n && !q.max)) return;
+      const x = i % size, y = Math.floor(i / size) + 0.045, res = GEN_RES[c!.kind], color = res ? RES_COLOR[res] : '#ffd84a';
+      const dots = q.max ? q.max : q.n;
+      if (dots <= 10) {
+        const gap = Math.min(0.075, 0.6 / dots), x0 = x + 0.5 - (gap * (dots - 1)) / 2;
+        for (let k = 0; k < dots; k++) {
+          ctx.beginPath(); ctx.arc(x0 + k * gap, y, 0.026, 0, Math.PI * 2);
+          if (k < q.n) { ctx.fillStyle = color; ctx.fill(); } else { ctx.strokeStyle = 'rgba(200,220,255,.45)'; ctx.lineWidth = 0.01; ctx.stroke(); }
+        }
+      } else if (q.max) {
+        const w = 0.46, x0 = x + 0.27 - 0.06;
+        ctx.fillStyle = 'rgba(6,12,28,.85)'; ctx.beginPath(); ctx.roundRect(x0, y - 0.026, w, 0.052, 0.026); ctx.fill();
+        ctx.fillStyle = color; ctx.beginPath(); ctx.roundRect(x0, y - 0.026, Math.max(0.052, (w * q.n) / q.max), 0.052, 0.026); if (q.n) ctx.fill();
+        text(String(q.n), x0 + w + 0.08, y, 0.11, '#e8f2ff');
+      } else {
+        for (let k = 0; k < 8; k++) { ctx.beginPath(); ctx.arc(x + 0.255 + k * 0.06, y, 0.026, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill(); }
+        text(`+${q.n - 8}`, x + 0.8, y, 0.085, '#e8f2ff');
+      }
+    });
     if (main) g.main.cells.forEach((c, i) => {
       if (c?.kind !== 'manual_assembler') return;
       stockKinds(g.rt[i]!.stock).forEach(([, n], k) => { const q = stockPos(k); text(String(n), (i % size) + q.x + 0.085, Math.floor(i / size) + q.y, 0.1, '#e8f2ff'); });

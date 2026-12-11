@@ -15,7 +15,7 @@ export function deviceHelp(g: Game, k: BasicKind): string[] {
     case 'manual_electron': return gen('전자', k);
     case 'manual_assembler': return [
       '재료 셋이 모이면 조립한다. 양성자 = u u d, 중성자 = u d d' + (recipeUnlocked(g.levels, 'hydrogen') ? ', 수소 = p e' : '') + '.',
-      '만드는 순간 에너지가 생긴다.', `재료는 끌어 넣거나 선으로 받는다. 조립 칸 말고도 종류마다 ${ASSEMBLER_STOCK}개까지 받아 둔다.`,
+      '누르면 조립을 빨리 끝낸다. 우클릭하면 메뉴가 뜬다.', '만드는 순간 에너지가 생긴다.', `재료는 끌어 넣거나 선으로 받는다. 조립 칸 말고도 종류마다 ${ASSEMBLER_STOCK}개까지 받아 둔다.`,
     ];
     case 'manual_storage': return [`낱개를 종류 가리지 않고 ${num(BASIC_STORAGE_CAP)}개까지 담는다.`, '출력을 이으면 받는 쪽이 필요한 것을 내보낸다.'];
     case 'gen_up': return [`업쿼크를 초당 ${num(st.quark_production)}개 저절로 만든다.`, '누르지 않아도 돈다. 출력을 조립기에 잇는다.'];

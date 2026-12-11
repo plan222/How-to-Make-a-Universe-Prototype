@@ -155,6 +155,6 @@ export function Toolbar() {
   );
 }
 const TIPS = {
-  select: '우클릭 장치 메뉴 · 수동 생성기는 클릭하면 만든다 · R 회전 · Esc 닫기', place: '끌면 이어서 놓는다 · R 회전 · Esc 그만',
+  select: '우클릭 장치 메뉴 · 수동 생성기 · 핵자 조립기는 클릭하면 만든다 · R 회전 · Esc 닫기', place: '끌면 이어서 놓는다 · R 회전 · Esc 그만',
   wire: '장치에서 끌어 잇기 · 선을 누르면 끊기 · 여럿을 골라 끌면 한꺼번에', demolish: '누르거나 끌어서 철거 · 전액 환불', paste: '누른 자리에 붙여넣기 · Esc 그만',
 };

@@ -5,7 +5,7 @@ import { analyze, evaluate, type Env } from '../../src/core/analysis';
 import { BASE_STATS, ELEMENTS, type Stats } from '../../src/core/data';
 import { RESULT, expandDesign, intern, links, price, supplyId, type Device } from '../../src/core/design';
 import { fmt } from '../../src/core/format';
-import { boost, buyNode, makeTime, dropLoose, emptyStore, makeGame, newGame, nodeState, startMaking, storeTotal, tick, type Game } from '../../src/core/game';
+import { boost, buyNode, makeTime, pending, dropLoose, emptyStore, makeGame, newGame, nodeState, startMaking, storeTotal, tick, type Game } from '../../src/core/game';
 import * as E from '../../src/core/edit';
 import { deserialize, serialize } from '../../src/core/save';
 import { share } from '../../src/core/solver';
@@ -286,6 +286,19 @@ describe('초반 시나리오 (PRD 10.1)', () => {
     expect(g.rt[33]!.making).toBeCloseTo(0.5);
     g.clickWait = 0;
     expect(boost(g, 45)).toBe(false);
+  });
+  it('생산 대기: 생성기는 예약 수, 핵자 조립기는 만드는 중 + 지금 재료로 더 만들 수 있는 수', () => {
+    const g = makeGame({ ...SCENARIOS.generators.make(), levels: levelsFor('quark_queue:2') });
+    g.main = { ...g.main, wires: [] };
+    expect(pending(g, 33)).toEqual({ n: 0, max: 3 });
+    startMaking(g, 33);
+    expect(pending(g, 33)).toEqual({ n: 3, max: 3 });
+    run(g, 1.05);
+    expect(pending(g, 33)!.n).toBe(2);
+    const a = g.rt[ASM]!;
+    a.slots = ['up_quark', 'up_quark']; a.stock = ['down_quark', 'up_quark', 'down_quark', 'down_quark', 'up_quark'];
+    expect(pending(g, ASM)!.n).toBe(2);
+    expect(pending(g, 0)).toBeNull();
   });
   it('쿼크 대기열 증가: 한 번 눌러 2개를 만든다', () => {
     const g = makeGame({ ...SCENARIOS.generators.make(), levels: levelsFor('quark_queue:1') });

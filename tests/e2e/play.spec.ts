@@ -52,7 +52,10 @@ test('초반 시나리오: 새 게임을 안내대로 끝까지 따라간다', a
   expect(await game(page, (g) => g.loose.length)).toBeGreaterThan(0);
   await expect(guide).toContainText('해금 트리를 열어', { timeout: 10_000 });
   // 조립기는 옮길 수만 있다
+  // 핵자 조립기는 좌클릭으로 고르지 않는다. 메뉴는 우클릭
   await click(page, 5.9, 4.1);
+  await expect(popup).toHaveCount(0);
+  await menu(page, 5.9, 4.1);
   await expect(popup.getByRole('button', { name: '철거' })).toHaveCount(0);
   await popup.getByRole('button', { name: '옮기기' }).click(); await click(page, 6.5, 4.5);
   expect(await game(page, (g) => g.main.cells[46]?.kind)).toBe('manual_assembler');
@@ -91,8 +94,8 @@ test('초반 시나리오: 새 게임을 안내대로 끝까지 따라간다', a
   await page.keyboard.press('t'); await page.locator('[data-node=basic_storage]').click(); await page.keyboard.press('t');
   await page.locator('[data-kind=manual_storage]').click(); await click(page, 8.5, 6.5); await page.keyboard.press('Escape');
   await menu(page, 3.5, 3.5); await popup.getByRole('button', { name: '출력 연결하기' }).click(); await click(page, 8.5, 6.5);
-  await expect(guide).toContainText('핵자 조립기를 눌러');
-  await click(page, 6.9, 4.1); await popup.getByRole('button', { name: '출력 연결하기' }).click(); await click(page, 8.5, 6.5);
+  await expect(guide).toContainText('핵자 조립기를 우클릭해');
+  await menu(page, 6.9, 4.1); await popup.getByRole('button', { name: '출력 연결하기' }).click(); await click(page, 8.5, 6.5);
   await game(page, (g) => { g.rt[46].queue.push('proton', 'proton'); });
   await expect.poll(() => game(page, (g) => (g.rt[68].store.proton ?? 0) + (g.rt[68].store.neutron ?? 0)), { timeout: 8000 }).toBeGreaterThan(1);
 

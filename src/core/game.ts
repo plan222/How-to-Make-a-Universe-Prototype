@@ -151,6 +151,22 @@ function loadSlots(g: Game, rt: Runtime) {
   for (const x of rt.slots) pool.splice(pool.indexOf(x), 1);
   rt.stock = pool;
 }
+/** 수동 장치에 걸린 생산 대기. 생성기는 예약 수(만드는 중 포함), 조립기는 만드는 중 + 지금 재료로 더 만들 수 있는 수 */
+export function pending(g: Game, cell: number): { n: number; max: number } | null {
+  const d = g.main.cells[cell], rt = g.rt[cell];
+  if (!d || !rt) return null;
+  if (isManualGen(d.kind)) return { n: rt.orders, max: g.stats.make_queue };
+  if (d.kind !== 'manual_assembler') return null;
+  const c = countOf([...rt.slots, ...rt.stock]);
+  let n = rt.making >= 0 ? 1 : 0;
+  for (;;) {
+    const r = HAND_RECIPES.find((x) => recipeUnlocked(g.levels, x) && Object.entries(RECIPES[x]!).every(([k, m]) => (c[k as Res] ?? 0) >= m));
+    if (!r) break;
+    for (const [k, m] of Object.entries(RECIPES[r]!)) c[k as Res]! -= m;
+    n++;
+  }
+  return { n, max: 0 };
+}
 export const emptySlots = (g: Game, cell: number) => { const rt = g.rt[cell]; if (rt) { rt.slots = []; rt.stock = []; } };
 
 /** 입력 하나에 한 종류만 받는 장치. 그 밖은 종류를 가리지 않거나(기초 보관함 · 공허주머니) 스스로 거른다 */

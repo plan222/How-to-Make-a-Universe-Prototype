@@ -293,7 +293,7 @@ test('설정: 표기 변경과 처음부터, 망가진 저장에서도 시작된
   await open(page, 'depth6');
   await page.getByRole('button', { name: '설정' }).click();
   await page.getByText('한국어 단위').click();
-  await expect(page.getByTestId('energy')).toContainText('구');
+  await expect(page.getByTestId('energy')).toContainText('간');
   await page.evaluate(() => localStorage.setItem('how-to-make-a-universe', '{"version":1}'));
   await open(page);
   await expect(page.locator('.toast')).toContainText('저장을 읽지 못해');

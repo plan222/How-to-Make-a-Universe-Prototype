@@ -10,7 +10,10 @@ import { Builder, hydrogenDesign, levelsFor, stack } from '../../src/app/scenari
 import { clock, report } from './report';
 
 const BOARD = 99;
-const H_ENERGY = (MAKE_ENERGY.hydrogen ?? 0) + (MAKE_ENERGY.proton ?? 0);
+/** 수소 하나에 생기는 에너지 (양성자 + 수소). 에너지 증가 노드를 곱한다 */
+const hEnergy = (lv: Levels) => (MAKE_ENERGY.hydrogen ?? 0) * (1 + levelOf(lv, 'energy_hydrogen')) + (MAKE_ENERGY.proton ?? 0) * (1 + levelOf(lv, 'energy_proton'));
+/** 이 봇이 사는 에너지 증가 노드 — 수소 줄에서 에너지가 생기는 둘 */
+const ENERGY_NODES = ['energy_hydrogen', 'energy_proton'];
 const warp = (design: Design): Device => ({ kind: 'warp', rot: 0, design });
 
 /** 내부 크기 · 조립 비율마다 1단계 수소 장치. [줄 수, 조립기 쌍] — 칸이 허락하는 가장 많은 줄 */
@@ -47,7 +50,7 @@ function energyCost(lv: Levels, id: string): number {
   const l = levelOf(lv, id);
   return NODE[id].cost.reduce((s, c) => {
     const v = c.values[l] ?? 0;
-    return s + (c.resource === 'energy' ? v : v * nucleons(c.resource as Res) * H_ENERGY);
+    return s + (c.resource === 'energy' ? v : v * nucleons(c.resource as Res) * hEnergy(lv));
   }, 0);
 }
 /** 아직 안 산 선행까지 모두 */
@@ -56,6 +59,8 @@ function chainCost(lv: Levels, id: string, seen = new Set<string>()): number {
   seen.add(id);
   return energyCost(lv, id) + NODE[id].requires.all.reduce((s, r) => s + (levelOf(lv, r.node) < r.minLevel ? chainCost(lv, r.node, seen) : 0), 0);
 }
+/** 다음 레벨 값. 아직 안 샀으면 선행까지 모두 (chainCost 는 이미 산 노드를 0 으로 본다) */
+const stepCost = (lv: Levels, id: string) => (levelOf(lv, id) > 0 ? energyCost(lv, id) : chainCost(lv, id));
 function buyChain(lv: Levels, id: string): Levels {
   const out = { ...lv };
   const visit = (x: string) => {
@@ -84,12 +89,12 @@ export function longPace(opt: { start: number; startIncome: number }) {
   });
   const mult = () => 10 ** Math.min(levelOf(lv, 'quark_production'), levelOf(lv, 'electron_production'));
   const hRate = () => devices.reduce((s, k) => s + deviceOf(k).h, 0) * mult();
-  const income = () => Math.max(opt.startIncome, hRate() * H_ENERGY);
+  const income = () => Math.max(opt.startIncome, hRate() * hEnergy(lv));
 
   interface Choice { what: string; cost: number; gain: number; apply: () => void; must?: boolean }
   const choices = (): Choice[] => {
     const out: Choice[] = [];
-    const target = best(), tv = deviceOf(target), m = mult() * H_ENERGY;
+    const target = best(), tv = deviceOf(target), m = mult() * hEnergy(lv);
     // 판에 놓거나 바꾼다
     const worst = devices.length < BOARD ? -1 : devices.reduce((w, k, i) => (deviceOf(k).h < deviceOf(devices[w]).h ? i : w), 0);
     const cur = worst < 0 ? null : deviceOf(devices[worst]);
@@ -102,7 +107,7 @@ export function longPace(opt: { start: number; startIncome: number }) {
     // 판 전체를 한 단계 좋게 만드는 노드: 노드 값 + 판을 다 바꾸는 값으로 본다
     const whole = (id: string, next: Kind) => {
       if (levelOf(lv, id) >= NODE[id].maxLevel) return;
-      const nv = deviceOf(next), cost = chainCost(lv, id) + BOARD * Math.max(0, nv.price - tv.price);
+      const nv = deviceOf(next), cost = stepCost(lv, id) + BOARD * Math.max(0, nv.price - tv.price);
       out.push({ what: NODE[id].name, cost, gain: BOARD * (nv.h - tv.h) * m, apply: () => { lv = buyChain(lv, id); } });
     };
     if (target.tier < 10) whole(`warp_${target.tier + 1}`, { ...target, tier: target.tier + 1 });
@@ -119,6 +124,12 @@ export function longPace(opt: { start: number; startIncome: number }) {
         what: `생산량 Lv.${q + 1}`, cost, gain: income() * 9,
         apply: () => { if (r) lv = buyChain(lv, r); lv = buyChain(lv, 'recipe_helium'); lv = buyChain(buyChain(lv, 'quark_production'), 'electron_production'); },
       });
+    }
+    // 에너지 증가: 수소 하나에 생기는 에너지가 는다
+    for (const id of ENERGY_NODES) {
+      if (levelOf(lv, id) >= NODE[id].maxLevel) continue;
+      const next = { ...lv, [id]: levelOf(lv, id) + 1 };
+      out.push({ what: `${NODE[id].name} Lv.${levelOf(lv, id) + 1}`, cost: stepCost(lv, id), gain: hRate() * (hEnergy(next) - hEnergy(lv)), apply: () => { lv = buyChain(lv, id); } });
     }
     // 항성 조립기: 10단계 + 철 조합법 뒤. 사면 수소를 붓기 시작한다
     if (!hasStar && levelOf(lv, 'warp_10')) {

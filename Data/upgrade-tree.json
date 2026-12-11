@@ -369,15 +369,15 @@
       "pos": null
     },
     {
-      "id": "manual_electron_generator",
-      "name": "전자 수동 생성기",
+      "id": "recipe_hydrogen",
+      "name": "전자 · 수소",
       "status": "idea",
       "maxLevel": 1,
       "cost": [
         {
           "resource": "energy",
           "values": [
-            15
+            40
           ]
         }
       ],
@@ -396,38 +396,7 @@
           "target": "전자 수동 생성기",
           "value": 1,
           "perLevel": false
-        }
-      ],
-      "description": "전자 수동 생성기를 놓을 수 있다",
-      "designNote": "",
-      "tags": [
-        "초반"
-      ],
-      "pos": null
-    },
-    {
-      "id": "recipe_hydrogen",
-      "name": "수소 조합법",
-      "status": "idea",
-      "maxLevel": 1,
-      "cost": [
-        {
-          "resource": "energy",
-          "values": [
-            25
-          ]
-        }
-      ],
-      "requires": {
-        "all": [
-          {
-            "node": "manual_electron_generator",
-            "minLevel": 1
-          }
-        ],
-        "any": []
-      },
-      "effects": [
+        },
         {
           "type": "unlock",
           "target": "조합법: 수소",
@@ -435,8 +404,8 @@
           "perLevel": false
         }
       ],
-      "description": "조립기에 수소(p + e)를 걸 수 있다",
-      "designNote": "기본 조합법은 양성자 · 중성자뿐 (PRD 9.4)",
+      "description": "전자 수동 생성기를 놓을 수 있고, 조립기에 수소(p + e)를 걸 수 있다",
+      "designNote": "전자 수동 생성기(15)와 수소 조합법(25)을 하나로 합쳤다. 전자만으로는 할 것이 없다. 기본 조합법은 양성자 · 중성자뿐 (PRD 9.4)",
       "tags": [
         "초반",
         "원소"

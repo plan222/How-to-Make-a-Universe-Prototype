@@ -68,6 +68,12 @@ function splitPorts(main: Grid): Grid {
   return clash.length ? { ...main, wires } : main;
 }
 
+/** 전자 수동 생성기 노드는 수소 조합법에 합쳐졌다. 전자를 샀던 저장은 합친 노드를 가진 것으로 본다 */
+function migrateLevels(lv: Record<string, number>): Record<string, number> {
+  const { manual_electron_generator: e, ...rest } = lv;
+  return e ? { ...rest, recipe_hydrogen: Math.max(1, rest.recipe_hydrogen ?? 0) } : rest;
+}
+
 /** 읽을 수 없으면 예외를 던진다 */
 export function deserialize(text: string): Game {
   const s = JSON.parse(text) as Saved;
@@ -91,7 +97,7 @@ export function deserialize(text: string): Game {
   const known = new Set<string>(RESOURCES);
   const g = makeGame({
     main, rt: main.cells.map((c, i) => (c ? { ...newRuntime(), ...s.rt[i] } : null)), flights: s.flights ?? [], loose: s.loose ?? [], wave: s.wave ?? WAVES.length, energy: s.energy,
-    levels: Object.fromEntries(Object.entries(s.levels).filter(([id]) => NODE[id])), void: s.void,
+    levels: Object.fromEntries(Object.entries(migrateLevels(s.levels)).filter(([id]) => NODE[id])), void: s.void,
     blueprints: s.blueprints.map((b) => ({ id: b.id, name: b.name, design: made[b.design] })), nextBp: s.nextBp,
     registered: s.registered.filter((r) => known.has(r)), pinned: s.pinned && NODE[s.pinned] ? s.pinned : null, time: s.time, endedAt: s.endedAt,
   });

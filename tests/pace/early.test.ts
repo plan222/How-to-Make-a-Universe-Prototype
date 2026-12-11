@@ -24,7 +24,7 @@ export interface EarlyOpt {
 }
 const p = E.mainPlace();
 const N = 10;
-const REQUIRED = ['manual_quark_generator', 'basic_storage', 'click_boost', 'quark_queue', 'manual_electron_generator', 'recipe_hydrogen', 'auto_generators', 'assembler', 'warp_1'];
+const REQUIRED = ['manual_quark_generator', 'basic_storage', 'click_boost', 'quark_queue', 'recipe_hydrogen', 'auto_generators', 'assembler', 'warp_1'];
 
 export function earlyPace(o: EarlyOpt) {
   const g: Game = newGame();

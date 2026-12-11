@@ -27,7 +27,7 @@ describe('구조', () => {
     }
   });
   it('트리 데이터 검증이 잘못을 잡는다', () => {
-    expect(NODES).toHaveLength(47);
+    expect(NODES).toHaveLength(46);
     const bad = structuredClone({ nodes: NODES, resources: [], stats: [] }) as TreeData;
     bad.nodes[1].requires.all[0].node = 'nope';
     bad.nodes[2].cost[0].values.push(1);
@@ -350,7 +350,8 @@ describe('초반 시나리오 (PRD 10.1)', () => {
     s.version = 1; delete s.loose; delete s.wave; s.levels = { connection: 1, manual_electron_generator: 1 };
     for (const r of s.rt) if (r) { delete r.orders; delete r.crafting; }
     const g = deserialize(JSON.stringify(s));
-    expect(g.levels).toMatchObject({ manual_quark_generator: 1, quark_queue: 1, manual_electron_generator: 1 });
+    expect(g.levels).toMatchObject({ manual_quark_generator: 1, quark_queue: 1, recipe_hydrogen: 1 });
+    expect(g.levels.manual_electron_generator).toBeUndefined();
     expect(g.levels.connection).toBeUndefined();
     run(g, 2);
   });
@@ -369,7 +370,7 @@ describe('초반 시나리오 (PRD 10.1)', () => {
     buy('basic_storage');
     put(48, { kind: 'manual_storage', rot: 0 }); box = 48;
     E.connect(g, p, ASM, 48);
-    for (const id of ['click_boost', 'quark_queue', 'manual_electron_generator', 'recipe_hydrogen', 'void_pouch', 'auto_generators', 'assembler']) buy(id);
+    for (const id of ['click_boost', 'quark_queue', 'recipe_hydrogen', 'void_pouch', 'auto_generators', 'assembler']) buy(id);
     put(0, { kind: 'gen_up', rot: 0 }); put(1, { kind: 'gen_up', rot: 0 }); put(2, { kind: 'gen_down', rot: 0 });
     put(4, { kind: 'assembler', rot: 0, recipe: 'proton' }); put(6, { kind: 'void_in', rot: 0 });
     for (const [a, b] of [[0, 4], [1, 4], [2, 4], [4, 6]]) expect(E.connect(g, p, a, b)).toBeNull();

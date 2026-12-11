@@ -76,7 +76,7 @@ export const WARP_PRICE = 100;
 /** 해당 장치를 여는 노드. 없으면 시작부터 열려 있다 */
 export const KIND_NODE: Partial<Record<BasicKind, string>> = {
   manual_up: 'manual_quark_generator', manual_down: 'manual_quark_generator', manual_assembler: 'manual_quark_generator',
-  manual_storage: 'basic_storage', manual_electron: 'manual_electron_generator', gen_up: 'auto_generators', gen_down: 'auto_generators',
+  manual_storage: 'basic_storage', manual_electron: 'recipe_hydrogen', gen_up: 'auto_generators', gen_down: 'auto_generators',
   gen_electron: 'auto_generators', assembler: 'assembler', void_in: 'void_pouch', void_out: 'void_pouch',
   storage: 'storage', star: 'star_assembler',
 };

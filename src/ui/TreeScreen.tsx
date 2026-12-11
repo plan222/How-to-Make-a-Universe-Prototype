@@ -9,17 +9,17 @@ import { px } from './px';
 const COL = 206, ROW = 112, W = 176, H = 92, PAD = 28;
 /** [열, 줄]. 위부터 공간 왜곡 줄 · 원소 줄 · 생산량 줄 (UI 9.5) */
 const POS: Record<string, [number, number]> = {
-  manual_quark_generator: [-3, 3], basic_storage: [-2, 3], click_boost: [-1, 3], quark_queue: [0, 3], quark_queue_v2: [1, 2], quark_production_v1: [2, 2], recipe_hydrogen: [2, 3],
-  auto_generators: [3, 3], auto_click: [4, 2], void_pouch: [3, 5], assembler: [4, 3], void_io_speed: [4, 6], void_capacity: [4, 7], storage: [5, 5],
-  assembly_ratio_1: [5, 4], warp_1: [5, 1], warp_interior: [6, 0], recipe_helium: [5, 3], recipe_nitrogen: [10, 4], assembly_ratio_2: [10, 5],
-  quark_production: [6, 6], electron_production: [6, 7],
+  manual_quark_generator: [-3, 3], basic_storage: [-2, 3], click_boost: [-1, 3], quark_queue: [0, 3], quark_queue_v2: [1, 2], quark_production_v1: [2, 2], recipe_hydrogen: [1, 3],
+  auto_generators: [2, 3], auto_click: [3, 2], void_pouch: [2, 5], assembler: [3, 3], void_io_speed: [3, 6], void_capacity: [3, 7], storage: [4, 5],
+  assembly_ratio_1: [4, 4], warp_1: [4, 1], warp_interior: [5, 0], recipe_helium: [4, 3], recipe_nitrogen: [9, 4], assembly_ratio_2: [9, 5],
+  quark_production: [5, 6], electron_production: [5, 7],
 };
-for (let t = 2; t <= 10; t++) POS[`warp_${t}`] = [4 + t, 1];
+for (let t = 2; t <= 10; t++) POS[`warp_${t}`] = [3 + t, 1];
 ['lithium', 'beryllium', 'boron', 'carbon', 'oxygen', 'neon', 'magnesium', 'silicon', 'sulfur', 'argon', 'calcium', 'titanium', 'chromium', 'iron']
-  .forEach((r, i) => { POS[`recipe_${r}`] = [6 + i, 3]; });
-POS.star_assembler = [20, 2];
+  .forEach((r, i) => { POS[`recipe_${r}`] = [5 + i, 3]; });
+POS.star_assembler = [19, 2];
 // 데이터에 새 노드가 생겨도 화면에서 빠지지 않게 맨 아래에 둔다
-NODES.filter((n) => !POS[n.id]).forEach((n, i) => { POS[n.id] = [7 + i, 7]; });
+NODES.filter((n) => !POS[n.id]).forEach((n, i) => { POS[n.id] = [6 + i, 7]; });
 
 // 초반 안내 노드 셋이 왼쪽에 더 있다
 for (const p of Object.values(POS)) p[0] += 3;

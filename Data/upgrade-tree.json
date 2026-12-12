@@ -183,8 +183,8 @@
     },
     {
       "id": "auto_click",
-      "name": "자동 장치 클릭 생산",
-      "note": "기본 0초. 자동 장치를 누르면 바로 만드는 생산량(초)"
+      "name": "자동 장치 클릭 가속 시간",
+      "note": "기본 0초. 자동 장치를 누르면 생산량이 배율만큼 느는 시간(초)"
     },
     {
       "id": "void_io_speed",
@@ -305,6 +305,11 @@
       "id": "energy_iron",
       "name": "철 에너지 배율",
       "note": "기본 1. 만들 때 에너지에 곱한다"
+    },
+    {
+      "id": "auto_click_mult",
+      "name": "자동 장치 클릭 가속 배율",
+      "note": "기본 2. 가속 중 생산량에 곱한다"
     }
   ],
   "nodes": [
@@ -666,9 +671,9 @@
     },
     {
       "id": "auto_click",
-      "name": "자동 장치 클릭 생산",
+      "name": "자동 장치 클릭 가속",
       "status": "idea",
-      "maxLevel": 5,
+      "maxLevel": 12,
       "cost": [
         {
           "resource": "energy",
@@ -677,7 +682,14 @@
             600,
             1200,
             2400,
-            4800
+            4800,
+            9600,
+            19200,
+            38400,
+            76800,
+            153600,
+            307200,
+            614400
           ]
         }
       ],
@@ -694,12 +706,56 @@
         {
           "type": "add",
           "target": "auto_click",
+          "value": 5,
+          "perLevel": true
+        }
+      ],
+      "description": "일하는 자동 장치를 누르면 그 장치의 생산량이 배율만큼 늘어난다. 레벨당 {value1}초, 최대 60초",
+      "designNote": "처음 배율은 2배 (클릭 가속 배율 노드로 10배까지). 다시 누르면 남은 시간이 처음으로 돌아간다. 생성기 · 조립기 · 공허주머니 출구 · 공간 왜곡 장치에 걸린다 (B23)",
+      "tags": [
+        "초반"
+      ],
+      "pos": null
+    },
+    {
+      "id": "auto_click_mult",
+      "name": "클릭 가속 배율",
+      "status": "idea",
+      "maxLevel": 8,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            2000,
+            8000,
+            32000,
+            128000,
+            512000,
+            2048000,
+            8192000,
+            32768000
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "auto_click",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "add",
+          "target": "auto_click_mult",
           "value": 1,
           "perLevel": true
         }
       ],
-      "description": "일하는 자동 장치를 누르면 레벨당 {value1}초 생산량을 바로 만든다. 최대 5초",
-      "designNote": "클릭 강화와 같이 0.1초에 한 번까지. 지금 흐름 그대로 n초 분을 만들어 이어진 곳에 곧장 넣는다. 에너지도 그만큼 생긴다",
+      "description": "자동 장치 클릭 가속 배율 +{value1}. 2배에서 최대 10배",
+      "designNote": "B23",
       "tags": [
         "초반"
       ],

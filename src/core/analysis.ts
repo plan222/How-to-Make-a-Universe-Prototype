@@ -60,6 +60,8 @@ export interface MainInput {
   manualWants(cell: number): Amounts;
   voidStock: Amounts;
   voidRoom: number;
+  /** 칸 → 클릭 가속 배율 (1 이면 없음) */
+  surge?(cell: number): number;
 }
 
 const SUPPLY_MAX = 1e75;
@@ -125,6 +127,12 @@ export function evaluate(g: Grid, env: Env, supply: number[] = [0, 0, 0], main?:
   const edgeLink: number[] = [];
   const unitsOf: number[][] = g.cells.map(() => []);
   const add = (cell: number, u: Unit, m: Omit<(typeof meta)[number], 'cell'> = {}) => {
+    // 클릭 가속 중인 칸은 받는 양 · 내는 양 · 일으키는 일이 모두 배율만큼
+    const k = cell >= 0 && m.buf === undefined ? main?.surge?.(cell) ?? 1 : 1;
+    if (k !== 1) {
+      u = { ...u, needs: u.needs.map((x) => x * k), out: u.out * k };
+      if (m.fx) { const fx = noEffects(); addEffects(fx, m.fx, k); m = { ...m, fx }; }
+    }
     units.push(u); meta.push({ cell, ...m });
     if (cell >= 0 && m.buf === undefined) unitsOf[cell].push(units.length - 1);
     return units.length - 1;

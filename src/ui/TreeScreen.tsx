@@ -10,7 +10,7 @@ const COL = 206, ROW = 112, W = 176, H = 92, PAD = 28;
 /** [열, 줄]. 위부터 공간 왜곡 줄 · 원소 줄 · 생산량 줄 (UI 9.5) */
 const POS: Record<string, [number, number]> = {
   manual_quark_generator: [-3, 3], basic_storage: [-2, 3], click_boost: [-1, 3], quark_queue: [0, 3], quark_queue_v2: [1, 2], quark_production_v1: [2, 2], recipe_hydrogen: [1, 3],
-  auto_generators: [2, 3], auto_click: [3, 2], void_pouch: [2, 5], assembler: [3, 3], void_io_speed: [3, 6], void_capacity: [3, 7], storage: [4, 5],
+  auto_generators: [2, 3], auto_click: [3, 2], auto_click_mult: [3, 1], void_pouch: [2, 5], assembler: [3, 3], void_io_speed: [3, 6], void_capacity: [3, 7], storage: [4, 5],
   assembly_ratio_1: [4, 4], warp_1: [4, 1], warp_interior: [5, 0], recipe_helium: [4, 3], recipe_nitrogen: [9, 4], assembly_ratio_2: [9, 5],
   quark_production: [5, 6], electron_production: [5, 7],
 };

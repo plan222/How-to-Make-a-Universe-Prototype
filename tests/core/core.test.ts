@@ -33,7 +33,7 @@ describe('구조', () => {
     expect(chainEnergy('helium')).toBe(44);
   });
   it('트리 데이터 검증이 잘못을 잡는다', () => {
-    expect(NODES).toHaveLength(65);
+    expect(NODES).toHaveLength(66);
     const bad = structuredClone({ nodes: NODES, resources: [], stats: [] }) as TreeData;
     bad.nodes[1].requires.all[0].node = 'nope';
     bad.nodes[2].cost[0].values.push(1);
@@ -351,19 +351,28 @@ describe('초반 시나리오 (PRD 10.1)', () => {
     const a = makeGame(SCENARIOS.auto.make()), b = makeGame({ ...SCENARIOS.auto.make(), levels: { ...SCENARIOS.auto.make().levels, energy_hydrogen: 2 } });
     expect(b.last.fx.energy).toBeGreaterThan(a.last.fx.energy);
   });
-  it('자동 장치 클릭 생산: 누르면 그 장치의 n초 분을 바로 만든다', () => {
-    const g = makeGame({ ...SCENARIOS.connect.make(), levels: levelsFor('assembler', 'auto_click:3'), energy: 1000 });
-    for (const [c, kind] of [[10, 'gen_up'], [30, 'gen_down']] as const) { E.place(g, p, c, { kind, rot: 0 }); E.connect(g, p, c, ASM); }
-    E.place(g, p, 20, { kind: 'gen_up', rot: 0 }); E.place(g, p, 48, { kind: 'manual_storage', rot: 0 });
-    E.connect(g, p, 20, 48);
-    run(g, 1);
-    const before = g.rt[48]!.store.up_quark ?? 0;
-    g.clickWait = 0;
+  it('자동 장치 클릭 가속: 누르면 몇 초 동안 생산량이 배율만큼', () => {
+    const make = (lv: string[]) => {
+      const g = makeGame({ ...SCENARIOS.connect.make(), levels: levelsFor('assembler', ...lv), energy: 1000 });
+      E.place(g, p, 20, { kind: 'gen_up', rot: 0 }); E.place(g, p, 48, { kind: 'manual_storage', rot: 0 });
+      E.connect(g, p, 20, 48);
+      run(g, 1);
+      g.clickWait = 0;
+      return g;
+    };
+    const got = (g: Game, sec: number) => { const b = g.rt[48]!.store.up_quark ?? 0; run(g, sec); return (g.rt[48]!.store.up_quark ?? 0) - b; };
+    expect(boost(make([]), 20)).toBe(false); // 클릭 강화만으로는 자동 장치가 빨라지지 않는다
+    const g = make(['auto_click:1']);
     expect(boost(g, 20)).toBe(true);
-    expect((g.rt[48]!.store.up_quark ?? 0) - before).toBeCloseTo(3);
     expect(boost(g, 20)).toBe(false); // 0.1초 쿨타임
+    expect(got(g, 5)).toBeCloseTo(10, 0); // 5초 동안 2배
+    expect(got(g, 2)).toBeCloseTo(2, 0);
     g.clickWait = 0;
     expect(boost(g, 48)).toBe(false); // 받기만 하는 장치는 아니다
+    const h = make(['auto_click:12', 'auto_click_mult:8']);
+    expect([h.stats.auto_click, h.stats.auto_click_mult]).toEqual([60, 10]);
+    boost(h, 20);
+    expect(got(h, 10)).toBeCloseTo(100, 0);
   });
   it('첫 공개판 저장을 이어서 할 수 있다', () => {
     const s = JSON.parse(serialize(SCENARIOS.connect.make()));

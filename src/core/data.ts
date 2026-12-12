@@ -113,7 +113,7 @@ export const MADE = ['proton', 'neutron', ...ELEMENTS] as const;
 export type Made = (typeof MADE)[number];
 const ENERGY_STATS = Object.fromEntries(MADE.map((r) => [`energy_${r}`, 1])) as Record<`energy_${Made}`, number>;
 export const BASE_STATS = {
-  quark_production: 1, electron_production: 1, assembly_ratio: 1, carry_rate: 1, output_queue: 20, click_boost: 0, make_queue: 1, manual_quark_time: 1, auto_click: 0,
+  quark_production: 1, electron_production: 1, assembly_ratio: 1, carry_rate: 1, output_queue: 20, click_boost: 0, make_queue: 1, manual_quark_time: 1, auto_click: 0, auto_click_mult: 2,
   void_io_speed: 2, void_capacity: 1000, warp_interior_size: 3, ...ENERGY_STATS,
 };
 export type Stats = typeof BASE_STATS;

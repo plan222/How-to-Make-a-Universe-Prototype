@@ -21,7 +21,8 @@ POS.star_assembler = [19, 2];
 // 에너지 증가: 원소는 그 조합법 바로 위(질소는 곁가지라 오른쪽), 수소 · 핵자는 아래
 ['helium', 'lithium', 'beryllium', 'boron', 'carbon', 'oxygen', 'neon', 'magnesium', 'silicon', 'sulfur', 'argon', 'calcium', 'titanium', 'chromium', 'iron']
   .forEach((r) => { POS[`energy_${r}`] = [POS[`recipe_${r}`][0], 2]; });
-POS.energy_nitrogen = [10, 4]; POS.energy_hydrogen = [1, 4]; POS.energy_proton = [-2, 4]; POS.energy_neutron = [-2, 5];
+POS.energy_nitrogen = [10, 4]; POS.energy_hydrogen = [1, 4]; POS.energy_nucleon = [-2, 4];
+POS.click_boost_auto = [-1, 2]; POS.auto_click_auto = [2, 1];
 // 데이터에 새 노드가 생겨도 화면에서 빠지지 않게 맨 아래에 둔다
 NODES.filter((n) => !POS[n.id]).forEach((n, i) => { POS[n.id] = [6 + i, 7]; });
 

@@ -70,8 +70,11 @@ function splitPorts(main: Grid): Grid {
 
 /** 전자 수동 생성기 노드는 수소 조합법에 합쳐졌다. 전자를 샀던 저장은 합친 노드를 가진 것으로 본다 */
 function migrateLevels(lv: Record<string, number>): Record<string, number> {
-  const { manual_electron_generator: e, ...rest } = lv;
-  return e ? { ...rest, recipe_hydrogen: Math.max(1, rest.recipe_hydrogen ?? 0) } : rest;
+  const { manual_electron_generator: e, energy_proton: p, energy_neutron: n, ...rest } = lv;
+  if (e) rest.recipe_hydrogen = Math.max(1, rest.recipe_hydrogen ?? 0);
+  // 양성자 · 중성자 에너지 노드는 하나로 합쳐졌다. 더 높이 산 쪽을 따른다
+  if (p || n) rest.energy_nucleon = Math.max(p ?? 0, n ?? 0, rest.energy_nucleon ?? 0);
+  return rest;
 }
 
 /** 읽을 수 없으면 예외를 던진다 */

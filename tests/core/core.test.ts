@@ -5,7 +5,7 @@ import { analyze, evaluate, type Env } from '../../src/core/analysis';
 import { BASE_STATS, ELEMENTS, chainEnergy, energyOf, type Stats } from '../../src/core/data';
 import { RESULT, expandDesign, intern, links, price, supplyId, type Device } from '../../src/core/design';
 import { fmt } from '../../src/core/format';
-import { boost, buyNode, makeTime, pending, dropLoose, emptyStore, makeGame, newGame, nodeState, startMaking, storeTotal, tick, type Game } from '../../src/core/game';
+import { autoTap, boost, buyNode, makeTime, pending, dropLoose, emptyStore, makeGame, newGame, nodeState, startMaking, storeTotal, tick, type Game } from '../../src/core/game';
 import * as E from '../../src/core/edit';
 import { deserialize, serialize } from '../../src/core/save';
 import { share } from '../../src/core/solver';
@@ -33,7 +33,7 @@ describe('구조', () => {
     expect(chainEnergy('helium')).toBe(44);
   });
   it('트리 데이터 검증이 잘못을 잡는다', () => {
-    expect(NODES).toHaveLength(66);
+    expect(NODES).toHaveLength(67);
     const bad = structuredClone({ nodes: NODES, resources: [], stats: [] }) as TreeData;
     bad.nodes[1].requires.all[0].node = 'nope';
     bad.nodes[2].cost[0].values.push(1);
@@ -338,12 +338,13 @@ describe('초반 시나리오 (PRD 10.1)', () => {
     expect(computeStats({ click_boost: 5 }).click_boost).toBeCloseTo(0.5);
   });
   it('에너지 증가: 생산물마다 따로, 레벨당 +100% 최대 ×5', () => {
-    const s = computeStats({ energy_proton: 4, energy_hydrogen: 1 });
+    const s = computeStats({ energy_nucleon: 4, energy_hydrogen: 1 });
     expect(energyOf(s, 'proton')).toBe(5);
-    expect(energyOf(s, 'neutron')).toBe(1);
+    expect(energyOf(s, 'neutron')).toBe(5);
+    expect(energyOf(s, 'helium')).toBe(40);
     expect(energyOf(s, 'hydrogen')).toBe(10);
     expect(chainEnergy('hydrogen', s)).toBe(15);
-    const g = makeGame({ ...SCENARIOS.generators.make(), levels: levelsFor('energy_proton:4') });
+    const g = makeGame({ ...SCENARIOS.generators.make(), levels: levelsFor('energy_nucleon:4') });
     g.rt[ASM]!.slots = ['up_quark', 'up_quark', 'down_quark'];
     const e = g.energy;
     run(g, 1.1);
@@ -373,6 +374,37 @@ describe('초반 시나리오 (PRD 10.1)', () => {
     expect([h.stats.auto_click, h.stats.auto_click_mult]).toEqual([60, 10]);
     boost(h, 20);
     expect(got(h, 10)).toBeCloseTo(100, 0);
+  });
+  it('클릭 자동화: 올려 둔 칸을 0.1초마다 저절로 누른다', () => {
+    const g = makeGame({ ...SCENARIOS.generators.make(), levels: levelsFor('click_boost:1'), energy: 0 });
+    g.main = { ...g.main, wires: [] };
+    expect(autoTap(g, 33)).toBe(false); // 노드가 없으면 아무 일도 없다
+    expect(g.rt[33]!.making).toBe(-1);
+    const h = makeGame({ ...SCENARIOS.generators.make(), levels: levelsFor('click_boost_auto') });
+    h.main = { ...h.main, wires: [] };
+    expect([autoTap(h, 33), autoTap(h, 33)]).toEqual([true, false]); // 누른 것처럼 만들기 시작, 간격 제한
+    for (let i = 0; i < 15; i++) { tick(h, 0.1); autoTap(h, 33); }
+    // 1.5초 동안 한 번 누르면 1개, 자동화는 계속 다시 만들고 0.1초씩 당겨 더 많이
+    expect(h.rt[33]!.queue.length).toBeGreaterThanOrEqual(2);
+    // 자동 장치는 따로 사야 한다
+    const a = makeGame({ ...SCENARIOS.auto.make(), levels: levelsFor('assembler', 'auto_click', 'click_boost_auto') });
+    const gen = a.main.cells.findIndex((c) => c?.kind === 'gen_up');
+    expect(autoTap(a, gen)).toBe(false);
+    const b = makeGame({ ...SCENARIOS.auto.make(), levels: levelsFor('assembler', 'auto_click_auto') });
+    expect(autoTap(b, gen)).toBe(true);
+    expect(b.events.filter((e) => e.type === 'surge')).toHaveLength(1);
+    tick(b, 0.1); b.events.length = 0;
+    expect(autoTap(b, gen)).toBe(true);
+    expect(b.events.filter((e) => e.type === 'surge')).toHaveLength(0); // 이어 누르면 알림은 처음 한 번
+    expect(b.rt[gen]!.surge).toBe(b.stats.auto_click);
+  });
+  it('양성자 · 중성자 에너지 노드는 하나다. 예전 저장은 높은 쪽 레벨로 옮긴다', () => {
+    expect(NODE.energy_nucleon.cost[0].values).toEqual([10, 50, 200, 800]);
+    const s = computeStats({ energy_nucleon: 2 });
+    expect([energyOf(s, 'proton'), energyOf(s, 'neutron')]).toEqual([3, 3]);
+    const o = JSON.parse(serialize(SCENARIOS.connect.make()));
+    o.levels = { ...o.levels, energy_proton: 3, energy_neutron: 1 };
+    expect(deserialize(JSON.stringify(o)).levels.energy_nucleon).toBe(3);
   });
   it('첫 공개판 저장을 이어서 할 수 있다', () => {
     const s = JSON.parse(serialize(SCENARIOS.connect.make()));

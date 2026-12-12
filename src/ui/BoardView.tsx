@@ -3,7 +3,7 @@ import { BASIC_STORAGE_CAP, GEN_RES, SYMBOL, isManual, isManualGen, type Res } f
 import { RESULT, fits, hasOutput, inPorts, links, portSide, supplyId, type Design, type Grid } from '../core/design';
 import { starPercent } from '../core/analysis';
 import * as E from '../core/edit';
-import { acceptsItem, analysisOf, boost, dragItem, dropLoose, pending, startMaking, storeTotal, surgeOf, type Loose } from '../core/game';
+import { acceptsItem, analysisOf, autoTap, boost, dragItem, dropLoose, pending, startMaking, storeTotal, surgeOf, type Loose } from '../core/game';
 import { fmt } from '../core/format';
 import { store } from '../app/store';
 import { RES_COLOR, chipText, deviceLook } from '../render/colors';
@@ -238,6 +238,8 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
     const res = main ? g.last : analysisOf(g, gr as Design).grid;
     const m = mouse.current, hover = on && m ? cellAt(m) : -1, d = drag.current;
     const hx = hover >= 0 ? hover % size : 0, hy = hover >= 0 ? Math.floor(hover / size) : 0;
+    // 클릭 자동화: 끌고 있지 않을 때 올려 둔 칸을 저절로 누른다 (간격 제한은 코어가 지킨다)
+    if (main && hover >= 0 && !d && store.tool === 'select') autoTap(g, hover);
     const sel = new Set(main === !store.open ? store.sel : []);
     const tiles = buildTiles(g, gr, res, main, margin, sel);
     const focus = new Set(sel);

@@ -310,6 +310,16 @@
       "id": "auto_click_mult",
       "name": "자동 장치 클릭 가속 배율",
       "note": "기본 2. 가속 중 생산량에 곱한다"
+    },
+    {
+      "id": "click_boost_auto",
+      "name": "클릭 강화 자동화",
+      "note": "기본 0. 1이면 마우스를 올린 수동 장치를 저절로 누른다"
+    },
+    {
+      "id": "auto_click_auto",
+      "name": "자동 장치 클릭 가속 자동화",
+      "note": "기본 0. 1이면 마우스를 올린 자동 장치를 저절로 누른다"
     }
   ],
   "nodes": [
@@ -418,6 +428,43 @@
       ],
       "description": "일하는 수동 생성기 · 조립기를 누르면 그만큼 빨리 끝난다. 레벨당 {value1}초, 최대 0.5초",
       "designNote": "0.1초에 한 번까지만 발동한다",
+      "tags": [
+        "초반"
+      ],
+      "pos": null
+    },
+    {
+      "id": "click_boost_auto",
+      "name": "클릭 강화 자동화",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            100
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "click_boost",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "add",
+          "target": "click_boost_auto",
+          "value": 1,
+          "perLevel": true
+        }
+      ],
+      "description": "마우스를 올려 둔 수동 생성기 · 핵자 조립기를 초당 10번 저절로 누른다",
+      "designNote": "누르는 것과 같다: 수동 생성기는 만들고, 클릭 강화가 걸린다 (B25)",
       "tags": [
         "초반"
       ],
@@ -756,6 +803,43 @@
       ],
       "description": "자동 장치 클릭 가속 배율 +{value1}. 2배에서 최대 10배",
       "designNote": "B23",
+      "tags": [
+        "초반"
+      ],
+      "pos": null
+    },
+    {
+      "id": "auto_click_auto",
+      "name": "자동 장치 클릭 가속 자동화",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            5000
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "auto_click",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "add",
+          "target": "auto_click_auto",
+          "value": 1,
+          "perLevel": true
+        }
+      ],
+      "description": "마우스를 올려 둔 자동 장치를 초당 10번 저절로 눌러 클릭 가속을 이어 간다",
+      "designNote": "B25",
       "tags": [
         "초반"
       ],
@@ -3809,18 +3893,18 @@
       "pos": null
     },
     {
-      "id": "energy_proton",
-      "name": "양성자 에너지",
+      "id": "energy_nucleon",
+      "name": "양성자 · 중성자 에너지",
       "status": "idea",
       "maxLevel": 4,
       "cost": [
         {
           "resource": "energy",
           "values": [
+            10,
             50,
             200,
-            800,
-            3200
+            800
           ]
         }
       ],
@@ -3839,41 +3923,7 @@
           "target": "energy_proton",
           "value": 1,
           "perLevel": true
-        }
-      ],
-      "description": "양성자 하나를 만들 때 생기는 에너지 +100%. 최대 ×5",
-      "designNote": "비용은 양성자 · 중성자 50 · 200 · 800 · 3,200, 원소는 그 조합법 비용의 ×2 · ×8 · ×32 · ×128. 나중에 레벨을 늘릴 수 있다",
-      "tags": [
-        "에너지"
-      ],
-      "pos": null
-    },
-    {
-      "id": "energy_neutron",
-      "name": "중성자 에너지",
-      "status": "idea",
-      "maxLevel": 4,
-      "cost": [
-        {
-          "resource": "energy",
-          "values": [
-            50,
-            200,
-            800,
-            3200
-          ]
-        }
-      ],
-      "requires": {
-        "all": [
-          {
-            "node": "basic_storage",
-            "minLevel": 1
-          }
-        ],
-        "any": []
-      },
-      "effects": [
+        },
         {
           "type": "add",
           "target": "energy_neutron",
@@ -3881,8 +3931,8 @@
           "perLevel": true
         }
       ],
-      "description": "중성자 하나를 만들 때 생기는 에너지 +100%. 최대 ×5",
-      "designNote": "비용은 양성자 · 중성자 50 · 200 · 800 · 3,200, 원소는 그 조합법 비용의 ×2 · ×8 · ×32 · ×128. 나중에 레벨을 늘릴 수 있다",
+      "description": "양성자 · 중성자 하나를 만들 때 생기는 에너지 +100%. 최대 ×5",
+      "designNote": "양성자 · 중성자 노드를 하나로 합쳤다. 비용 10 · 50 · 200 · 800 (B25)",
       "tags": [
         "에너지"
       ],

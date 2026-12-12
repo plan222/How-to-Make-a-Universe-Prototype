@@ -316,3 +316,19 @@ test('작은 창에서도 판이 한 화면에 들어온다', async ({ page }) =
   expect(b.x).toBeGreaterThanOrEqual(244); expect(b.y).toBeGreaterThanOrEqual(60);
   expect(b.x + b.width).toBeLessThanOrEqual(1280); expect(b.y + b.height).toBeLessThanOrEqual(670);
 });
+
+test('클릭 강화 자동화: 마우스를 올려 둔 수동 생성기가 저절로 눌린다', async ({ page }) => {
+  await open(page, 'connect');
+  await page.keyboard.press('t');
+  await page.locator('[data-node=click_boost]').click();
+  await page.locator('[data-node=click_boost_auto]').click();
+  await expect(page.locator('[data-node=click_boost_auto]')).toHaveClass(/done/);
+  await page.screenshot({ path: 'test-results/click-auto-tree.png' });
+  await page.keyboard.press('Escape');
+  const made = () => game(page, (g) => g.rt[33].making >= 0 || g.rt[33].queue.length > 0);
+  expect(await made()).toBe(false);
+  const p = await at(page, 3.5, 3.5);
+  await page.mouse.move(p.x, p.y);
+  await expect.poll(made).toBe(true);
+  expect(await page.evaluate(() => (window as any).store.sel)).toEqual([]); // 누른 것처럼 해도 고르지는 않는다
+});

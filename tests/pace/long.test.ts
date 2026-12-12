@@ -11,9 +11,9 @@ import { clock, report } from './report';
 
 const BOARD = 99;
 /** 수소 하나에 생기는 에너지 (양성자 + 수소). 에너지 증가 노드를 곱한다 */
-const hEnergy = (lv: Levels) => (MAKE_ENERGY.hydrogen ?? 0) * (1 + levelOf(lv, 'energy_hydrogen')) + (MAKE_ENERGY.proton ?? 0) * (1 + levelOf(lv, 'energy_proton'));
+const hEnergy = (lv: Levels) => (MAKE_ENERGY.hydrogen ?? 0) * (1 + levelOf(lv, 'energy_hydrogen')) + (MAKE_ENERGY.proton ?? 0) * (1 + levelOf(lv, 'energy_nucleon'));
 /** 이 봇이 사는 에너지 증가 노드 — 수소 줄에서 에너지가 생기는 둘 */
-const ENERGY_NODES = ['energy_hydrogen', 'energy_proton'];
+const ENERGY_NODES = ['energy_hydrogen', 'energy_nucleon'];
 const warp = (design: Design): Device => ({ kind: 'warp', rot: 0, design });
 
 /** 내부 크기 · 조립 비율마다 1단계 수소 장치. [줄 수, 조립기 쌍] — 칸이 허락하는 가장 많은 줄 */

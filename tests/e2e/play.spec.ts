@@ -20,6 +20,10 @@ async function at(page: Page, x: number, y: number, inner = false) {
 async function click(page: Page, x: number, y: number, inner = false) { const p = await at(page, x, y, inner); await page.mouse.click(p.x, p.y); }
 /** 스페이스를 누른 채 끌면 이어서 놓는다 */
 async function fillDrag(page: Page, a: [number, number], b: [number, number], inner = false) { await page.keyboard.down('Space'); await drag(page, a, b, inner); await page.keyboard.up('Space'); }
+/** 떠 있는 첫 발견 카드를 모두 닫는다 (연출은 건너뛴 것으로) */
+async function closeCards(page: Page) {
+  while (await page.getByTestId('discovery').count()) { await page.evaluate(() => { (window as any).store.foundSkip = true; }); await page.keyboard.press('Enter'); }
+}
 async function menu(page: Page, x: number, y: number) { const p = await at(page, x, y); await page.mouse.click(p.x, p.y, { button: 'right' }); }
 async function drag(page: Page, a: [number, number], b: [number, number], inner = false) {
   const p = await at(page, ...a, inner), q = await at(page, ...b, inner);
@@ -40,8 +44,25 @@ test('초반 시나리오: 새 게임을 안내대로 끝까지 따라간다', a
   await expect(page.locator('.tools')).toHaveCount(0);
   await expect(guide).toContainText('양성자가 된다');
   const said = new Set<string>();
+  const card = page.getByTestId('discovery');
+  let first = true;
   // 떠다니는 쿼크를 쫓아 잡아 넣는다. 조립 중이라 자리가 없으면 다시 해 본다
   await expect.poll(async () => {
+    if (first && await card.count()) {
+      // 첫 양성자: 발견 카드. 뜬 직후 입력은 무시, 연출 중 입력은 건너뛰기, 그다음이 계속
+      first = false;
+      await expect(card).toContainText('양성자');
+      await expect(card).toContainText('발견 1 / 19');
+      await expect(card).toContainText('양성자를 만들 때마다 에너지 +1');
+      await page.keyboard.press('Enter');
+      await expect(card).toHaveCount(1);
+      await page.waitForTimeout(700);
+      await page.keyboard.press('Enter');
+      await expect(card).toHaveClass(/skip/);
+      await page.keyboard.press('Enter');
+      await expect(card).toHaveCount(0);
+    }
+    await closeCards(page);
     const left = await game(page, (g) => {
       // 두 번째 묶음만 중성자다
       const slots = g.rt[45].slots, ups = g.wave === 2 ? 1 : 2, want = slots.filter((r: string) => r === 'up_quark').length < ups ? 'up_quark' : 'down_quark';
@@ -341,4 +362,34 @@ test('클릭 강화 자동화: 마우스를 올려 둔 수동 생성기가 저�
   await page.mouse.move(p.x, p.y);
   await expect.poll(made).toBe(true);
   expect(await page.evaluate(() => (window as any).store.sel)).toEqual([]); // 누른 것처럼 해도 고르지는 않는다
+});
+
+test('첫 발견 카드: 줄을 서서 하나씩, 도감에서 보기와 다시 보기', async ({ page }) => {
+  await open(page, 'discovery');
+  const card = page.getByTestId('discovery');
+  await expect(card).toContainText('탄소');
+  await expect(card).toContainText('발견 8 / 19');
+  await expect(card).toContainText('다음 발견');
+  await expect(card).toContainText('이 게임의 조합: 헬륨 3');
+  // 시뮬레이션은 멈추지 않는다
+  const t = await game(page, (g) => g.time);
+  await expect.poll(() => game(page, (g) => g.time)).toBeGreaterThan(t);
+  await page.waitForTimeout(1700);
+  await card.locator('.go').click();
+  await expect(card).toContainText('발견 9 / 19');
+  // 도감에서 보기: 도감이 열리고 그 칸을 가리킨다. 남은 카드는 그 위에 뜬다
+  await page.waitForTimeout(1700);
+  const name = await card.locator('h1').textContent();
+  await page.keyboard.press('e');
+  await expect(page.getByTestId('elements')).toBeVisible();
+  await expect(page.locator('.detail h2')).toContainText(name!);
+  await closeCards(page);
+  await expect(card).toHaveCount(0);
+  // 발견한 칸을 누르면 카드를 다시 본다 (연출 없이)
+  await page.locator('[data-element=carbon]').click();
+  await expect(card).toContainText('탄소');
+  await expect(card).toHaveClass(/skip/);
+  await page.keyboard.press('Enter');
+  await expect(card).toHaveCount(0);
+  await expect(page.getByTestId('elements')).toBeVisible();
 });

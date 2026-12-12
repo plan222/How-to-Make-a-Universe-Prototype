@@ -1,5 +1,6 @@
 import { useEffect, useReducer } from 'preact/hooks';
-import { KIND_NAME, RES_NAME, isManualGen, type BasicKind } from '../core/data';
+import { KIND_NAME, isManualGen, type BasicKind, type Made, type Res } from '../core/data';
+import { isMade } from '../core/discoveries';
 import type { Device } from '../core/design';
 import * as E from '../core/edit';
 import { fmt, type Notation } from '../core/format';
@@ -35,6 +36,9 @@ function loadSettings(): Settings {
 /** 팝업 버튼으로 들어가는 상태. 다음에 누르는 칸이 대상이다 */
 export type Mode = { kind: 'link'; from: number[] } | { kind: 'move'; cell: number };
 
+/** 카드가 뜬 뒤 닫기 입력을 받지 않는 시간 · 연출 전체 시간 (ms) */
+export const FOUND_LOCK = 600, FOUND_SHOW = 1600;
+
 export class Store {
   game: Game;
   settings = loadSettings();
@@ -58,6 +62,14 @@ export class Store {
   bpTarget: { place: E.Place; cell: number } | null = null;
   dialog: Dialog | null = null;
   toasts: Toast[] = [];
+  /** 첫 발견 카드 줄. 맨 앞이 지금 보이는 카드 (UI 8.1) */
+  found: Made[] = [];
+  /** 지금 카드가 뜬 시각(performance.now) */
+  foundAt = 0;
+  /** 연출을 건너뛰었거나 도감에서 다시 보는 중이면 완성된 모습으로 */
+  foundSkip = false;
+  /** 도감을 열 때 처음 가리킬 칸 */
+  codexFocus: Res | null = null;
   floats: Float[] = [];
   /** 켜진 뒤 새로 나타나는 UI 에만 등장 연출을 쓴다 */
   booted = false;
@@ -120,7 +132,7 @@ export class Store {
     this.game.events = [];
     for (const e of ev) {
       if (e.type === 'unlock') { const n = NODE[e.node], l = levelOf(this.game.levels, e.node); this.toast(`해금: ${n.name}${n.maxLevel > 1 ? ` Lv.${l}` : ''}`); }
-      else if (e.type === 'register') { if (e.res !== 'up_quark' && e.res !== 'down_quark' && e.res !== 'electron') this.toast(`처음 만들었다: ${RES_NAME[e.res]}`); }
+      else if (e.type === 'register') { if (isMade(e.res)) this.showFound(e.res); }
       else if (e.type === 'made') { if (e.energy > 0) this.floats.push({ cell: e.cell, text: `+${e.energy}`, born: performance.now(), color: '#ffd84a' }); }
       else if (e.type === 'boost') this.floats.push({ cell: e.cell, text: `−${Math.round(e.amount * 100) / 100}초`, born: performance.now(), color: '#9fd0ff' });
       else if (e.type === 'surge') this.floats.push({ cell: e.cell, text: `×${e.mult} · ${e.seconds}초`, born: performance.now(), color: '#ffc861' });
@@ -128,6 +140,30 @@ export class Store {
       else if (e.type === 'outdated') this.toast(`${e.name}: 구버전 ${fmt(e.count)}개`);
       else if (e.type === 'ending') { this.closeAll(); this.screen = 'ending'; this.save(); }
     }
+  }
+
+  /** 첫 발견 카드를 줄에 세운다. replay 면 도감에서 다시 보는 것이라 연출 없이 맨 앞에 */
+  showFound(r: Made, replay = false) {
+    if (replay) { this.found = [r, ...this.found.filter((x) => x !== r)]; this.foundAt = performance.now(); this.foundSkip = true; }
+    else if (!this.found.includes(r)) {
+      if (!this.found.length) { this.foundAt = performance.now(); this.foundSkip = false; }
+      this.found = [...this.found, r];
+    }
+    this.notify();
+  }
+  /** 카드에 들어온 입력. 뜬 뒤 0.6초는 받지 않고(판을 누르던 손이 닫지 않게), 연출 중 첫 입력은 건너뛰기다 */
+  foundInput(act: 'continue' | 'codex') {
+    const r = this.found[0];
+    if (!r) return;
+    const t = performance.now() - this.foundAt;
+    if (!this.foundSkip) {
+      if (t < FOUND_LOCK) return;
+      if (t < FOUND_SHOW) { this.foundSkip = true; this.notify(); return; }
+    }
+    this.found = this.found.slice(1);
+    this.foundAt = performance.now(); this.foundSkip = false;
+    if (act === 'codex') { this.screen = 'elements'; this.codexFocus = r; }
+    this.notify();
   }
 
   get place(): E.Place { return this.open ?? this.main; }

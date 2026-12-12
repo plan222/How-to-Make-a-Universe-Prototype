@@ -9,9 +9,18 @@ import { TreeScreen } from './TreeScreen';
 import { WarpWindow } from './WarpWindow';
 import { BlueprintPicker, DialogBox, ElementsScreen, Ending, SettingsModal, StarModal, Toasts } from './screens';
 import { px } from './px';
+import { DiscoveryCard } from './Discovery';
 
 function onKey(e: KeyboardEvent) {
   const s = store, el = e.target as HTMLElement;
+  // 첫 발견 카드가 떠 있으면 카드만 키를 받는다
+  if (s.found.length && !s.dialog) {
+    e.preventDefault();
+    if (e.repeat) return;
+    if (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space' || e.key === 'Escape') s.foundInput('continue');
+    else if (e.code === 'KeyE' && s.has('manual_quark_generator')) s.foundInput('codex');
+    return;
+  }
   if (e.code === 'Space' && !el.matches?.('input, textarea')) { e.preventDefault(); s.keepPlacing = true; return; }
   if (e.key === 'Escape') { e.preventDefault(); s.escape(); return; }
   if (el.matches?.('input:not([type=radio]):not([type=checkbox])') || s.dialog || s.screen === 'ending') return;
@@ -69,6 +78,7 @@ export function App() {
       {s.screen === 'settings' && <SettingsModal />}
       {s.screen === 'blueprints' && <BlueprintPicker />}
       {s.screen === 'ending' && <Ending />}
+      <DiscoveryCard />
       <Toasts />
       <DialogBox />
     </main>

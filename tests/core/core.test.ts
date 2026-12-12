@@ -2,7 +2,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { analyze, evaluate, type Env } from '../../src/core/analysis';
-import { BASE_STATS, ELEMENTS, chainEnergy, energyOf, type Stats } from '../../src/core/data';
+import { BASE_STATS, ELEMENTS, MADE, chainEnergy, energyOf, type Stats } from '../../src/core/data';
+import { DISCOVERIES, discoveryLines, recipeLine } from '../../src/core/discoveries';
 import { RESULT, expandDesign, intern, links, price, supplyId, type Device } from '../../src/core/design';
 import { fmt } from '../../src/core/format';
 import { autoTap, boost, buyNode, makeTime, pending, dropLoose, emptyStore, makeGame, newGame, nodeState, startMaking, storeTotal, tick, type Game } from '../../src/core/game';
@@ -405,6 +406,29 @@ describe('초반 시나리오 (PRD 10.1)', () => {
     const o = JSON.parse(serialize(SCENARIOS.connect.make()));
     o.levels = { ...o.levels, energy_proton: 3, energy_neutron: 1 };
     expect(deserialize(JSON.stringify(o)).levels.energy_nucleon).toBe(3);
+  });
+  it('첫 발견: 핵자 · 원소 19종 모두 카드가 있고, 할 수 있는 것은 게임 데이터에서 만든다', () => {
+    expect(Object.keys(DISCOVERIES).sort()).toEqual([...MADE].sort());
+    for (const r of MADE) {
+      const d = DISCOVERIES[r];
+      expect(d.desc.length, r).toBeGreaterThan(40);
+      if (d.z !== undefined) expect([d.p, d.shells!.reduce((a, b) => a + b, 0)], r).toEqual([d.z, d.z]);
+    }
+    const g = makeGame({ ...SCENARIOS.generators.make(), levels: levelsFor('recipe_boron', 'energy_nucleon:2') });
+    expect(discoveryLines(g, 'carbon')[0]).toBe('탄소를 만들 때마다 에너지 +208');
+    expect(discoveryLines(g, 'proton')[0]).toBe('양성자를 만들 때마다 에너지 +3');
+    const h = makeGame({ ...SCENARIOS.generators.make(), levels: levelsFor('recipe_carbon') });
+    expect(discoveryLines(h, 'carbon')).toContain('해금 트리: 질소 · 산소 조합법');
+    expect(discoveryLines(h, 'helium')).toContain('쿼크 · 전자 생산량 업그레이드의 재료');
+    expect(recipeLine('hydrogen')).toBe('양성자 1 + 전자 1');
+  });
+  it('첫 발견 카드는 핵자 · 원소를 처음 만들 때 한 번, 시나리오는 이미 만드는 것을 발견한 채로 연다', () => {
+    const g = SCENARIOS.elements.make();
+    expect(MADE.every((r) => g.registered.includes(r))).toBe(true);
+    const d = SCENARIOS.discovery.make();
+    expect(d.registered).not.toContain('carbon');
+    tick(d, 1);
+    expect(d.events.filter((e) => e.type === 'register').map((e) => (e as { res: string }).res)).toContain('carbon');
   });
   it('첫 공개판 저장을 이어서 할 수 있다', () => {
     const s = JSON.parse(serialize(SCENARIOS.connect.make()));

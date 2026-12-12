@@ -8,6 +8,7 @@ import * as E from '../core/edit';
 import { NODES, levelOf, recipeUnlocked } from '../core/tree';
 import { store, useStore } from '../app/store';
 import { RES_COLOR } from '../render/colors';
+import { isMade } from '../core/discoveries';
 import { recipeText } from './Popup';
 import { DeviceIcon, ResIcon, num } from './bits';
 import { px } from './px';
@@ -43,7 +44,11 @@ const seen = new Set<string>(store.game.registered);
 const Energy = ({ r }: { r: Res }) => <em class="en"><ResIcon res="energy" size={11} />+{num(energyOf(store.game.stats, r))}</em>;
 export function ElementsScreen() {
   useEffect(() => () => store.game.registered.forEach((r) => seen.add(r)), []);
-  const s = useStore(), g = s.game, [hover, setHover] = useState<Res>('hydrogen');
+  const s = useStore(), g = s.game, [hover, setHover] = useState<Res>(s.codexFocus ?? 'hydrogen');
+  // 발견 카드의 "도감에서 보기" 로 왔으면 그 칸을 가리킨다
+  useEffect(() => { if (s.codexFocus) { setHover(s.codexFocus); s.codexFocus = null; } }, [s.codexFocus]);
+  /** 발견한 핵자 · 원소는 누르면 첫 발견 카드를 다시 본다 */
+  const replay = (r: Res) => { if (isMade(r) && g.registered.includes(r)) s.showFound(r, true); };
   const use = nextUse(hover), uses = [...PARTICLES, ...ELEMENTS].filter((r) => r !== hover && RECIPES[r]?.[hover]);
   const made = energyOf(g.stats, hover), chain = chainEnergy(hover, g.stats), raw = !RECIPES[hover], boost = made / (MAKE_ENERGY[hover] || 1);
   return (
@@ -53,7 +58,7 @@ export function ElementsScreen() {
         {ELEMENTS.map((r) => {
           const known = g.registered.includes(r), open = recipeUnlocked(g.levels, r);
           return (
-            <button key={r} data-element={r} class={`el ${known ? 'known' : ''} ${known && !seen.has(r) ? 'fresh' : ''} ${r === 'nitrogen' ? 'side' : ''} ${hover === r ? 'on' : ''}`} style={{ gridColumn: SPOT[r][0], gridRow: SPOT[r][1] + TOP, '--c': RES_COLOR[r] }} onPointerEnter={() => setHover(r)} onFocus={() => setHover(r)}>
+            <button key={r} data-element={r} class={`el ${known ? 'known' : ''} ${known && !seen.has(r) ? 'fresh' : ''} ${r === 'nitrogen' ? 'side' : ''} ${hover === r ? 'on' : ''}`} style={{ gridColumn: SPOT[r][0], gridRow: SPOT[r][1] + TOP, '--c': RES_COLOR[r] }} onPointerEnter={() => setHover(r)} onFocus={() => setHover(r)} onClick={() => replay(r)}>
               <b>{SYMBOL[r]}</b>
               {known ? <><span>{num(owned(g, r))}</span><small>{num(madeRate(g, r))}/초</small></> : <><small class="rc">{recipeText(r)}</small>{!open && <span class="lock" aria-label="잠김"><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><path d="M4 7V5a4 4 0 0 1 8 0v2h1v8H3V7zm2 0h4V5a2 2 0 0 0-4 0z" /></svg></span>}</>}
               <Energy r={r} />
@@ -70,12 +75,12 @@ export function ElementsScreen() {
           {hover === 'nitrogen' && <p>탄소에서 갈라진 곁가지. 사다리를 오르는 데는 쓰이지 않는다</p>}
         </div>
         {PARTICLES.map((r, i) => (
-          <button key={r} data-particle={r} class={`el known ${hover === r ? 'on' : ''}`} style={{ gridColumn: i + 1, gridRow: PART_ROW, '--c': RES_COLOR[r] }} onPointerEnter={() => setHover(r)} onFocus={() => setHover(r)}>
+          <button key={r} data-particle={r} class={`el known ${hover === r ? 'on' : ''}`} style={{ gridColumn: i + 1, gridRow: PART_ROW, '--c': RES_COLOR[r] }} onPointerEnter={() => setHover(r)} onFocus={() => setHover(r)} onClick={() => replay(r)}>
             <b>{SYMBOL[r]}</b><small>{RES_NAME[r]}</small><Energy r={r} />
           </button>
         ))}
       </div>
-      <p class="legend">칸 아래 ⚡ 는 하나 만들 때 생기는 에너지 · 보유량은 공허주머니와 모든 보관함의 합계 · E 닫기</p>
+      <p class="legend">칸 아래 ⚡ 는 하나 만들 때 생기는 에너지 · 발견한 칸을 누르면 발견 카드 · 보유량은 공허주머니와 모든 보관함의 합계 · E 닫기</p>
     </section>
   );
 }

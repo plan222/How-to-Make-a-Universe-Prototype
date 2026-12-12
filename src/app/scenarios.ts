@@ -1,7 +1,7 @@
 // ?scenario=이름 으로 여는 상황들. 실제 저장은 건드리지 않는다.
-import { BASIC_KINDS, ELEMENTS, MAIN_SIZE, RECIPES, RESOURCES, STAR_GOAL, type Kind, type Res } from '../core/data';
+import { BASIC_KINDS, ELEMENTS, MADE, MAIN_SIZE, RECIPES, RESOURCES, STAR_GOAL, type Kind, type Res } from '../core/data';
 import { RESULT, intern, type Design, type Device, type Grid, type Wire } from '../core/design';
-import { makeGame, newGame, newRuntime, type Game } from '../core/game';
+import { madeRate, makeGame, newGame, newRuntime, type Game } from '../core/game';
 import { NODE, NODES, type Levels } from '../core/tree';
 
 /** 칸을 차례로 채우고 조립기 재료를 알아서 잇는 작은 설계 도구 */
@@ -134,7 +134,19 @@ function gallery(): Game {
   return g;
 }
 
-export const SCENARIOS: Record<string, { text: string; make: () => Game }> = {
+/** 판이 이미 만들고 있는 핵자 · 원소는 발견한 것으로 둔다. 열자마자 발견 카드가 쏟아지지 않게 */
+function known(g: Game): Game {
+  for (const r of MADE) if (!g.registered.includes(r) && madeRate(g, r) > 0) g.registered.push(r);
+  return g;
+}
+/** 원소 사다리 판에서 붕소까지만 발견한 상태. 열면 탄소부터 발견 카드가 줄을 선다 */
+function discoveryBoard(): Game {
+  const g = elementBoard();
+  g.registered = MADE.slice(0, MADE.indexOf('carbon'));
+  return g;
+}
+
+const LIST: Record<string, { text: string; make: () => Game }> = {
   start: { text: '새 게임', make: newGame },
   generators: {
     text: '생성기를 놓고 이은 직후 (기초 보관함 전)', make: () => {
@@ -167,4 +179,8 @@ export const SCENARIOS: Record<string, { text: string; make: () => Game }> = {
     },
   },
   gallery: { text: '모든 장치와 상태 모음', make: gallery },
+};
+export const SCENARIOS: Record<string, { text: string; make: () => Game }> = {
+  ...Object.fromEntries(Object.entries(LIST).map(([k, v]) => [k, { ...v, make: () => known(v.make()) }])),
+  discovery: { text: '원소 사다리 판, 탄소부터 첫 발견 카드', make: discoveryBoard },
 };

@@ -239,3 +239,41 @@ small { color: var(--dim); }
 @media (max-height: 860px) { .basics { gap: 3px; } .basics .di, .basics .di img { width: 32px !important; height: 32px !important; } .basics button { font-size: 11px; } .basics em { font-size: 10px; } }
 @media (max-width: 1300px) { .tip { display: none; } }
 @media (prefers-reduced-motion: reduce) { .pulse, .guide, .warp, .reveal, .toast, .full, .el.fresh { animation: none; } .ending .flash { animation: none; } }
+
+/* ── 첫 발견 카드 (UI 8.1). 금색 #D9B96A 는 발견 전용 ── */
+.found-shade { z-index: 80; background: rgba(2, 4, 12, .82); animation: fade .3s both; }
+.found { --gold: #d9b96a; position: relative; display: grid; grid-template-columns: 510px 1fr; width: min(1320px, calc(100vw - 32px)); min-height: min(780px, calc(100vh - 32px));
+  max-height: calc(100vh - 32px); background: linear-gradient(160deg, rgba(14, 22, 50, .98), rgba(8, 12, 30, .98)); border: 1.5px solid rgba(217, 185, 106, .75); border-radius: 22px;
+  box-shadow: 0 30px 90px rgba(0, 0, 0, .6), 0 0 60px rgba(217, 185, 106, .08); overflow: hidden; animation: rise .4s .2s cubic-bezier(.2, .8, .3, 1) both; }
+@keyframes rise { from { opacity: 0; transform: translateY(28px); } }
+.found .pic { display: grid; place-items: center; align-content: center; gap: 26px; border-right: 1px solid rgba(130, 160, 210, .18); background: radial-gradient(circle at 50% 42%, rgba(80, 60, 160, .18), transparent 65%); }
+.found .pic svg { width: min(380px, 30vw); height: auto; overflow: visible; }
+.found .fly { animation: fly 1s calc(.4s + var(--k)) cubic-bezier(.15, .7, .25, 1) both; }
+@keyframes fly { from { transform: translate(var(--dx), var(--dy)); opacity: 0; } 30% { opacity: 1; } }
+.found .glow { opacity: 0; animation: flash .5s 1.3s ease-out; }
+@keyframes flash { 0% { opacity: 0; } 25% { opacity: .55; } 100% { opacity: 0; } }
+.found .shell, .found .gluon { animation: fade .6s .35s both; }
+.found .chips { display: flex; gap: 10px; animation: fade .4s 1.3s both; }
+.found .chips span { padding: 5px 12px; border-radius: 999px; font-size: 15px; font-weight: 600; color: #f2f5ff; background: color-mix(in srgb, var(--c) 28%, transparent); border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); }
+.found .txt { padding: 52px 64px 48px; display: flex; flex-direction: column; gap: 14px; overflow: auto; }
+.found .t { animation: up .45s both; }
+.found .t:nth-child(1) { animation-delay: .5s; } .found .t:nth-child(2) { animation-delay: .8s; } .found .t:nth-child(3) { animation-delay: .95s; }
+.found .t:nth-child(4) { animation-delay: 1.05s; } .found .t:nth-child(5) { animation-delay: 1.15s; } .found .t:nth-child(6) { animation-delay: 1.25s; }
+.found .t:nth-child(7) { animation-delay: 1.35s; } .found .t:nth-child(8) { animation-delay: 1.45s; }
+@keyframes up { from { opacity: 0; transform: translateY(10px); } }
+.found .head { display: flex; align-items: center; gap: 14px; color: var(--gold); font-size: 17px; letter-spacing: .25em; }
+.found .head i { width: 48px; height: 1.5px; background: var(--gold); }
+.found .head span { margin-left: auto; color: #a9b8d8; font-size: 15px; letter-spacing: 0; }
+.found h1 { font: 700 76px/1.1 "AppleMyungjo", "Nanum Myeongjo", "Batang", serif; color: #fff4dc; margin: 2px 0 -4px; }
+.found .sub { font-size: 21px; color: #b9c6e4; }
+.found .combo { font-size: 15px; color: #8fa0c4; margin-top: -8px; }
+.found .desc { font-size: 21px; line-height: 1.65; color: #eef2ff; max-width: 40em; }
+.found .hist { font-size: 16px; color: rgba(217, 185, 106, .8); }
+.found .can { border: 1px solid rgba(130, 160, 210, .3); border-radius: 12px; padding: 16px 20px; background: rgba(20, 32, 70, .45); font-size: 16px; line-height: 1.7; color: #dfe6f8; }
+.found .can b { display: block; color: var(--gold); font-size: 16px; }
+.found .acts { margin-top: auto; padding: 20px 0 0; display: flex; gap: 14px; justify-content: flex-start; }
+.found .acts button { padding: 14px 26px; font-size: 17px; border-radius: 10px; }
+.found .acts .go { background: rgba(217, 185, 106, .2); border-color: var(--gold); color: #fff0c8; font-weight: 700; }
+/* 건너뛰기 · 도감에서 다시 보기: 연출 없이 완성된 모습 */
+.found-shade.skip, .found-shade.skip * { animation-duration: 0s !important; animation-delay: 0s !important; }
+.found-shade.skip .glow { animation: none; }

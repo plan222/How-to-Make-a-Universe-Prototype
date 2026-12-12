@@ -44,7 +44,7 @@ export type GameEvent =
   | { type: 'register'; res: Res }
   | { type: 'made'; cell: number; res: Res; energy: number }
   | { type: 'boost'; cell: number; amount: number }
-  | { type: 'burst'; cell: number; seconds: number; energy: number }
+  | { type: 'burst'; cell: number; seconds: number; energy: number; res: Res | null; amount: number }
   | { type: 'voidFull' }
   | { type: 'outdated'; name: string; count: number }
   | { type: 'ending' };
@@ -248,7 +248,8 @@ function burst(g: Game, cell: number): boolean {
   rt.star += fx.star * k;
   for (const l of outs) pour(g, l.to, l.port, l.res!, l.flow * k);
   g.clickWait = CLICK_INTERVAL;
-  g.events.push({ type: 'burst', cell, seconds: k, energy: fx.energy * k });
+  const out = g.last.cells[cell]?.out;
+  g.events.push({ type: 'burst', cell, seconds: k, energy: fx.energy * k, res: out?.res ?? null, amount: (out?.rate ?? 0) * k });
   return true;
 }
 /** 한꺼번에 넣는다. 자리가 정해진 곳은 넘치는 만큼 버린다 */

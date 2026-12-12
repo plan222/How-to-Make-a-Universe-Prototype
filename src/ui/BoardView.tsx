@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'preact/hooks';
-import { BASIC_STORAGE_CAP, SYMBOL, isManual, isManualGen } from '../core/data';
+import { BASIC_STORAGE_CAP, GEN_RES, SYMBOL, isManual, isManualGen, type Res } from '../core/data';
 import { RESULT, fits, hasOutput, inPorts, links, portSide, supplyId, type Design, type Grid } from '../core/design';
 import { starPercent } from '../core/analysis';
 import * as E from '../core/edit';
@@ -331,6 +331,22 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
       ctx.strokeStyle = `rgba(190,220,255,${(1 - k) * 0.95})`; ctx.lineWidth = 0.035;
       ctx.beginPath(); ctx.roundRect((i % size) - o + 0.04, Math.floor(i / size) - o + 0.04, 0.92 + o * 2, 0.92 + o * 2, 0.16); ctx.stroke();
     }
+    // 초당 생산량: 자동 장치 칸 아래쪽 테두리에 꼬리표. 칸 크기와 상관없이 같은 픽셀 크기. 내보내지 못하면 빨간 "멈춤"
+    gr.cells.forEach((c, i) => {
+      if (!c) return;
+      const st = res.cells[i], want: Res | null | undefined = c.kind === 'assembler' ? c.recipe : c.kind === 'void_out' ? c.res : c.kind === 'warp' ? st?.out?.res ?? analysisOf(g, c.design!).outRes : GEN_RES[c.kind];
+      if (!want || isManual(c.kind)) return;
+      const rate = st?.out?.rate ?? 0, stop = !(rate > 1e-12);
+      const u = 1 / cell, cx = (i % size) + 0.5, cy = Math.floor(i / size) + 0.965;
+      const label = stop ? '멈춤' : fmt(rate, store.settings.notation), fh = 12 * u;
+      ctx.font = '700 100px "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif';
+      const tw = (ctx.measureText(label).width / 100) * fh, dot = 3.5 * u, pad = 7 * u, gap = 5 * u, h = 18 * u;
+      const w = pad * 2 + dot * 2 + gap + tw, x0 = cx - w / 2, color = RES_COLOR[want];
+      ctx.fillStyle = 'rgba(8,14,30,.94)'; ctx.strokeStyle = stop ? '#ff6b78' : 'rgba(130,160,210,.35)'; ctx.lineWidth = (stop ? 1.5 : 1) * u;
+      ctx.beginPath(); ctx.roundRect(x0, cy - h / 2, w, h, h / 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x0 + pad + dot, cy, dot, 0, Math.PI * 2); ctx.fill();
+      text(label, x0 + pad + dot * 2 + gap + tw / 2, cy, fh, stop ? '#ff8f99' : '#e8f2ff');
+    });
     // 생산 대기: 칸 위쪽 테두리에 띠. 막대는 만드는 중인 것의 진행, 숫자는 그 뒤에 기다리는 수.
     // 칸 크기와 상관없이 같은 픽셀 크기로 그린다. 쉬면 숨기고, 대기열이 가득이면 테두리가 금색
     if (main) g.main.cells.forEach((c, i) => {

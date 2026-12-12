@@ -85,7 +85,7 @@ export function DiscoveryCard() {
     <div class={`shade top-most found-shade ${s.foundSkip ? 'skip' : ''}`} data-testid="discovery" onPointerDown={(e) => { if (e.target === e.currentTarget) s.foundInput('continue'); }}>
       <div class="found" key={`${r}-${s.foundAt}`}>
         <div class="pic">
-          <svg viewBox="0 0 400 400" width="380" height="380">
+          <svg viewBox="0 0 400 400" width="270" height="270">
             <defs>
               {[...new Set([...MADE.map((x) => RES_COLOR[x]), RES_COLOR.up_quark, RES_COLOR.down_quark, RES_COLOR.electron])].map((c) => <Grad key={c} c={c} />)}
               <radialGradient id="clump" cx="38%" cy="34%" r="70%"><stop offset="0" stop-color="#ffb3b8" /><stop offset=".45" stop-color={RES_COLOR.proton} /><stop offset="1" stop-color={RES_COLOR.neutron} /></radialGradient>

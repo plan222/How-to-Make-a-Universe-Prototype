@@ -12,6 +12,7 @@ import { px } from './px';
 
 function onKey(e: KeyboardEvent) {
   const s = store, el = e.target as HTMLElement;
+  if (e.code === 'Space' && !el.matches?.('input, textarea')) { e.preventDefault(); s.keepPlacing = true; return; }
   if (e.key === 'Escape') { e.preventDefault(); s.escape(); return; }
   if (el.matches?.('input:not([type=radio]):not([type=checkbox])') || s.dialog || s.screen === 'ending') return;
   const mod = e.metaKey || e.ctrlKey;
@@ -49,7 +50,11 @@ function onKey(e: KeyboardEvent) {
 
 export function App() {
   const s = useStore(), l = useLayout();
-  useEffect(() => { addEventListener('keydown', onKey); return () => removeEventListener('keydown', onKey); }, []);
+  useEffect(() => {
+    const release = (e: KeyboardEvent | FocusEvent) => { if (!('code' in e) || e.code === 'Space') store.keepPlacing = false; };
+    addEventListener('keydown', onKey); addEventListener('keyup', release); addEventListener('blur', release);
+    return () => { removeEventListener('keydown', onKey); removeEventListener('keyup', release); removeEventListener('blur', release); };
+  }, []);
   return (
     <main onPointerDown={(e) => { if (e.target === e.currentTarget && s.open) s.closeAll(); }}>
       <div class={`field ${s.open ? 'behind' : ''}`} style={px({ left: l.x, top: l.y })}><BoardView key={l.cell} main cell={l.cell} margin={MAIN_MARGIN} /></div>

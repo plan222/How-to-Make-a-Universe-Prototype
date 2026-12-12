@@ -18,6 +18,8 @@ async function at(page: Page, x: number, y: number, inner = false) {
   return { x: b.x + (x + m) * c, y: b.y + (y + m) * c };
 }
 async function click(page: Page, x: number, y: number, inner = false) { const p = await at(page, x, y, inner); await page.mouse.click(p.x, p.y); }
+/** 스페이스를 누른 채 끌면 이어서 놓는다 */
+async function fillDrag(page: Page, a: [number, number], b: [number, number], inner = false) { await page.keyboard.down('Space'); await drag(page, a, b, inner); await page.keyboard.up('Space'); }
 async function menu(page: Page, x: number, y: number) { const p = await at(page, x, y); await page.mouse.click(p.x, p.y, { button: 'right' }); }
 async function drag(page: Page, a: [number, number], b: [number, number], inner = false) {
   const p = await at(page, ...a, inner), q = await at(page, ...b, inner);
@@ -147,7 +149,7 @@ test('펼침 창과 여러 장치도 버튼으로 잇는다', async ({ page }) =
   await warpTier(page, 2); await click(page, 4.5, 6.5); await page.keyboard.press('Escape');
   const p = await at(page, 4.5, 6.5);
   await page.mouse.dblclick(p.x, p.y); await settled(page);
-  await page.locator('.bp .pick').click(); await drag(page, [0.5, 0.5], [1.5, 0.5], true); await page.keyboard.press('Escape');
+  await page.locator('.bp .pick').click(); await fillDrag(page, [0.5, 0.5], [1.5, 0.5], true); await page.keyboard.press('Escape');
   await drag(page, [0.2, 0.2], [1.8, 0.8], true);
   await page.getByRole('button', { name: '출력 한꺼번에 연결하기' }).click();
   await click(page, 3.42, 1.5, true);
@@ -163,8 +165,16 @@ test('구간 3: 자동 수소 줄을 복제하지 않고 손으로 깐다', asyn
   await page.locator('[data-expand=up]').click(); await page.locator('[data-variant=gen_up]').click();
   await page.keyboard.press('Escape');
   const before = await game(page, (g) => g.last.fx.energy);
+  // 그냥 끌면 하나만 놓고 배치가 끝난다
   await page.locator('[data-kind=gen_up]').click();
   await drag(page, [0.5, 5.5], [1.5, 5.5]);
+  expect(await game(page, (g) => [g.main.cells[50]?.kind, g.main.cells[51]])).toEqual(['gen_up', null]);
+  expect(await page.evaluate(() => (window as any).store.tool)).toBe('select');
+  // 스페이스를 누른 채면 이어서 놓는다
+  await page.locator('[data-kind=gen_up]').click();
+  await fillDrag(page, [1.5, 5.5], [2.5, 5.5]);
+  expect(await page.evaluate(() => (window as any).store.tool)).toBe('place');
+  await page.keyboard.press('x'); await click(page, 2.5, 5.5);
   await page.locator('[data-kind=gen_down]').click(); await click(page, 0.5, 6.5);
   await page.locator('[data-kind=assembler]').click(); await click(page, 4.5, 5.5);
   await page.locator('[data-kind=void_in]').click(); await click(page, 6.5, 5.5);
@@ -210,7 +220,7 @@ test('구간 4: PRD 6.9 예시 1 을 만들어 청사진으로 저장하고, 놓
   await expect(page.getByTestId('warp')).toHaveCount(0);
 
   await page.locator('.bp .pick').click();
-  await drag(page, [0.5, 0.5], [2.5, 0.5]);
+  await fillDrag(page, [0.5, 0.5], [2.5, 0.5]);
   expect(await game(page, (g) => g.main.cells.filter((x: any) => x?.bp === 1).length)).toBe(4);
   await page.keyboard.press('Escape');
   await page.mouse.dblclick(c.x, c.y);
@@ -246,7 +256,7 @@ test('구간 4: PRD 6.9 예시 1 을 만들어 청사진으로 저장하고, 놓
   await page.mouse.dblclick(e.x, e.y);
   await settled(page);
   await page.locator('.bp .pick').click();
-  await drag(page, [0.5, 0.5], [2.5, 0.5], true);
+  await fillDrag(page, [0.5, 0.5], [2.5, 0.5], true);
   await page.getByRole('button', { name: '남은 출력 → 결과' }).click();
   await expect(page.locator('.sum')).toContainText('3/초');
   await page.keyboard.press('Escape');

@@ -41,6 +41,8 @@ export class Store {
   tool: Tool = 'select';
   mode: Mode | null = null;
   placing: Device | null = null;
+  /** 스페이스를 누르고 있는 동안은 놓아도 배치가 끝나지 않는다 */
+  keepPlacing = false;
   clip: E.Clip | null = null;
   pasting = false;
   open: E.Place | null = null;

@@ -18,6 +18,8 @@ interface Drag {
   loose?: Loose;
   from: Pt; now: Pt; moved: boolean;
   cell: number; index: number; done: Set<number>; warned: boolean;
+  /** 이번 끌기에서 놓은 수 */
+  placed?: number;
 }
 const images = new Map<string, HTMLImageElement>();
 function image(url: string) {
@@ -95,8 +97,11 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
   };
   const fill = (d: Drag, i: number) => {
     if (i < 0 || d.done.has(i) || !store.placing) return;
+    // 스페이스를 누르고 있지 않으면 하나만 놓는다
+    if (!store.keepPlacing && d.placed) return;
     d.done.add(i);
     const f = E.place(store.game, place(), i, store.placing);
+    if (!f) d.placed = (d.placed ?? 0) + 1;
     if (f && !(f === 'occupied' && d.done.size > 1) && !d.warned) { d.warned = true; store.fail(f); }
     store.notify();
   };
@@ -168,6 +173,8 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
     const d = drag.current, g = store.game;
     drag.current = null;
     if (!d) return;
+    // 하나 놓으면 배치를 끝낸다. 스페이스를 누른 채면 이어서 놓는다
+    if (d.kind === 'fill' && d.placed && !store.keepPlacing) { store.setTool('select'); return; }
     const p = pos(e), i = cellAt(p);
     d.now = p;
     const refused = '지금은 그 재료가 들어갈 자리가 없다';

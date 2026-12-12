@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'preact/hooks';
-import { BASIC_KINDS, KIND_NAME, MAX_TIER, PRICE, RES_NAME, type BasicKind, type Res } from '../core/data';
+import { KIND_NAME, MAX_TIER, PRICE, RES_NAME, type BasicKind, type Res } from '../core/data';
 import { starPercent } from '../core/analysis';
 import { price, type Device } from '../core/design';
 import * as E from '../core/edit';
@@ -42,30 +42,81 @@ export function TopBar() {
   );
 }
 
-export const basicDevices = (g: Game): Device[] => BASIC_KINDS.filter((k) => kindUnlocked(g.levels, k)).map((kind) => ({ kind, rot: 0 }));
+/** 기본 장치 카드. 자동 · 수동이 다 있는 것은 한 카드에 묶고, 모서리 ▾ 로 고른다 */
+const CARDS: { id: string; kinds: BasicKind[] }[] = [
+  { id: 'up', kinds: ['gen_up', 'manual_up'] }, { id: 'down', kinds: ['gen_down', 'manual_down'] }, { id: 'electron', kinds: ['gen_electron', 'manual_electron'] },
+  { id: 'asm', kinds: ['assembler', 'manual_assembler'] }, { id: 'manual_storage', kinds: ['manual_storage'] }, { id: 'void_in', kinds: ['void_in'] },
+  { id: 'void_out', kinds: ['void_out'] }, { id: 'storage', kinds: ['storage'] }, { id: 'star', kinds: ['star'] },
+];
+export interface CardView { id: string; options: Device[]; cur: Device }
+/** 지금 보이는 카드. 기본은 자동(해금했으면), 공간 왜곡 장치는 가장 높은 단계 */
+export function cards(s: Store): CardView[] {
+  const g = s.game, out: CardView[] = [];
+  for (const c of CARDS) {
+    const options = c.kinds.filter((k) => kindUnlocked(g.levels, k)).map((kind): Device => ({ kind, rot: 0 }));
+    if (options.length) out.push({ id: c.id, options, cur: options.find((o) => o.kind === s.cardPick[c.id]) ?? options[0] });
+  }
+  if (s.tier > 0) {
+    const options = Array.from({ length: s.tier }, (_, i) => E.blankWarp(g, i + 1));
+    out.push({ id: 'warp', options, cur: options[Math.min(Number(s.cardPick.warp ?? s.tier), s.tier) - 1] });
+  }
+  return out;
+}
+const same = (a: Device, b: Device | null) => !!b && a.kind === b.kind && (a.kind !== 'warp' || (!b.bp && b.design?.tier === a.design!.tier));
+function choose(s: Store, c: CardView, d: Device) {
+  s.cardPick[c.id] = d.kind === 'warp' ? d.design!.tier : d.kind;
+  if (s.usable(d)) s.pick(d); else s.fail('tier');
+}
+/** 숫자 키: 그 카드를 든다. 이미 들고 있으면 다음 종류(자동 ↔ 수동, 단계)로 바꾼다 */
+export function pressCard(s: Store, n: number) {
+  const c = cards(s)[n];
+  if (!c) return;
+  const holding = s.tool === 'place' && c.options.findIndex((o) => same(o, s.placing));
+  choose(s, c, holding !== false && holding >= 0 ? c.options[(holding + 1) % c.options.length] : c.cur);
+}
+export const firstCard = (s: Store) => cards(s)[0]?.cur;
+const variantText = (g: Game, d: Device) => d.kind === 'warp' ? `${d.design!.tier}단계`
+  : d.kind.startsWith('gen_') ? `자동 · 초당 ${num(d.kind === 'gen_electron' ? g.stats.electron_production : g.stats.quark_production)}개`
+  : d.kind === 'assembler' ? '자동 · 조합법' : d.kind === 'manual_assembler' ? '수동 · 클릭' : '수동 · 클릭';
 
 export function Palette() {
   const s = useStore(), g = s.game;
+  const [tip, setTip] = useState<{ kind: BasicKind; idx: number; x: number; y: number } | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
   if (!s.showPalette) return null;
   const stored = (Object.entries(g.void) as [Res, number][]).filter(([, v]) => v >= 0.5);
-  const [tip, setTip] = useState<{ kind: BasicKind; idx: number; x: number; y: number } | null>(null);
+  const cost = (d: Device) => (E.isFree(g, s.place, d) || !E.isReal(s.place) ? 0 : price(d));
   return (
     <>
     <Reveal class="palette panel">
       <h3>기본 장치</h3>
       <div class="basics">
-        {basicDevices(g).map((d, i) => {
-          const free = E.isFree(g, s.place, d), p = free || !E.isReal(s.place) ? 0 : PRICE[d.kind as BasicKind];
+        {cards(s).map((c, i) => {
+          const d = c.cur, p = cost(d), col = i % 3, warp = c.id === 'warp';
+          const holding = s.tool === 'place' && c.options.some((o) => same(o, s.placing));
           return (
-            <button key={d.kind} class={`${s.tool === 'place' && s.placing?.kind === d.kind ? 'on' : ''} ${s.usable(d) ? '' : 'off'} ${pulse(s, d.kind)} ${p > g.energy ? 'poor' : ''}`}
-              aria-label={KIND_NAME[d.kind]} data-kind={d.kind} disabled={!s.usable(d)} onClick={() => s.pick(d)}
-              onPointerEnter={(e) => { const r = e.currentTarget.getBoundingClientRect(); setTip({ kind: d.kind as BasicKind, idx: i, x: r.right, y: r.top }); }} onPointerLeave={() => setTip(null)}>
-              <DeviceIcon d={d} size={42} /><em>{KIND_NAME[d.kind]}</em><span>{p ? num(p) : '무료'}</span>{i < 9 && <kbd>{i + 1}</kbd>}
-            </button>
+            <div key={c.id} class="card">
+              <button class={`${holding ? 'on' : ''} ${s.usable(d) ? '' : 'off'} ${c.options.some((o) => pulse(s, o.kind)) ? 'pulse' : ''} ${p > g.energy ? 'poor' : ''}`}
+                aria-label={KIND_NAME[d.kind]} data-kind={d.kind} data-card={c.id} disabled={!s.usable(d)} onClick={() => { setOpen(null); choose(s, c, d); }}
+                onPointerEnter={(e) => { if (warp) return; const r = e.currentTarget.getBoundingClientRect(); setTip({ kind: d.kind as BasicKind, idx: i, x: r.right, y: r.top }); }} onPointerLeave={() => setTip(null)}>
+                <DeviceIcon d={d} size={42} /><em>{warp ? `공간 왜곡 장치 ${d.design!.tier}단계` : KIND_NAME[d.kind]}</em><span>{p ? num(p) : '무료'}</span>{i < 9 && <kbd>{i + 1}</kbd>}
+              </button>
+              {c.options.length > 1 && <button class={`more ${open === c.id ? 'on' : ''}`} data-expand={c.id} aria-label="다른 종류 고르기" title="다른 종류 고르기" onClick={() => { setTip(null); setOpen(open === c.id ? null : c.id); }}>▾</button>}
+              {open === c.id && (
+                <div class={`variants ${warp ? 'tiers' : ''}`} style={warp ? { width: 'calc(300% + 10px)', left: `calc(${-col} * (100% + 5px))` } : { width: 'calc(200% + 5px)', left: col === 2 ? 'calc(-100% - 5px)' : '0' }}>
+                  {c.options.map((o) => (
+                    <button key={o.kind + (o.design?.tier ?? '')} class={same(o, c.cur) ? 'on' : ''} disabled={!s.usable(o)} data-variant={o.kind} data-tier={warp ? o.design!.tier : undefined}
+                      onClick={() => { setOpen(null); choose(s, c, o); }}>
+                      {!warp && <DeviceIcon d={o} size={30} />}<b>{variantText(g, o)}</b><span>{cost(o) ? num(cost(o)) : '무료'}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           );
         })}
       </div>
-      {s.tier > 0 && <Reveal class="mine"><h3>내 청사진</h3><Blueprints /><Blank /></Reveal>}
+      {s.tier > 0 && <Reveal class="mine"><h3>내 청사진</h3><Blueprints /></Reveal>}
       {s.has('void_pouch') && (
         <Reveal class="void">
           <h3>공허주머니 <small>{num(voidTotal(g))} / {num(g.stats.void_capacity)}</small></h3>
@@ -121,17 +172,6 @@ function Blueprints() {
     </div>
   );
 }
-function Blank() {
-  const s = useStore(), tiers = Array.from({ length: s.tier }, (_, i) => i + 1);
-  const cur = s.placing?.kind === 'warp' && !s.placing.bp ? s.placing.design!.tier : 0;
-  return (
-    <div class="blank">
-      <span>+ 빈 공간 왜곡 장치</span>
-      <div>{tiers.map((t) => { const d = E.blankWarp(s.game, t); return <button key={t} class={cur === t ? 'on' : ''} disabled={!s.usable(d)} title={`${t}단계 · 비용 ${t * 100}`} data-tier={t} onClick={() => s.pick(d)}>{t}</button>; })}</div>
-    </div>
-  );
-}
-
 export function Toolbar() {
   const s = useStore();
   const tool = (t: Tool, name: string, key: string, go?: () => void) => <button class={s.tool === t && !s.pasting ? 'on' : ''} data-tool={t} onClick={go ?? (() => s.setTool(t))}>{name}<kbd>{key}</kbd></button>;
@@ -140,7 +180,7 @@ export function Toolbar() {
       {s.showPalette && (
         <Reveal from="bottom" class="tools panel">
           {tool('select', s.tier > 0 ? '선택' : '고르기', 'V')}
-          {tool('place', '배치', 'B', () => s.pick(s.placing ?? basicDevices(s.game)[0]))}
+          {tool('place', '배치', 'B', () => { const d = s.placing ?? firstCard(s); if (d) s.pick(d); })}
           {tool('wire', '연결', 'C')}
           {s.canDemolish && tool('demolish', '철거', 'X')}
           <span class="tip">{TIPS[s.pasting ? 'paste' : s.tool]}</span>

@@ -2,7 +2,7 @@ import { useEffect } from 'preact/hooks';
 import * as E from '../core/edit';
 import { store, useStore } from '../app/store';
 import { BoardView } from './BoardView';
-import { GuideBar, Palette, Toolbar, TopBar, basicDevices } from './hud';
+import { GuideBar, Palette, Toolbar, TopBar, firstCard, pressCard } from './hud';
 import { MAIN_MARGIN, useLayout } from './layout';
 import { Popup } from './Popup';
 import { TreeScreen } from './TreeScreen';
@@ -29,7 +29,7 @@ function onKey(e: KeyboardEvent) {
   const tools = s.showPalette;
   // 한글 입력 상태에서도 되도록 글자가 아니라 자판 자리로 본다
   switch (e.code) {
-    case 'KeyB': if (s.showPalette) s.pick(s.placing ?? basicDevices(s.game)[0]); break;
+    case 'KeyB': if (s.showPalette) { const d = s.placing ?? firstCard(s); if (d) s.pick(d); } break;
     case 'KeyC': if (tools) s.setTool('wire'); break;
     case 'KeyV': if (tools) s.setTool('select'); break;
     case 'KeyX': if (s.canDemolish) s.setTool('demolish'); break;
@@ -42,8 +42,7 @@ function onKey(e: KeyboardEvent) {
     case 'Delete': case 'Backspace': if (s.sel.length && s.canDemolish) { s.fail(E.remove(s.game, p, s.sel)); s.sel = s.sel.filter((i) => E.gridAt(s.game, p).cells[i]); s.notify(); } break;
     default: {
       const n = /^Digit([1-9])$/.exec(e.code);
-      const d = n && s.showPalette ? basicDevices(s.game)[Number(n[1]) - 1] : null;
-      if (d) { if (s.usable(d)) s.pick(d); else s.fail('tier'); }
+      if (n && s.showPalette) pressCard(s, Number(n[1]) - 1);
     }
   }
 }

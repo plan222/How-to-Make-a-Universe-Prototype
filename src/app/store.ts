@@ -46,6 +46,8 @@ export class Store {
   open: E.Place | null = null;
   main = E.mainPlace();
   sel: number[] = [];
+  /** 기본 장치 카드마다 고른 종류(장치 이름, 공간 왜곡 장치는 단계) */
+  cardPick: Record<string, string | number> = {};
   showWires = this.settings.showWires;
   screen: Screen = null;
   /** 항성 상세를 연 칸 */

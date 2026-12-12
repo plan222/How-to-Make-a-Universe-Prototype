@@ -26,6 +26,8 @@ async function drag(page: Page, a: [number, number], b: [number, number], inner 
   await page.mouse.up();
 }
 const settled = (page: Page) => page.waitForTimeout(350);
+/** 기본 장치의 공간 왜곡 장치 카드를 펼쳐 단계를 고른다 */
+async function warpTier(page: Page, t: number) { await page.locator('[data-expand=warp]').click(); await page.locator(`[data-variant=warp][data-tier="${t}"]`).click(); }
 const game = <T,>(page: Page, f: (g: any) => T) => page.evaluate(`(${f})(window.store.game)`) as Promise<T>;
 
 test('초반 시나리오: 새 게임을 안내대로 끝까지 따라간다', async ({ page }) => {
@@ -142,7 +144,7 @@ test('구간 2: 팝업에서 잇고 끊고, 트리에서 고정한다', async ({
 
 test('펼침 창과 여러 장치도 버튼으로 잇는다', async ({ page }) => {
   await open(page, 'warp2');
-  await page.locator('[data-tier="2"]').click(); await click(page, 4.5, 6.5); await page.keyboard.press('Escape');
+  await warpTier(page, 2); await click(page, 4.5, 6.5); await page.keyboard.press('Escape');
   const p = await at(page, 4.5, 6.5);
   await page.mouse.dblclick(p.x, p.y); await settled(page);
   await page.locator('.bp .pick').click(); await drag(page, [0.5, 0.5], [1.5, 0.5], true); await page.keyboard.press('Escape');
@@ -154,6 +156,12 @@ test('펼침 창과 여러 장치도 버튼으로 잇는다', async ({ page }) =
 
 test('구간 3: 자동 수소 줄을 복제하지 않고 손으로 깐다', async ({ page }) => {
   await open(page, 'auto');
+  // 카드는 자동이 기본이고, 같은 숫자를 한 번 더 누르거나 ▾ 로 수동을 고른다
+  await page.keyboard.press('1'); await page.keyboard.press('1');
+  expect(await page.evaluate(() => (window as any).store.placing.kind)).toBe('manual_up');
+  await expect(page.locator('[data-card=up]')).toHaveAttribute('data-kind', 'manual_up');
+  await page.locator('[data-expand=up]').click(); await page.locator('[data-variant=gen_up]').click();
+  await page.keyboard.press('Escape');
   const before = await game(page, (g) => g.last.fx.energy);
   await page.locator('[data-kind=gen_up]').click();
   await drag(page, [0.5, 5.5], [1.5, 5.5]);
@@ -218,7 +226,7 @@ test('구간 4: PRD 6.9 예시 1 을 만들어 청사진으로 저장하고, 놓
   await expect(page.locator('.bp .old')).toHaveCount(0);
 
   // 빈 장치를 눌러 청사진을 고르고, 선택 화면에서 이름을 바꾼다
-  await page.locator('[data-tier="1"]').click(); await click(page, 8.5, 6.5);
+  await warpTier(page, 1); await click(page, 8.5, 6.5);
   await page.keyboard.press('Escape');
   await click(page, 8.5, 6.5);
   await page.getByRole('button', { name: '청사진 선택' }).click();
@@ -232,7 +240,7 @@ test('구간 4: PRD 6.9 예시 1 을 만들어 청사진으로 저장하고, 놓
   await page.keyboard.press('Escape');
 
   // 2단계 안에 넣고 겹쳐 연다
-  await page.locator('[data-tier="2"]').click(); await click(page, 8.5, 8.5);
+  await warpTier(page, 2); await click(page, 8.5, 8.5);
   await page.keyboard.press('Escape');
   const e = await at(page, 8.5, 8.5);
   await page.mouse.dblclick(e.x, e.y);
@@ -260,7 +268,7 @@ test('공급 자원을 고르고, 영역을 복사해 붙여넣는다', async ({
   await page.keyboard.press('Escape');
   await page.keyboard.press('x'); await drag(page, [0.2, 6.2], [2.8, 7.8]);
   expect(await game(page, (g) => g.main.cells.filter((x: any) => x?.kind === 'warp').length)).toBe(40);
-  await page.locator('[data-tier="2"]').click(); await click(page, 4.5, 6.5); await page.keyboard.press('Escape');
+  await warpTier(page, 2); await click(page, 4.5, 6.5); await page.keyboard.press('Escape');
   const p = await at(page, 4.5, 6.5);
   await page.mouse.dblclick(p.x, p.y); await settled(page);
   await click(page, -0.42, 1.5, true);

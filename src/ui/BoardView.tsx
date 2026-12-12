@@ -338,7 +338,7 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
       if (!want || isManual(c.kind)) return;
       const rate = st?.out?.rate ?? 0, stop = !(rate > 1e-12);
       const u = 1 / cell, cx = (i % size) + 0.5, cy = Math.floor(i / size) + 0.965;
-      const label = stop ? '멈춤' : fmt(rate, store.settings.notation), fh = 12 * u;
+      const label = stop ? '멈춤' : `${fmt(rate, store.settings.notation)}/초`, fh = 12 * u;
       ctx.font = '700 100px "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif';
       const tw = (ctx.measureText(label).width / 100) * fh, dot = 3.5 * u, pad = 7 * u, gap = 5 * u, h = 18 * u;
       const w = pad * 2 + dot * 2 + gap + tw, x0 = cx - w / 2, color = RES_COLOR[want];

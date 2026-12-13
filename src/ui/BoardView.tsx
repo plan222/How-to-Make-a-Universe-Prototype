@@ -33,7 +33,7 @@ function image(url: string) {
 /** 격자 하나. 메인 판과 펼침 창이 같은 조작을 쓴다 */
 export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cell: number; margin: number; onSupply?: (port: number) => void }) {
   const glRef = useRef<HTMLCanvasElement>(null), txRef = useRef<HTMLCanvasElement>(null);
-  const drag = useRef<Drag | null>(null), mouse = useRef<Pt | null>(null);
+  const drag = useRef<Drag | null>(null), mouse = useRef<Pt | null>(null), energyAt = useRef(0);
   const place = () => (main ? store.main : store.open!);
   const active = () => main === !store.open && !store.screen && !store.dialog;
   const grid = (): Grid => E.gridAt(store.game, place());
@@ -432,11 +432,19 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
         text(id === RESULT ? '결과' : '공급', lx, ly, 0.15, '#9db8e6', 600);
       }
     } else {
+      // 자동 장치는 1초마다 그 1초 동안 낸 에너지(= 초당 에너지)를 띄운다. 손으로 만든 것은 만들 때마다 뜬다
+      if (now - energyAt.current >= 1000) {
+        energyAt.current = now;
+        g.main.cells.forEach((c, i) => {
+          const e = c && !isManual(c.kind) ? g.last.cellFx[i]?.energy ?? 0 : 0;
+          if (e > 1e-9) store.floats.push({ cell: i, text: `+${fmt(e, store.settings.notation)}`, born: now, color: '#ffd84a' });
+        });
+      }
       store.floats = store.floats.filter((f) => now - f.born < 900);
       for (const f of store.floats) {
         const t = Math.max(0, (now - f.born) / 900);
         ctx.globalAlpha = 1 - t * t;
-        text(f.text, (f.cell % size) + 0.5, Math.floor(f.cell / size) + 0.1 - t * 0.35, 0.24, f.color);
+        text(f.text, (f.cell % size) + 0.5, Math.floor(f.cell / size) + 0.32 - t * 0.35, 0.24, f.color);
         ctx.globalAlpha = 1;
       }
     }

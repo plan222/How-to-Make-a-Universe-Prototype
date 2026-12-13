@@ -31,7 +31,6 @@ function onKey(e: KeyboardEvent) {
   if (s.screen) return;
   const p = s.place;
   if (mod) {
-    if (!s.has('warp_1')) return;
     if (e.code === 'KeyC' && s.sel.length) { e.preventDefault(); s.clip = E.copy(E.gridAt(s.game, p), s.sel); s.toast(`장치 ${s.clip?.cells.length ?? 0}개를 복사했다`); }
     if (e.code === 'KeyV' && s.clip) { e.preventDefault(); s.setTool('select'); s.pasting = true; s.sel = []; s.notify(); }
     return;

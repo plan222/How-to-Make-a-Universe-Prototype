@@ -394,7 +394,7 @@ test('첫 발견 카드: 줄을 서서 하나씩, 도감에서 보기와 다시 
   await expect(page.getByTestId('elements')).toBeVisible();
 });
 
-test('끌어서 여럿을 고르고, 한꺼번에 옮기고 철거한다 (공간 왜곡 해금 전에도)', async ({ page }) => {
+test('끌어서 여럿을 고르고, 한꺼번에 옮기고 · 복사하고 · 철거한다 (공간 왜곡 해금 전에도)', async ({ page }) => {
   await open(page, 'auto');
   await drag(page, [7.5, 1.5], [0.2, 0.2]);
   expect(await page.evaluate(() => (window as any).store.sel)).toEqual([0, 1, 2, 3, 4, 5, 6]);
@@ -411,8 +411,13 @@ test('끌어서 여럿을 고르고, 한꺼번에 옮기고 철거한다 (공간
   expect(await game(page, (g) => g.main.cells[41]?.kind)).toBe(kinds[0]);
   await click(page, 0.5, 8.5);
   expect(await game(page, (g) => g.main.cells.slice(80, 87).map((c: any) => c?.kind))).toEqual(kinds);
+  // 복사 · 붙여넣기도 처음부터 된다
+  await page.keyboard.press('ControlOrMeta+c'); await page.keyboard.press('ControlOrMeta+v');
+  await click(page, 0.5, 5.5); await page.keyboard.press('Escape');
+  expect(await game(page, (g) => g.main.cells.slice(50, 57).map((c: any) => c?.kind))).toEqual(kinds);
+  await drag(page, [9.5, 9.5], [0.2, 8.2]);
   const energy = await game(page, (g) => g.energy);
   await page.keyboard.press('Delete');
-  expect(await game(page, (g) => g.main.cells.filter(Boolean).length)).toBe(0);
+  expect(await game(page, (g) => g.main.cells.filter(Boolean).length)).toBe(7);
   expect(await game(page, (g) => g.energy)).toBeGreaterThan(energy);
 });

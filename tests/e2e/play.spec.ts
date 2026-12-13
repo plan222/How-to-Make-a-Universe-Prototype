@@ -24,7 +24,7 @@ async function fillDrag(page: Page, a: [number, number], b: [number, number], in
 async function closeCards(page: Page) {
   while (await page.getByTestId('discovery').count()) { await page.evaluate(() => { (window as any).store.foundSkip = true; }); await page.keyboard.press('Enter'); }
 }
-async function menu(page: Page, x: number, y: number) { const p = await at(page, x, y); await page.mouse.click(p.x, p.y, { button: 'right' }); }
+async function menu(page: Page, x: number, y: number, inner = false) { const p = await at(page, x, y, inner); await page.mouse.click(p.x, p.y, { button: 'right' }); }
 async function drag(page: Page, a: [number, number], b: [number, number], inner = false) {
   const p = await at(page, ...a, inner), q = await at(page, ...b, inner);
   await page.mouse.move(p.x, p.y); await page.mouse.down();
@@ -199,7 +199,7 @@ test('구간 3: 자동 수소 줄을 복제하지 않고 손으로 깐다', asyn
   await page.locator('[data-kind=gen_down]').click(); await click(page, 0.5, 6.5);
   await page.locator('[data-kind=assembler]').click(); await click(page, 4.5, 5.5);
   await page.locator('[data-kind=void_in]').click(); await click(page, 6.5, 5.5);
-  await page.keyboard.press('v'); await click(page, 4.5, 5.5);
+  await page.keyboard.press('v'); await menu(page, 4.5, 5.5);
   await page.locator('[data-recipe=proton]').click();
   await page.keyboard.press('c');
   for (const [x, y] of [[0.5, 5.5], [1.5, 5.5], [0.5, 6.5]] as const) await drag(page, [x, y], [4.5, 5.5]);
@@ -225,7 +225,7 @@ test('구간 4: PRD 6.9 예시 1 을 만들어 청사진으로 저장하고, 놓
   await page.locator('[data-kind=gen_up]').click(); await page.keyboard.press('r'); await click(page, 1.5, 0.5, true);
   await page.locator('[data-kind=gen_down]').click(); await page.keyboard.press('r'); await page.keyboard.press('r'); await page.keyboard.press('r'); await click(page, 0.5, 2.5, true);
   expect(start - (await game(page, (g) => g.energy))).toBe(180);
-  await page.keyboard.press('v'); await click(page, 1.5, 1.5, true);
+  await page.keyboard.press('v'); await menu(page, 1.5, 1.5, true);
   await page.locator('[data-recipe=proton]').click();
   await page.keyboard.press('c');
   await drag(page, [0.5, 2.5], [1.5, 1.5], true);
@@ -259,7 +259,7 @@ test('구간 4: PRD 6.9 예시 1 을 만들어 청사진으로 저장하고, 놓
   // 빈 장치를 눌러 청사진을 고르고, 선택 화면에서 이름을 바꾼다
   await warpTier(page, 1); await click(page, 8.5, 6.5);
   await page.keyboard.press('Escape');
-  await click(page, 8.5, 6.5);
+  await menu(page, 8.5, 6.5);
   await page.getByRole('button', { name: '청사진 선택' }).click();
   await page.getByTestId('bp-pick').getByRole('button', { name: '이름 변경' }).click();
   await page.getByTestId('dialog').locator('input').fill('양성자 공장');
@@ -319,7 +319,7 @@ test('구간 5: 6단계 판에서 트리 · 원소 · 단계 해금', async ({ p
 
 test('구간 6: 태양이 완성되고 엔딩이 나온다', async ({ page }) => {
   await open(page, 'star');
-  await click(page, 8.5, 9.5);
+  await menu(page, 8.5, 9.5);
   await page.getByRole('button', { name: '상세 보기' }).click();
   await expect(page.getByTestId('star')).toContainText(/태양의 (3[7-9]|4\d)\.\d%/);
   await open(page, 'ending');

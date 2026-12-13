@@ -12,11 +12,12 @@ layout(location=2) in vec4 a1; // 강조색, 가동
 layout(location=3) in vec4 a2; // 선택, 진행도, 종류(0 자동 1 수동 2 낱개), 위상
 layout(location=4) in vec4 a3; // 북 동 남 서 포트 (0 없음 1 입력 2 출력)
 layout(location=5) in vec4 a4; // 막힘, 흐림, 구버전, 불투명도
+layout(location=6) in vec4 a5; // 클릭 가속 남은 비율, (비어 있음)
 uniform vec2 uView;
-out vec2 vP; flat out vec4 v0, v1, v2, v3, v4;
+out vec2 vP; flat out vec4 v0, v1, v2, v3, v4, v5;
 void main() {
   vP = corner * ${HALF_QUAD.toFixed(2)};
-  v0 = a0; v1 = a1; v2 = a2; v3 = a3; v4 = a4;
+  v0 = a0; v1 = a1; v2 = a2; v3 = a3; v4 = a4; v5 = a5;
   vec2 w = a0.xy + vec2(corner.x, -corner.y) * ${(HALF_QUAD / HALF_CELL / 2).toFixed(5)} * a0.z;
   vec2 c = w / uView * 2.0 - 1.0;
   gl_Position = vec4(c.x, -c.y, 0.0, 1.0);
@@ -24,7 +25,7 @@ void main() {
 
 export const TILE_FS = `#version 300 es
 precision highp float;
-in vec2 vP; flat in vec4 v0, v1, v2, v3, v4;
+in vec2 vP; flat in vec4 v0, v1, v2, v3, v4, v5;
 uniform float uTime;
 out vec4 outColor;
 
@@ -199,6 +200,10 @@ void main() {
   float dash = ringA * step(0.5, fract(per * 5.0 + 0.25)) * old;
   col = mix(col, vec3(0.72, 0.8, 0.95), dash); alpha = max(alpha, dash);
   col = mix(col, vec3(1.25), ringA * selected); alpha = max(alpha, ringA * selected);
+  // 클릭 가속: 선택 테두리와 같은 선이 12시에서 시계 방향으로 줄어든다
+  float sg = v5.x, ea = fract(atan(p.x, p.y) / 6.2831853 + 1.0);
+  float arc = ringA * step(1.0 - sg, ea) * step(0.001, sg) * (1.0 - selected);
+  col = mix(col, vec3(1.25), arc); alpha = max(alpha, arc);
   outColor = vec4(col, alpha) * v4.w;
 }`;
 

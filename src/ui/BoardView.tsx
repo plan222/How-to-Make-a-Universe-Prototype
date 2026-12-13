@@ -62,9 +62,10 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
   };
   /** 수동 생성기는 왼쪽으로 누르면 만들고, 메뉴는 오른쪽으로 누를 때만 뜬다 */
   const isGen = (i: number) => store.isManualGen(i);
-  /** 핵자 조립기도 왼쪽은 빨리 만들기만, 메뉴는 오른쪽 */
+  /** 핵자 조립기는 끌어도 옮겨진다 */
   const isAsm = (i: number) => main && i >= 0 && grid().cells[i]?.kind === 'manual_assembler';
-  const hurry = (i: number) => { boost(store.game, i); store.sel = []; };
+  /** 장치 좌클릭: 고르지 않고 빨리 만들기 · 클릭 가속만 한다. 메뉴는 우클릭 */
+  const press = (i: number) => { store.sel = []; if (main) boost(store.game, i); };
   const make = (i: number) => {
     const g = store.game;
     boost(g, i);
@@ -197,15 +198,14 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
     else if (d.kind === 'move' && d.group) {
       if (d.moved) { if (i >= 0 && i !== d.cell) moveGroup(d.group, d.cell, i); }
       else if (isGen(d.cell)) make(d.cell);
-      else if (isAsm(d.cell)) hurry(d.cell);
-      else { store.sel = [d.cell]; if (main) boost(g, d.cell); }
+      else press(d.cell);
     } else if (d.kind === 'move') {
-      if (!d.moved) { if (isAsm(d.cell)) hurry(d.cell); else { store.sel = [d.cell]; if (main) boost(g, d.cell); } }
+      if (!d.moved) press(d.cell);
       else if (i >= 0 && i !== d.cell) { const f = E.move(g, place(), d.cell, i); if (f) store.fail(f); else store.sel = [i]; }
     } else if (d.kind === 'item') {
       if (d.moved && i >= 0) {
         if (g.main.cells[i] && !dragItem(g, d.cell, d.index, i) && i !== d.cell) store.toast(refused, 'warn');
-      } else if (!d.moved) { if (isAsm(d.cell)) hurry(d.cell); else { store.sel = [d.cell]; boost(g, d.cell); } }
+      } else if (!d.moved) press(d.cell);
     } else if (d.kind === 'wire') {
       if (!d.moved) {
         const w = wireAt(p);
@@ -230,11 +230,8 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
       else {
         const w = store.tool === 'wire' && !d.moved ? wireAt(p) : null;
         if (w && !w.auto) E.disconnect(g, place(), w);
-        else if (!region && store.tool === 'select' && isAsm(i)) hurry(i);
-        else {
-          store.sel = list.length === 1 && isGen(list[0]) ? [] : list.filter((c) => grid().cells[c]);
-          if (!region && main && store.tool === 'select' && store.sel.includes(i)) boost(g, i);
-        }
+        else if (!region && store.tool === 'select') { if (i >= 0 && grid().cells[i] && !isGen(i)) press(i); else store.sel = []; }
+        else store.sel = list.length === 1 && isGen(list[0]) ? [] : list.filter((c) => grid().cells[c]);
       }
     }
     store.notify();

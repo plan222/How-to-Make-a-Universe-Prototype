@@ -3,7 +3,9 @@ import type { RGB } from './colors';
 
 export interface Tile {
   x: number; y: number; scale: number; icon: number; color: RGB; act: number;
-  selected?: number; progress?: number; kind: 0 | 1 | 2; phase?: number;
+  selected?: number; progress?: number;
+  /** 클릭 가속 남은 비율 (0 이면 없음) */
+  surge?: number; kind: 0 | 1 | 2; phase?: number;
   ports?: [number, number, number, number]; blocked?: number; dim?: number; old?: number; alpha?: number;
 }
 export interface Seg { ax: number; ay: number; bx: number; by: number; color: RGB; start: number; width: number; flow: number; alpha: number; dashed: number }
@@ -14,7 +16,7 @@ export interface Scene {
 }
 interface Target { tex: WebGLTexture; fbo: WebGLFramebuffer; w: number; h: number }
 
-const TILE_F = 20, WIRE_F = 12;
+const TILE_F = 24, WIRE_F = 12;
 
 export class Renderer {
   private gl: WebGL2RenderingContext;
@@ -105,7 +107,7 @@ export class Renderer {
     const d = new Float32Array(list.length * TILE_F);
     list.forEach((t, i) => d.set([
       t.x, t.y, t.scale, t.icon, ...t.color, t.act, t.selected ?? 0, t.progress ?? 0, t.kind, t.phase ?? 0,
-      ...(t.ports ?? [0, 0, 0, 0]), t.blocked ?? 0, t.dim ?? 0, t.old ?? 0, t.alpha ?? 1,
+      ...(t.ports ?? [0, 0, 0, 0]), t.blocked ?? 0, t.dim ?? 0, t.old ?? 0, t.alpha ?? 1, t.surge ?? 0, 0, 0, 0,
     ], i * TILE_F));
     this.gl.useProgram(this.progs.tile);
     this.instances(this.vao.tile, d, list.length);

@@ -57,6 +57,7 @@ export function buildTiles(g: Game, grid: Grid, r: GridResult, main: boolean, ma
       act: manual ? (making ? 1 : 0.25) : Math.min(1, Math.max(s?.reason === 'ok' ? 0.5 : 0, (s?.act ?? 0) ** 0.5)),
       selected: sel.has(i) ? 1 : 0, kind: manual ? 1 : 0, phase: (i * 1.7) % 6.28, ports: portsOf(d),
       progress: making ? Math.min(1, rt.making / makeTime(g, d.kind)) : d.kind === 'star' && rt ? Math.min(1, rt.star / 1e57) : 0,
+      surge: rt && rt.surge > 0 && g.stats.auto_click > 0 ? Math.min(1, rt.surge / g.stats.auto_click) : 0,
       blocked: isBlocked(g, r, grid, i, main) && !sel.has(i) ? 1 : 0, dim: s?.reason === 'short' ? 1 : 0, old: old.has(i) ? 1 : 0,
     });
   });

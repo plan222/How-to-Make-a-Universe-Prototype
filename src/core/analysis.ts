@@ -126,9 +126,21 @@ export function evaluate(g: Grid, env: Env, supply: number[] = [0, 0, 0], main?:
   const edges: Edge[] = [];
   const edgeLink: number[] = [];
   const unitsOf: number[][] = g.cells.map(() => []);
+  // 조립기는 가속된 장치에서 재료를 받으면 그 배율만큼 처리량 상한이 풀린다 (보관함을 거쳐도). 재료가 늘지 않으면 더 만들지 않는다
+  const into = new Map<number, number[]>();
+  if (main?.surge) for (const l of links(g)) if (l.from >= 0 && l.to >= 0) into.set(l.to, [...(into.get(l.to) ?? []), l.from]);
+  const eff = new Map<number, number>();
+  const surgeAt = (i: number, seen = new Set<number>()): number => {
+    if (eff.has(i)) return eff.get(i)!;
+    let k = main?.surge?.(i) ?? 1;
+    const kind = g.cells[i]?.kind;
+    if ((kind === 'assembler' || kind === 'storage') && !seen.has(i)) { seen.add(i); for (const f of into.get(i) ?? []) k = Math.max(k, surgeAt(f, seen)); }
+    eff.set(i, k);
+    return k;
+  };
   const add = (cell: number, u: Unit, m: Omit<(typeof meta)[number], 'cell'> = {}) => {
     // 클릭 가속 중인 칸은 받는 양 · 내는 양 · 일으키는 일이 모두 배율만큼
-    const k = cell >= 0 && m.buf === undefined ? main?.surge?.(cell) ?? 1 : 1;
+    const k = cell >= 0 && m.buf === undefined ? (g.cells[cell]?.kind === 'assembler' ? surgeAt(cell) : main?.surge?.(cell) ?? 1) : 1;
     if (k !== 1) {
       u = { ...u, needs: u.needs.map((x) => x * k), out: u.out * k };
       if (m.fx) { const fx = noEffects(); addEffects(fx, m.fx, k); m = { ...m, fx }; }

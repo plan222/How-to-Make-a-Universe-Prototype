@@ -376,6 +376,17 @@ describe('초반 시나리오 (PRD 10.1)', () => {
     boost(h, 20);
     expect(got(h, 10)).toBeCloseTo(100, 0);
   });
+  it('생성기만 가속해도 늘어난 재료만큼 조립기가 더 만든다. 재료가 그대로면 조립기 가속은 소용없다', () => {
+    const energy = (cells: number[]) => {
+      const g = SCENARIOS.auto.make();
+      for (let t = 0; t < 40; t++) { for (const c of cells) g.rt[c]!.surge = 5; tick(g, 0.05); }
+      return g.last.fx.energy;
+    };
+    close(energy([]), 6);
+    close(energy([0, 1, 2, 3]), 12); // 생성기 넷 → 양성자 · 수소 조립기 모두 2배
+    close(energy([0, 1, 2]), 6); // 전자가 그대로라 수소는 늘지 않는다
+    close(energy([4, 5]), 6);
+  });
   it('클릭 자동화: 올려 둔 칸을 0.1초마다 저절로 누른다', () => {
     const g = makeGame({ ...SCENARIOS.generators.make(), levels: levelsFor('click_boost:1'), energy: 0 });
     g.main = { ...g.main, wires: [] };

@@ -64,6 +64,8 @@ export interface Game {
   blueprints: Blueprint[];
   nextBp: number;
   registered: Res[];
+  /** 한 번이라도 판에 놓아 본 장치 종류. 초반 안내가 철거 뒤에 다시 놓으라고 하지 않게 */
+  built: string[];
   pinned: string | null;
   time: number;
   endedAt: number | null;
@@ -109,6 +111,7 @@ export function makeGame(p: Partial<Game>): Game {
     energy: 0, levels: {}, main, rt: main.cells.map((c) => (c ? newRuntime() : null)), flights: [], loose: [], wave: WAVES.length, void: {},
     blueprints: [], nextBp: 1, registered: [], pinned: null, time: 0, endedAt: null,
     voidFull: false, last: null as unknown as GridResult, handIncome: 0, clickWait: 0, events: [], ...p,
+    built: [...new Set([...(p.built ?? []), ...main.cells.flatMap((c) => (c ? [c.kind] : []))])],
     // 다른 게임을 펼쳐 넣어도 수치는 늘 레벨에서 나온다
     stats: computeStats(p.levels ?? {}),
   };

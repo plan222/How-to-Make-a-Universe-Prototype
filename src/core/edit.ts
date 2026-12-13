@@ -75,7 +75,7 @@ export function place(g: Game, p: Place, i: number, d: Device): Fail | null {
   g.energy -= cost;
   const cells = grid.cells.slice();
   cells[i] = d;
-  if (isMain(p)) g.rt[i] = newRuntime(free);
+  if (isMain(p)) { g.rt[i] = newRuntime(free); if (!g.built.includes(d.kind)) g.built.push(d.kind); }
   put(g, p, { ...grid, cells });
   return null;
 }
@@ -254,7 +254,7 @@ export function paste(g: Game, p: Place, c: Clip, x: number, y: number): Fail | 
   if (g.energy < cost) return 'energy';
   g.energy -= cost;
   const cells = grid.cells.slice();
-  c.cells.forEach((k, n) => { cells[at[n]] = k.d; if (isMain(p)) g.rt[at[n]] = newRuntime(); });
+  c.cells.forEach((k, n) => { cells[at[n]] = k.d; if (isMain(p)) { g.rt[at[n]] = newRuntime(); if (!g.built.includes(k.d.kind)) g.built.push(k.d.kind); } });
   const wires = c.wires.filter((w) => grid.tier !== undefined || (w.from >= 0 && w.to >= 0))
     .map((w) => ({ from: w.from >= 0 ? at[w.from] : w.from, to: w.to >= 0 ? at[w.to] : w.to, port: w.port }));
   put(g, p, { ...grid, cells, wires: [...grid.wires, ...wires] });

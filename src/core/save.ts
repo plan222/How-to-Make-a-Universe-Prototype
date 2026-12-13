@@ -17,7 +17,7 @@ interface Saved {
   flights: Flight[];
   loose: Loose[];
   wave?: number;
-  energy: number; levels: Record<string, number>; void: Game['void']; nextBp: number; registered: Res[];
+  energy: number; levels: Record<string, number>; void: Game['void']; nextBp: number; registered: Res[]; built?: string[];
   pinned: string | null; time: number; endedAt: number | null;
 }
 
@@ -33,7 +33,7 @@ export function serialize(g: Game): string {
   const s: Saved = {
     version: SAVE_VERSION, main: grid(g.main), blueprints: g.blueprints.map((b) => ({ id: b.id, name: b.name, design: ref(b.design) })),
     designs, rt: g.rt, flights: g.flights, loose: g.loose.map((l) => ({ ...l, held: undefined })), wave: g.wave, energy: g.energy, levels: g.levels, void: g.void, nextBp: g.nextBp,
-    registered: g.registered, pinned: g.pinned, time: g.time, endedAt: g.endedAt,
+    registered: g.registered, built: g.built, pinned: g.pinned, time: g.time, endedAt: g.endedAt,
   };
   return JSON.stringify(s);
 }
@@ -102,7 +102,7 @@ export function deserialize(text: string): Game {
     main, rt: main.cells.map((c, i) => (c ? { ...newRuntime(), ...s.rt[i] } : null)), flights: s.flights ?? [], loose: s.loose ?? [], wave: s.wave ?? WAVES.length, energy: s.energy,
     levels: Object.fromEntries(Object.entries(migrateLevels(s.levels)).filter(([id]) => NODE[id])), void: s.void,
     blueprints: s.blueprints.map((b) => ({ id: b.id, name: b.name, design: made[b.design] })), nextBp: s.nextBp,
-    registered: s.registered.filter((r) => known.has(r)), pinned: s.pinned && NODE[s.pinned] ? s.pinned : null, time: s.time, endedAt: s.endedAt,
+    registered: s.registered.filter((r) => known.has(r)), built: s.built ?? [], pinned: s.pinned && NODE[s.pinned] ? s.pinned : null, time: s.time, endedAt: s.endedAt,
   });
   // 쿼크 15개로 시작하던 개발판 저장: 남은 쿼크로 5 E 에 못 닿을 수 있어 마지막 묶음을 다시 준다
   if (s.wave === undefined && !g.levels.manual_quark_generator) { g.energy = Math.max(g.energy, 2); g.wave = WAVES.length - 1; nextWave(g); }

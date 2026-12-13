@@ -12,6 +12,8 @@ import { deserialize, serialize } from '../../src/core/save';
 import { share } from '../../src/core/solver';
 import { NODE, NODES, computeStats, validateTree, type TreeData } from '../../src/core/tree';
 import { route } from '../../src/ui/scene';
+import { guide } from '../../src/ui/guide';
+import type { Store } from '../../src/app/store';
 import { Builder, SCENARIOS, hydrogenDesign, levelsFor, stack } from '../../src/app/scenarios';
 
 const env = (s: Partial<Stats> = {}): Env => ({ ...BASE_STATS, voidFull: false, ...s });
@@ -183,6 +185,20 @@ describe('초반 시나리오 (PRD 10.1)', () => {
       tick(g, 0.05);
       for (const l of g.loose) { expect(l.x > 0 && l.y > 0 && l.x < 10 && l.y < 10).toBe(true); expect(Math.floor(l.y) * 10 + Math.floor(l.x)).not.toBe(ASM); }
     }
+  });
+  it('한 번 놓아 본 장치는 철거해도 다시 놓으라는 안내가 나오지 않는다. 저장해도 기억한다', () => {
+    const g = ready(), at = (h: Game) => guide({ game: h, open: null, tier: 0, screen: null, placing: null, mode: null, sel: [] } as unknown as Store);
+    expect(g.built).toEqual(expect.arrayContaining(['manual_assembler', 'manual_up', 'manual_down']));
+    expect(at(g)?.text).not.toContain('판에 놓기');
+    g.levels.quark_queue = 1; g.levels.basic_storage = 1;
+    expect(E.remove(g, p, [33])).toBeNull();
+    for (const h of [g, deserialize(serialize(g))]) {
+      expect(h.built).toContain('manual_up');
+      expect(at(h)?.text ?? '').not.toContain('판에 놓기');
+    }
+    // 처음이면 나온다
+    const n = five(); buyNode(n, 'manual_quark_generator');
+    expect(at(n)?.text).toContain('업쿼크 수동 생성기를 골라 판에 놓기');
   });
   it('생성기는 종류마다 첫 1대 무료, 그 뒤 20 E. 연결은 공짜. 철거는 안 되고 옮길 수는 있다', () => {
     const g = ready();

@@ -471,10 +471,11 @@ describe('초반 시나리오 (PRD 10.1)', () => {
     const g = ready();
     E.connect(g, p, 33, ASM); E.connect(g, p, 53, ASM);
     let box = -1;
+    const gens = [33, 53], asms = [ASM];
     const hand = () => {
-      for (const c of [33, 53]) startMaking(g, c);
-      for (const c of [ASM, 33, 53]) if (boost(g, c)) break;
-      if (box >= 0 && storeTotal(g.rt[box]!) > 90) emptyStore(g, box);
+      for (const c of gens) startMaking(g, c);
+      for (const c of [...asms, ...gens]) if (boost(g, c)) break;
+      if (box >= 0 && storeTotal(g.rt[box]!) > 900) emptyStore(g, box);
       tick(g, 0.1);
     };
     const buy = (id: string) => { for (let i = 0; nodeState(g, id) !== 'ready'; i++) { if (i > 40000) throw new Error(`막혔다: ${id}`); hand(); } expect(buyNode(g, id)).toBe(true); };
@@ -482,7 +483,13 @@ describe('초반 시나리오 (PRD 10.1)', () => {
     buy('basic_storage');
     put(48, { kind: 'manual_storage', rot: 0 }); box = 48;
     E.connect(g, p, ASM, 48);
-    for (const id of ['click_boost', 'quark_queue', 'recipe_hydrogen', 'void_pouch', 'auto_generators', 'assembler']) buy(id);
+    for (const id of ['click_boost', 'quark_queue', 'recipe_hydrogen']) buy(id);
+    // 공허주머니는 수소가 든다: 핵자 조립기를 하나 더 놓고, 보관함의 양성자와 전자를 이어 수소를 만들어 보관함에 모은다
+    const H = 47;
+    put(63, { kind: 'manual_electron', rot: 0 }); gens.push(63);
+    put(H, { kind: 'manual_assembler', rot: 0 }); asms.push(H);
+    for (const [a, b] of [[48, H], [63, H]]) expect(E.connect(g, p, a, b), `${a}→${b}`).toBeNull(); // 보관함 옆이라 수소는 저절로 보관함에 든다
+    for (const id of ['click_boost_auto', 'void_pouch', 'auto_generators', 'assembler']) buy(id);
     put(0, { kind: 'gen_up', rot: 0 }); put(1, { kind: 'gen_up', rot: 0 }); put(2, { kind: 'gen_down', rot: 0 });
     put(4, { kind: 'assembler', rot: 0, recipe: 'proton' }); put(6, { kind: 'void_in', rot: 0 });
     for (const [a, b] of [[0, 4], [1, 4], [2, 4], [4, 6]]) expect(E.connect(g, p, a, b)).toBeNull();
@@ -528,7 +535,7 @@ describe('판과 공허주머니', () => {
     expect(g.rt[1]!.store.helium!).toBeGreaterThan(4.9);
   });
   it('철거는 전액 환불, 재료가 든 보관함은 철거할 수 없다', () => {
-    const g = makeGame({ levels: levelsFor('warp_1', 'storage'), energy: 1000 }), p = E.mainPlace();
+    const g = makeGame({ levels: levelsFor('warp_1', 'storage', 'quark_queue:1'), energy: 1000 }), p = E.mainPlace();
     E.place(g, p, 0, { kind: 'storage', rot: 0 }); E.place(g, p, 1, warp(hydrogenDesign(3, 1)));
     expect(g.energy).toBe(1000 - 100 - 460);
     g.rt[0]!.store.helium = 3;
@@ -561,7 +568,7 @@ describe('판과 공허주머니', () => {
 
 describe('공간 왜곡 장치와 청사진', () => {
   const setup = () => {
-    const g = makeGame({ levels: levelsFor('warp_2', 'storage'), energy: 1e5 });
+    const g = makeGame({ levels: levelsFor('warp_2', 'storage', 'quark_queue:1'), energy: 1e5 });
     return { g, main: E.mainPlace(), open: (...path: number[]): E.Place => ({ root: 'main', path, dirty: path.map(() => false) }) };
   };
   it('안에 놓으면 바로 내고 빼면 바로 돌려받는다. 단계와 수동 장치 제한', () => {

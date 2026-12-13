@@ -124,7 +124,7 @@ test('초반 시나리오: 새 게임을 안내대로 끝까지 따라간다', a
   await game(page, (g) => { g.rt[46].queue.push('proton', 'proton'); });
   await expect.poll(() => game(page, (g) => (g.rt[68].store.proton ?? 0) + (g.rt[68].store.neutron ?? 0)), { timeout: 8000 }).toBeGreaterThan(1);
 
-  await page.evaluate(() => { (window as any).store.game.energy = 20; });
+  await page.evaluate(() => { (window as any).store.game.energy = 30; }); // 클릭 강화 10 + 쿼크 대기열 증가 20
   await page.keyboard.press('t'); await page.locator('[data-node=click_boost]').click(); await page.locator('[data-node=quark_queue]').click(); await page.keyboard.press('t');
   await expect(guide).toHaveCount(0);
   await expect(page.locator('[data-tool=demolish]')).toBeVisible();
@@ -156,7 +156,10 @@ test('구간 2: 팝업에서 잇고 끊고, 트리에서 고정한다', async ({
   // 고른 장치를 끌면 옮겨지고 선이 따라온다
   await page.keyboard.press('v'); await drag(page, [5.9, 4.1], [1.5, 1.5]);
   expect(await game(page, (g) => [g.main.cells[45], g.main.cells[11]?.kind, g.main.wires.some((w: any) => w.to === 11)])).toEqual([null, 'manual_assembler', true]);
+  // 공허주머니는 손 클릭 자동화 다음이고, 수소 50 이 든다
+  await game(page, (g) => { g.energy = 1300; g.void.hydrogen = 50; });
   await page.keyboard.press('t');
+  await page.locator('[data-node=click_boost_auto]').click();
   await page.locator('[data-node=void_pouch]').click();
   await expect(page.locator('[data-node=void_pouch]')).toHaveClass(/done/);
   await page.locator('[data-node=auto_generators]').click({ button: 'right' });
@@ -350,6 +353,7 @@ test('작은 창에서도 판이 한 화면에 들어온다', async ({ page }) =
 
 test('클릭 강화 자동화: 마우스를 올려 둔 수동 생성기가 저절로 눌린다', async ({ page }) => {
   await open(page, 'connect');
+  await game(page, (g) => { g.energy = 600; });
   await page.keyboard.press('t');
   await page.locator('[data-node=click_boost]').click();
   await page.locator('[data-node=click_boost_auto]').click();

@@ -20,6 +20,8 @@ interface Drag {
   cell: number; index: number; done: Set<number>; warned: boolean;
   /** 이번 끌기에서 놓은 수 */
   placed?: number;
+  /** 여럿을 고른 채 그중 하나를 끌면 함께 옮긴다 */
+  group?: number[];
 }
 const images = new Map<string, HTMLImageElement>();
 function image(url: string) {
@@ -95,6 +97,14 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
     // 포트를 겨눠 누른 것만 친다. 장치를 아무 데나 누르면 알맞은 입력을 골라 준다
     return inPorts(d).find((q) => { const c = sidePoint(i, portSide(d, q), size, 0.4); return Math.hypot(p.x - c.x, p.y - c.y) < 0.16; }) ?? -1;
   };
+  /** 끌거나 겨눈 만큼의 칸 간격 */
+  const offset = (from: number, to: number) => ({ dx: (to % size) - (from % size), dy: Math.floor(to / size) - Math.floor(from / size) });
+  const shifted = (list: number[], dx: number, dy: number) => list.map((c) => c + dy * size + dx);
+  const moveGroup = (list: number[], from: number, to: number) => {
+    const { dx, dy } = offset(from, to), f = E.moveMany(store.game, place(), list, dx, dy);
+    if (f) store.fail(f); else store.sel = shifted(list.filter((c) => grid().cells[c + dy * size + dx]), dx, dy);
+    return !f;
+  };
   const fill = (d: Drag, i: number) => {
     if (i < 0 || d.done.has(i) || !store.placing) return;
     // 스페이스를 누르고 있지 않으면 하나만 놓는다
@@ -121,8 +131,11 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
       const p = pos(e), i = cellAt(p), m = store.mode;
       if (m.kind === 'move') {
         if (i < 0) return;
-        const f = E.move(store.game, place(), m.cell, i);
-        if (f) store.fail(f); else { store.mode = null; store.sel = isGen(i) ? [] : [i]; }
+        if (m.cells) { if (moveGroup(m.cells, m.cell, i)) store.mode = null; }
+        else {
+          const f = E.move(store.game, place(), m.cell, i);
+          if (f) store.fail(f); else { store.mode = null; store.sel = isGen(i) ? [] : [i]; }
+        }
         store.notify();
       } else if (portAt(p) === RESULT) store.linkTo(RESULT);
       else if (i >= 0 && grid().cells[i]) store.linkTo(i, nearPort(p, i));
@@ -152,7 +165,9 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
       const l = looseAt(p), it = itemAt(p);
       // 고른 장치를 끌면 옮긴다. 영역 선택이 열리기 전에는 고르지 않아도 된다
       const movable = i >= 0 && grid().cells[i] && ((store.sel.length === 1 && store.sel[0] === i) || !store.has('warp_1') || isAsm(i));
-      if (!l && isGen(i)) { make(i); if (store.has('warp_1')) drag.current = base; }
+      const group = !l && i >= 0 && store.sel.length > 1 && store.sel.includes(i) ? store.sel.slice() : undefined;
+      if (group) drag.current = { ...base, kind: 'move', group };
+      else if (!l && isGen(i)) { make(i); drag.current = base; }
       else if (l) { l.held = true; drag.current = { ...base, kind: 'loose', loose: l }; }
       else drag.current = it ? { ...base, kind: 'item', ...it } : movable ? { ...base, kind: 'move' } : base;
     }
@@ -179,7 +194,12 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
     d.now = p;
     const refused = '지금은 그 재료가 들어갈 자리가 없다';
     if (d.kind === 'loose') { if (!dropLoose(g, d.loose!, p.x, p.y)) store.toast(refused, 'warn'); }
-    else if (d.kind === 'move') {
+    else if (d.kind === 'move' && d.group) {
+      if (d.moved) { if (i >= 0 && i !== d.cell) moveGroup(d.group, d.cell, i); }
+      else if (isGen(d.cell)) make(d.cell);
+      else if (isAsm(d.cell)) hurry(d.cell);
+      else { store.sel = [d.cell]; if (main) boost(g, d.cell); }
+    } else if (d.kind === 'move') {
       if (!d.moved) { if (isAsm(d.cell)) hurry(d.cell); else { store.sel = [d.cell]; if (main) boost(g, d.cell); } }
       else if (i >= 0 && i !== d.cell) { const f = E.move(g, place(), d.cell, i); if (f) store.fail(f); else store.sel = [i]; }
     } else if (d.kind === 'item') {
@@ -204,7 +224,7 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
         }
       }
     } else if (d.kind === 'area') {
-      const region = d.moved && (store.tool === 'demolish' || store.has('warp_1'));
+      const region = d.moved;
       const list = region ? areaOf(d) : i >= 0 ? [i] : [];
       if (store.tool === 'demolish') store.fail(E.remove(g, place(), list));
       else {
@@ -282,8 +302,15 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
         }
       }
     }
+    const group = store.mode?.kind === 'move' ? store.mode.cells : d?.kind === 'move' && d.moved ? d.group : undefined;
     const ghost = store.mode?.kind === 'move' ? store.mode.cell : d?.kind === 'move' && d.moved ? d.cell : -1;
-    if (on && ghost >= 0 && hover >= 0 && gr.cells[ghost] && hover !== ghost) {
+    if (on && group && ghost >= 0 && hover >= 0 && hover !== ghost) {
+      // 함께 옮길 장치들의 그림자. 하나라도 못 놓으면 모두 붉다
+      const { dx, dy } = offset(ghost, hover), set = new Set(group);
+      const at = group.map((c) => ({ c, x: (c % size) + dx, y: Math.floor(c / size) + dy }));
+      const ok = at.every((q) => q.x >= 0 && q.y >= 0 && q.x < size && q.y < size && (!gr.cells[q.y * size + q.x] || set.has(q.y * size + q.x)));
+      for (const q of at) { const c = gr.cells[q.c]; if (c && q.x >= 0 && q.y >= 0 && q.x < size && q.y < size) extra.push(ghostTile(q.x + 0.5 + margin, q.y + 0.5 + margin, deviceLook(c, null), portsOf(c), isManual(c.kind), ok)); }
+    } else if (on && ghost >= 0 && hover >= 0 && gr.cells[ghost] && hover !== ghost) {
       const c = gr.cells[ghost]!;
       extra.push(ghostTile(hx + 0.5 + margin, hy + 0.5 + margin, deviceLook(c, null), portsOf(c), isManual(c.kind), !gr.cells[hover]));
     }
@@ -382,7 +409,7 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
       stockKinds(g.rt[i]!.stock).forEach(([, n], k) => { const q = stockPos(k); text(String(n), (i % size) + q.x + 0.085, Math.floor(i / size) + q.y, 0.1, '#e8f2ff'); });
     });
     for (const it of items) { const s = chipText(it.res); if (s) text(s, it.tile.x - margin, it.tile.y - margin, it.tile.scale * 0.42, '#fff'); }
-    if (d && d.kind === 'area' && d.moved && (store.tool === 'demolish' || store.has('warp_1'))) {
+    if (d && d.kind === 'area' && d.moved) {
       const list = areaOf(d), x0 = list[0] % size, y0 = Math.floor(list[0] / size), last = list[list.length - 1], bad = store.tool === 'demolish';
       ctx.strokeStyle = bad ? '#ff6b78' : '#cfe3ff'; ctx.fillStyle = bad ? 'rgba(255,70,90,.14)' : 'rgba(140,190,255,.13)'; ctx.lineWidth = 0.025;
       const w = (last % size) - x0 + 1, h = Math.floor(last / size) - y0 + 1;

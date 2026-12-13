@@ -109,14 +109,31 @@ export function remove(g: Game, p: Place, list: number[]): Fail | null {
 }
 
 /** 장치를 빈 칸으로 옮긴다. 값이 들지 않고, 이어진 선과 안에 든 것도 따라간다 */
-export function move(g: Game, p: Place, from: number, to: number): Fail | null {
-  const grid = gridAt(g, p);
-  if (from === to || !grid.cells[from]) return null;
-  if (grid.cells[to]) return 'occupied';
-  const cells = grid.cells.slice(), at = (i: number) => (i === from ? to : i);
-  cells[to] = cells[from]; cells[from] = null;
+export const move = (g: Game, p: Place, from: number, to: number): Fail | null => {
+  const n = gridAt(g, p).size;
+  return moveMany(g, p, [from], (to % n) - (from % n), Math.floor(to / n) - Math.floor(from / n));
+};
+/** 여럿을 같은 간격만큼 한꺼번에 옮긴다. 판 밖으로 나가거나 남의 칸에 겹치면 하나도 옮기지 않는다 */
+export function moveMany(g: Game, p: Place, list: number[], dx: number, dy: number): Fail | null {
+  const grid = gridAt(g, p), n = grid.size;
+  const sel = [...new Set(list)].filter((i) => grid.cells[i]);
+  if (!sel.length || (!dx && !dy)) return null;
+  const map = new Map<number, number>();
+  for (const i of sel) {
+    const x = (i % n) + dx, y = Math.floor(i / n) + dy;
+    if (x < 0 || y < 0 || x >= n || y >= n) return 'occupied';
+    map.set(i, y * n + x);
+  }
+  const set = new Set(sel);
+  for (const t of map.values()) if (grid.cells[t] && !set.has(t)) return 'occupied';
+  const at = (i: number) => map.get(i) ?? i;
+  const cells = grid.cells.slice();
+  for (const i of sel) cells[i] = null;
+  for (const i of sel) cells[at(i)] = grid.cells[i];
   if (isMain(p)) {
-    g.rt[to] = g.rt[from]; g.rt[from] = null;
+    const rt = sel.map((i) => g.rt[i]);
+    for (const i of sel) g.rt[i] = null;
+    sel.forEach((i, k) => { g.rt[at(i)] = rt[k]; });
     g.flights = g.flights.map((f) => ({ ...f, from: at(f.from), to: at(f.to) }));
   }
   put(g, p, { ...grid, cells, wires: grid.wires.map((w) => ({ ...w, from: at(w.from), to: at(w.to) })) });

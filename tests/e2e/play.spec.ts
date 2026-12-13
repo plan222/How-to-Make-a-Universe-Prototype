@@ -393,3 +393,26 @@ test('첫 발견 카드: 줄을 서서 하나씩, 도감에서 보기와 다시 
   await expect(card).toHaveCount(0);
   await expect(page.getByTestId('elements')).toBeVisible();
 });
+
+test('끌어서 여럿을 고르고, 한꺼번에 옮기고 철거한다 (공간 왜곡 해금 전에도)', async ({ page }) => {
+  await open(page, 'auto');
+  await drag(page, [7.5, 1.5], [0.2, 0.2]);
+  expect(await page.evaluate(() => (window as any).store.sel)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+  await expect(page.getByTestId('popup')).toContainText('장치 7개');
+  const kinds = await game(page, (g) => g.main.cells.slice(0, 7).map((c: any) => c.kind));
+  // 고른 장치 하나를 끌면 모두 같은 간격으로 옮겨진다
+  await drag(page, [2.5, 0.5], [3.5, 4.5]);
+  expect(await game(page, (g) => g.main.cells.slice(41, 48).map((c: any) => c?.kind))).toEqual(kinds);
+  expect(await game(page, (g) => g.main.cells.slice(0, 7).every((c: any) => !c))).toBe(true);
+  expect(await page.evaluate(() => (window as any).store.sel)).toEqual([41, 42, 43, 44, 45, 46, 47]);
+  // 팝업 옮기기: 맨 앞 장치가 갈 칸을 누른다. 판 밖으로 나가면 옮기지 않는다
+  await page.getByTestId('popup').getByRole('button', { name: '옮기기' }).click();
+  await click(page, 8.5, 2.5);
+  expect(await game(page, (g) => g.main.cells[41]?.kind)).toBe(kinds[0]);
+  await click(page, 0.5, 8.5);
+  expect(await game(page, (g) => g.main.cells.slice(80, 87).map((c: any) => c?.kind))).toEqual(kinds);
+  const energy = await game(page, (g) => g.energy);
+  await page.keyboard.press('Delete');
+  expect(await game(page, (g) => g.main.cells.filter(Boolean).length)).toBe(0);
+  expect(await game(page, (g) => g.energy)).toBeGreaterThan(energy);
+});

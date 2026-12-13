@@ -652,6 +652,23 @@ describe('공간 왜곡 장치와 청사진', () => {
     expect(E.paste(g, p, clip, 0, 7)).toBe('energy');
     expect(E.paste(g, p, clip, 5, 8)).toBe('occupied');
   });
+  it('여럿을 한꺼번에 옮기면 같은 간격으로 가고 선 · 상태가 따라간다. 하나라도 걸리면 그대로', () => {
+    const g = SCENARIOS.auto.make(), p = E.mainPlace(), n = g.main.size;
+    run(g, 1);
+    const list = [0, 1, 2, 3, 4, 5, 6].filter((i) => g.main.cells[i]), kinds = list.map((i) => g.main.cells[i]!.kind), wires = g.main.wires.length;
+    const out = g.last.fx.energy, energy = g.energy;
+    expect(E.moveMany(g, p, list, 0, -1)).toBe('occupied');
+    expect(E.moveMany(g, p, list, 0, n)).toBe('occupied');
+    // 자기 무리끼리는 겹쳐도 된다
+    expect(E.moveMany(g, p, list, 1, 0)).toBeNull();
+    expect(E.moveMany(g, p, list.map((i) => i + 1), 0, 5)).toBeNull();
+    expect(list.map((i) => g.main.cells[i + 1 + 5 * n]?.kind)).toEqual(kinds);
+    expect(list.every((i) => !g.main.cells[i] || list.includes(i - 1 - 5 * n))).toBe(true);
+    expect(g.main.wires).toHaveLength(wires);
+    expect(g.energy).toBe(energy);
+    run(g, 1);
+    close(g.last.fx.energy, out);
+  });
 });
 
 describe('저장과 시나리오', () => {

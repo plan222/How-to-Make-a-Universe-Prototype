@@ -34,7 +34,7 @@ function loadSettings(): Settings {
 }
 
 /** 팝업 버튼으로 들어가는 상태. 다음에 누르는 칸이 대상이다 */
-export type Mode = { kind: 'link'; from: number[] } | { kind: 'move'; cell: number };
+export type Mode = { kind: 'link'; from: number[] } | { kind: 'move'; cell: number; cells?: number[] };
 
 /** 카드가 뜬 뒤 닫기 입력을 받지 않는 시간 · 연출 전체 시간 (ms) */
 export const FOUND_LOCK = 600, FOUND_SHOW = 1600;

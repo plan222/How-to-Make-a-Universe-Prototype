@@ -90,7 +90,7 @@ function Many({ main, x, y, cell }: { main: boolean; x: number; y: number; cell:
     <div class={`popup panel slim ${below ? 'below' : ''}`} data-testid="popup" style={px({ left: Math.max(150, Math.min(innerWidth - 150, x + ((Math.min(...xs) + Math.max(...xs) + 1) / 2) * cell)), top: below ? y + (Math.max(...s.sel.map((i) => Math.floor(i / n))) + 1) * cell + 8 : top - 8 })}>
       <h4>장치 {s.sel.length}개</h4>
       {from.length > 0 && <button class="link-btn" onClick={() => s.setMode({ kind: 'link', from })}>출력 한꺼번에 연결하기</button>}
-      <div class="foot"><button onClick={() => { E.rotate(g, p, s.sel); s.notify(); }}>회전</button>{s.canDemolish && <button onClick={() => { s.fail(E.remove(g, p, s.sel)); s.sel = s.sel.filter((i) => E.gridAt(g, p).cells[i]); s.notify(); }}>철거</button>}</div>
+      <div class="foot"><button onClick={() => s.setMode({ kind: 'move', cell: s.sel[0], cells: s.sel })}>옮기기</button><button onClick={() => { E.rotate(g, p, s.sel); s.notify(); }}>회전</button>{s.canDemolish && <button onClick={() => { s.fail(E.remove(g, p, s.sel)); s.sel = s.sel.filter((i) => E.gridAt(g, p).cells[i]); s.notify(); }}>철거</button>}</div>
     </div>
   );
 }

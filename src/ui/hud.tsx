@@ -15,7 +15,7 @@ import { Cost, DeviceIcon, ResIcon, Reveal, num } from './bits';
 /** 지금 할 일 한 줄. 튜토리얼은 이것과 강조로 대신한다 (UI U4) */
 export function GuideBar() {
   const s = useStore(), t = s.mode?.kind === 'link' && !guide(s) ? '받을 장치를 누르면 이어진다 · Esc 취소'
-    : s.mode?.kind === 'move' ? '옮길 빈 칸을 누르기 · Esc 취소' : guide(s)?.text;
+    : s.mode?.kind === 'move' ? (s.mode.cells ? '옮길 자리를 누르기 · 장치들이 함께 옮겨진다 · Esc 취소' : '옮길 빈 칸을 누르기 · Esc 취소') : guide(s)?.text;
   return t && s.screen !== 'elements' && s.screen !== 'ending' ? <div class="guide" data-testid="guide" key={t.split('—')[0]}>{t}</div> : null;
 }
 export const pulse = (s: Store, key: string) => (guide(s)?.ui?.includes(key) ? 'pulse' : '');

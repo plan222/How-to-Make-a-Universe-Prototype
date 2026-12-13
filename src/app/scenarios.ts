@@ -55,7 +55,7 @@ export function levelsFor(...ids: string[]): Levels {
   for (const s of ids) { const [id, l] = s.split(':'); visit(id, l ? Number(l) : NODE[id].maxLevel); }
   return lv;
 }
-/** 초반 안내를 마친 상태. 쿼크 대기열 증가를 사야 철거가 열린다 (PRD 5.1) */
+/** 초반 안내를 마친 상태. 안내는 쿼크 대기열 증가를 사면 끝난다 (PRD 10.1) */
 const GUIDE_DONE = 'quark_queue:1';
 const BASE = ['void_io_speed', 'void_capacity', 'storage', GUIDE_DONE];
 

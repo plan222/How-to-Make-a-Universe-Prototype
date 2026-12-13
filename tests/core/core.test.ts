@@ -190,7 +190,7 @@ describe('초반 시나리오 (PRD 10.1)', () => {
     const g = ready(), at = (h: Game) => guide({ game: h, open: null, tier: 0, screen: null, placing: null, mode: null, sel: [] } as unknown as Store);
     expect(g.built).toEqual(expect.arrayContaining(['manual_assembler', 'manual_up', 'manual_down']));
     expect(at(g)?.text).not.toContain('판에 놓기');
-    g.levels.quark_queue = 1; g.levels.basic_storage = 1;
+    g.levels.click_boost = 1; g.levels.quark_queue = 1; g.levels.basic_storage = 1;
     expect(E.remove(g, p, [33])).toBeNull();
     for (const h of [g, deserialize(serialize(g))]) {
       expect(h.built).toContain('manual_up');
@@ -535,7 +535,7 @@ describe('판과 공허주머니', () => {
     expect(g.rt[1]!.store.helium!).toBeGreaterThan(4.9);
   });
   it('철거는 전액 환불, 재료가 든 보관함은 철거할 수 없다', () => {
-    const g = makeGame({ levels: levelsFor('warp_1', 'storage', 'quark_queue:1'), energy: 1000 }), p = E.mainPlace();
+    const g = makeGame({ levels: levelsFor('warp_1', 'storage'), energy: 1000 }), p = E.mainPlace();
     E.place(g, p, 0, { kind: 'storage', rot: 0 }); E.place(g, p, 1, warp(hydrogenDesign(3, 1)));
     expect(g.energy).toBe(1000 - 100 - 460);
     g.rt[0]!.store.helium = 3;
@@ -568,7 +568,7 @@ describe('판과 공허주머니', () => {
 
 describe('공간 왜곡 장치와 청사진', () => {
   const setup = () => {
-    const g = makeGame({ levels: levelsFor('warp_2', 'storage', 'quark_queue:1'), energy: 1e5 });
+    const g = makeGame({ levels: levelsFor('warp_2', 'storage'), energy: 1e5 });
     return { g, main: E.mainPlace(), open: (...path: number[]): E.Place => ({ root: 'main', path, dirty: path.map(() => false) }) };
   };
   it('안에 놓으면 바로 내고 빼면 바로 돌려받는다. 단계와 수동 장치 제한', () => {

@@ -74,8 +74,8 @@ export function computeStats(lv: Levels): Stats {
 export const kindUnlocked = (lv: Levels, k: BasicKind) => { const n = KIND_NODE[k]; return !n || levelOf(lv, n) > 0; };
 export const recipeUnlocked = (lv: Levels, r: Res) =>
   r === 'proton' || r === 'neutron' || levelOf(lv, `recipe_${r}`) > 0;
-/** 철거는 초반 안내가 끝난 뒤에 열린다. 그 전에는 옮기기만 된다 */
-export const canDemolish = (lv: Levels) => levelOf(lv, 'quark_queue') > 0;
+/** 철거는 클릭 강화를 사면 열린다. 그 전에는 옮기기만 된다 */
+export const canDemolish = (lv: Levels) => levelOf(lv, 'click_boost') > 0;
 export function maxTier(lv: Levels): number {
   let t = 0;
   while (levelOf(lv, `warp_${t + 1}`) > 0) t++;

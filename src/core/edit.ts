@@ -2,7 +2,7 @@
 import { GEN_RES, MAX_STAGE, RECIPES, RES_NAME, isManual, type BasicKind, type Res } from './data';
 import { mainProduct, outResAt } from './analysis';
 import {
-  RESULT, emptyDesign, emptyZone, hasOutput, hasStar, hasStorage, inPorts, intern, isEmptyZone, links, outSide, portSide, price, supplyCell, supplyId, supplyPort,
+  RESULT, emptyDesign, emptyZone, hasOutput, hasStar, hasStorage, inPorts, intern, isEmptyZone, links, outSide, portPoint, portSide, price, supplyId, supplyPort,
   type Design, type Device, type Grid, type Wire,
 } from './design';
 import { envOf, newRuntime, refresh, storeBlocked, type Game } from './game';
@@ -170,7 +170,8 @@ const DIR = [[0, -1], [1, 0], [0, 1], [-1, 0]];
 /** 출력에서 입력 포트까지 가로 · 세로로 잰 거리 */
 function reach(grid: Grid, from: number, to: number, port: number): number {
   const edge = (i: number, side: number) => [(i % grid.size) + DIR[side][0] / 2, Math.floor(i / grid.size) + DIR[side][1] / 2];
-  const a = from >= 0 ? edge(from, outSide(grid.cells[from]!)) : edge(supplyCell(grid.size, supplyPort(from)), [0, 2, 3][supplyPort(from)]);
+  const s = portPoint(grid.size, from);
+  const a = from >= 0 ? edge(from, outSide(grid.cells[from]!)) : [s.x - 0.5, s.y - 0.5];
   const b = edge(to, portSide(grid.cells[to]!, port));
   return Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]);
 }
@@ -190,7 +191,7 @@ export function pickPort(g: Game, grid: Grid, from: number, to: number, prefer =
   const resOf = (f: number) => (f >= 0 && grid.cells[f] && GEN_RES[grid.cells[f]!.kind]) || outResAt(grid, f, env);
   const res = resOf(from);
   if (to === RESULT) {
-    const other = all.filter((l) => l.to === RESULT && !l.auto).map((l) => resOf(l.from)).find((r) => r);
+    const other = all.filter((l) => l.to === RESULT).map((l) => resOf(l.from)).find((r) => r);
     return other && res && other !== res ? { error: `결과에는 한 종류만 나간다 (${RES_NAME[other]})` } : { port: 0 };
   }
   const dst = grid.cells[to];
@@ -202,11 +203,10 @@ export function pickPort(g: Game, grid: Grid, from: number, to: number, prefer =
   const left = ports.filter((q) => !linked.some((l) => l.port === q));
   if (!left.length) return { error: '이미 이어져 있다' };
   // 먼저 이어진 종류가 그 입력을 차지한다
-  const feeds = (q: number) => all.filter((l) => l.to === to && l.port === q && !l.auto).map((l) => resOf(l.from) ?? (grid === g.main ? g.rt[to]!.lock[q] : null)).filter((r) => r);
-  const touching = (q: number) => all.some((l) => l.to === to && l.port === q && l.auto && resOf(l.from) !== res);
+  const feeds = (q: number) => all.filter((l) => l.to === to && l.port === q).map((l) => resOf(l.from) ?? (grid === g.main ? g.rt[to]!.lock[q] : null)).filter((r) => r);
   const ok = left.filter((q) => (dst.kind === 'zone' ? !res || dst.design!.supply[q] === res : true) && feeds(q).every((r) => r === res || (!res && handMade)));
   if (!ok.length) return { error: dst.kind === 'zone' ? '이 자원을 받는 공급이 없다' : '한 입력에는 같은 종류만 이을 수 있다' };
-  if (ok.includes(prefer) && !touching(prefer)) return { port: prefer };
+  if (ok.includes(prefer)) return { port: prefer };
   const free = ok.filter((q) => !all.some((l) => l.to === to && l.port === q)).sort((a, b) => reach(grid, from, to, a) - reach(grid, from, to, b));
   return { port: ok.find((q) => res && feeds(q).includes(res)) ?? free[0] ?? ok[0] };
 }

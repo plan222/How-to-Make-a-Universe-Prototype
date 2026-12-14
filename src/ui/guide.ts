@@ -1,5 +1,5 @@
 // 초반 안내. 지금 할 일 한 줄과 강조할 곳을 정한다 (PRD 10.1). 상태를 바꾸지 않는다.
-import { RESULT, links, portMid } from '../core/design';
+import { RESULT, links, midIndex } from '../core/design';
 import { nucleonCount, type Game } from '../core/game';
 import { levelOf, nextCost, NODE } from '../core/tree';
 import type { Store } from '../app/store';
@@ -72,7 +72,7 @@ export function guide(s: Store): Guide | null {
 function zoneGuide(s: Store): Guide | null {
   const g = s.game;
   if (g.stage !== 2) return null;
-  const n = g.main.size, center = portMid(n) * n + portMid(n), c = g.main.cells[center];
+  const n = g.main.size, center = midIndex(n) * n + midIndex(n), c = g.main.cells[center];
   if (!g.seen.includes('fill')) return s.view.length ? null : { text: '가운데 구역을 우클릭해 ‘판 전체 복사’ — 빈 구역이 한 번에 찬다', cells: [center] };
   if (c?.kind === 'zone' && !links(c.design!).some((l) => l.to === RESULT)) {
     return { text: '새로 생긴 결과구는 아직 비어 있다 — 구역 안에서 결과로 이어 보자', cells: s.view.length ? [] : [center] };

@@ -65,7 +65,7 @@ export function Popup({ x, y, cell }: { x: number; y: number; cell: number }) {
       {s.showPalette && hasOutput(d) && <>
         <button class={`link-btn ${pulse(s, 'link')}`} onClick={() => s.setMode({ kind: 'link', from: [i] })}>출력 연결하기</button>
         {outs.length > 0 && <div class="outs">{outs.slice(0, 4).map((l) => { const t = l.to === RESULT ? '결과' : KIND_NAME[grid.cells[l.to]!.kind], r = main && d.kind === 'manual_storage' ? portKind(g, l.to, l.port) : null; return (
-          <span key={`${l.to},${l.port}`}>→ {t}{r && <ResIcon res={r} size={15} />}{l.auto ? <small>맞닿음</small> : <button aria-label={`${t} 연결 끊기`} title="연결 끊기" onClick={set(() => E.disconnect(g, p, l))}>×</button>}</span>); })}{outs.length > 4 && <span>외 {outs.length - 4}</span>}</div>}
+          <span key={`${l.to},${l.port}`}>→ {t}{r && <ResIcon res={r} size={15} />}{<button aria-label={`${t} 연결 끊기`} title="연결 끊기" onClick={set(() => E.disconnect(g, p, l))}>×</button>}</span>); })}{outs.length > 4 && <span>외 {outs.length - 4}</span>}</div>}
       </>}
       <div class="foot">
         <small>{main && rt?.free ? '무료로 놓음' : `비용 ${num(price(d))}`}</small>
@@ -123,7 +123,7 @@ function ZonePopup({ x, y, cell, i, d }: { x: number; y: number; cell: number; i
       {s.showPalette && <>
         <button class="link-btn" onClick={() => s.setMode({ kind: 'link', from: [i] })}>출력 연결하기</button>
         {outs.length > 0 && <div class="outs">{outs.slice(0, 4).map((l) => { const t = l.to === RESULT ? '결과' : grid.cells[l.to]!.kind === 'zone' ? E.coordName(grid.size, l.to) : KIND_NAME[grid.cells[l.to]!.kind]; return (
-          <span key={`${l.to},${l.port}`}>→ {t}{l.auto ? <small>맞닿음</small> : <button aria-label={`${t} 연결 끊기`} title="연결 끊기" onClick={() => { E.disconnect(g, p, l); s.notify(); }}>×</button>}</span>); })}</div>}
+          <span key={`${l.to},${l.port}`}>→ {t}{<button aria-label={`${t} 연결 끊기`} title="연결 끊기" onClick={() => { E.disconnect(g, p, l); s.notify(); }}>×</button>}</span>); })}</div>}
       </>}
       <div class="foot">
         <small>비용 {num(price(d))}</small>

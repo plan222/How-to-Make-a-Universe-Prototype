@@ -1,7 +1,7 @@
 // 게임 상태 → 그릴 것. 상태를 바꾸지 않는다.
 import { analyze, type Analysis, type GridResult, type LinkStatus } from '../core/analysis';
 import { BASIC_STORAGE_CAP, isManual, type Res } from '../core/data';
-import { RESULT, deviceCount, isEmptyZone, links, outSide, portMid, portSide, supplyPort, zoneCells, type Design, type Grid } from '../core/design';
+import { RESULT, deviceCount, isEmptyZone, links, outSide, portPoint, portSide, supplyPort, zoneCells, type Design, type Grid } from '../core/design';
 import { envOf, makeTime, storeTotal, type Game, type Loose } from '../core/game';
 import { RES_COLOR, deviceLook, resIcon, rgb } from '../render/colors';
 import { portsOf } from '../render/icons';
@@ -108,12 +108,12 @@ export function buildItems(g: Game, margin: number, hide: { cell: number; index:
 export const sidePoint = (i: number, side: number, size: number, r: number): Pt => ({ x: (i % size) + 0.5 + DIR[side][0] * r, y: Math.floor(i / size) + 0.5 + DIR[side][1] * r });
 const center = (g: Grid, i: number): Pt => ({ x: (i % g.size) + 0.5, y: Math.floor(i / g.size) + 0.5 });
 const at = (g: Grid, i: number, side: number, r: number) => sidePoint(i, side, g.size, r);
-/** 테두리 포트 자리. 공급 0 · 1 · 2 = 위 · 아래 · 왼쪽, 결과 = 오른쪽 */
+/** 테두리 포트 자리 (변의 정가운데)에서 바깥으로 off 만큼. 공급 0 · 1 · 2 = 위 · 아래 · 왼쪽, 결과 = 오른쪽 */
 export function borderPort(size: number, id: number, off = 0): Pt {
-  const m = portMid(size) + 0.5;
-  if (id === RESULT) return { x: size + off, y: m };
+  const q = portPoint(size, id);
+  if (id === RESULT) return { x: q.x + off, y: q.y };
   const p = supplyPort(id);
-  return p === 0 ? { x: m, y: -off } : p === 1 ? { x: m, y: size + off } : { x: -off, y: m };
+  return p === 0 ? { x: q.x, y: -off } : p === 1 ? { x: q.x, y: size + off } : { x: -off, y: q.y };
 }
 
 /** 선이 나가는 자리 */
@@ -139,7 +139,6 @@ function layWires(g: Grid): Map<string, Pt[]> {
   for (const l of links(g)) {
     const path = findRoute(g, l);
     out.set(keyOf(l), path);
-    if (l.auto) continue;
     const group = `${l.to},${l.port}`;
     // 처음과 끝 토막은 포트와 골목을 잇는 짧은 토막이다. 그 사이만 골목을 따라간다
     for (let i = 1; i < path.length - 2; i++) {
@@ -213,12 +212,7 @@ export function buildWires(grid: Grid, ls: LinkStatus[], margin: number, all: bo
   for (const l of ls) {
     const near = focus.has(l.from) || focus.has(l.to);
     const color = l.bad ? BAD_COLOR : l.res ? RES_COLOR[l.res] : '#8fb4e8';
-    if (l.auto) {
-      if (l.bad && !near && !all) continue;
-      // 맞닿은 연결은 포트 사이의 작은 표식
-      const p = route(grid, l);
-      out.push(...segments([p[0], p[p.length - 1]], color, margin, { width: 0.045, alpha: l.bad ? 0.6 : 1 }));
-    } else if (all || near) {
+    if (all || near) {
       out.push(...segments(route(grid, l), color, margin, { flow: l.flow > 0 ? 1 : 0, alpha: focus.size && !near ? 0.35 : 1, dashed: l.bad ? 1 : 0 }));
     }
   }

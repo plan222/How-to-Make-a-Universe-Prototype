@@ -107,57 +107,32 @@ export const hasStar = (d: Device) => d.kind === 'star' || (!!d.design && starIn
 
 
 // ── 연결 ──────────────────────────────────────────
-export interface Link extends Wire { readonly auto: boolean }
-export const portMid = (size: number) => Math.floor((size - 1) / 2);
-/** 공급구 p 가 붙은 칸 */
-export function supplyCell(size: number, p: number): number {
-  const m = portMid(size);
-  return p === 0 ? m : p === 1 ? (size - 1) * size + m : m * size;
-}
-export const resultCell = (size: number) => portMid(size) * size + size - 1;
-
-export function neighbor(size: number, i: number, side: Side): number {
-  const x = i % size, y = Math.floor(i / size);
-  if (side === 0) return y > 0 ? i - size : -1;
-  if (side === 1) return x < size - 1 ? i + 1 : -1;
-  if (side === 2) return y < size - 1 ? i + size : -1;
-  return x > 0 ? i - 1 : -1;
+/** 이어진 선. 옆 칸끼리 저절로 이어지는 규칙은 없다 — 모든 연결은 손으로 잇는다 (ROADMAP 결정 12) */
+export type Link = Wire;
+/** 판 한 변의 가운데 칸 번호(⌊(k − 1) / 2⌋). 확장할 때 옛 판이 놓이는 자리 (PRD 6.3) */
+export const midIndex = (size: number) => Math.floor((size - 1) / 2);
+/** 판 테두리 포트의 자리: 늘 변의 정가운데다. 짝수 칸이면 두 칸 사이 (PRD 6.2).
+ *  공급구 0 · 1 · 2 = 위 · 아래 · 왼쪽, 결과구 = 오른쪽 */
+export function portPoint(size: number, id: number): { x: number; y: number } {
+  const m = size / 2;
+  if (id === RESULT) return { x: size, y: m };
+  const p = supplyPort(id);
+  return p === 0 ? { x: m, y: 0 } : p === 1 ? { x: m, y: size } : { x: 0, y: m };
 }
 
 const linkCache = new WeakMap<Grid, Link[]>();
-/** 옆 칸 자동 연결 + 손으로 이은 선 */
+/** 손으로 이은 선 가운데 지금 유효한 것 */
 export function links(g: Grid): Link[] {
   const hit = linkCache.get(g);
   if (hit) return hit;
-  const out: Link[] = [];
-  g.cells.forEach((d, i) => {
-    if (!d || !hasOutput(d)) return;
-    const s = outSide(d);
-    const n = neighbor(g.size, i, s);
-    const t = n >= 0 ? g.cells[n] : null;
-    if (t) {
-      const p = inPorts(t).find((q) => portSide(t, q) === (s + 2) % 4);
-      if (p !== undefined) out.push({ from: i, to: n, port: p, auto: true });
-    }
-    if (g.tier !== undefined && i === resultCell(g.size) && s === 1) out.push({ from: i, to: RESULT, port: 0, auto: true });
-  });
-  g.supply?.forEach((r, p) => {
-    if (!r) return;
-    const c = supplyCell(g.size, p), t = g.cells[c];
-    if (!t) return;
-    const q = inPorts(t).find((k) => portSide(t, k) === PORT_SIDE[p]);
-    if (q !== undefined) out.push({ from: supplyId(p), to: c, port: q, auto: true });
-  });
-  // 손으로 이은 선이 같은 두 장치의 자동 연결을 대신한다
-  const made = new Map<string, Link>(), pairs = new Set<string>();
+  const made = new Map<string, Link>();
   for (const w of g.wires) {
     const a = w.from >= 0 ? g.cells[w.from] : g.supply?.[supplyPort(w.from)];
     const b = w.to >= 0 ? g.cells[w.to] : w.to === RESULT && g.tier !== undefined;
     if (!a || !b || (w.to >= 0 && !inPorts(g.cells[w.to]!).includes(w.port))) continue;
-    made.set(`${w.from},${w.to},${w.port}`, { ...w, auto: false });
-    pairs.add(`${w.from},${w.to}`);
+    made.set(`${w.from},${w.to},${w.port}`, w);
   }
-  const all = [...out.filter((l) => !pairs.has(`${l.from},${l.to}`)), ...made.values()];
+  const all = [...made.values()];
   linkCache.set(g, all);
   return all;
 }

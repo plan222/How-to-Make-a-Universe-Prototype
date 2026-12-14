@@ -176,10 +176,10 @@ test('구역 안에서 여러 장치를 버튼으로 결과에 잇고, 공급 �
   await page.locator('[data-kind=gen_up]').click(); await fillDrag(page, [0.5, 0.5], [1.5, 0.5]); await page.keyboard.press('Escape');
   await drag(page, [0.2, 0.2], [1.8, 0.8]);
   await page.getByRole('button', { name: '출력 한꺼번에 연결하기' }).click();
-  await click(page, 10.42, 4.5);
+  await click(page, 10.42, 5);
   await expect(page.getByTestId('zone-bar')).toContainText('2/초');
   // 왼쪽 공급 화살표를 눌러 전자를 받게 한다
-  await click(page, -0.42, 4.5);
+  await click(page, -0.42, 5);
   await page.locator('[data-supply=electron]').click();
   expect(await game(page, (g) => g.main.cells[0].design.supply)).toEqual([null, null, 'electron']);
   await page.locator('.picker').getByRole('button', { name: '닫기' }).click();
@@ -246,7 +246,7 @@ test('구간 4: 공간 확장 2 → 판 전체 복사 → 구역 안에서 결�
   // B2 안에서 수소 조립기를 결과로 잇는다
   await click(page, 1.5, 1.5);
   await expect(page.getByTestId('board')).toHaveAttribute('data-size', '10');
-  await page.keyboard.press('c'); await drag(page, [5.5, 0.5], [10.42, 4.5]);
+  await page.keyboard.press('c'); await drag(page, [5.5, 0.5], [10.42, 5]);
   await page.keyboard.press('v'); await page.keyboard.press('Escape');
   expect(await view(page)).toBe('');
   await expect(guide).toHaveCount(0);

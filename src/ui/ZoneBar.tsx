@@ -25,7 +25,7 @@ function warnings(d: Design, a: Analysis): string[] {
   if (!links(d).some((l) => l.to === RESULT)) out.push('결과로 나가는 것이 없다');
   for (const [n, acts] of idle) out.push(`노는 ${n} ${acts.length}대 (${Math.round((1 - acts.reduce((x, y) => x + y, 0) / acts.length) * 100)}%)`);
   if (short) out.push(`재료가 모자란 장치 ${short}대`);
-  const bad = a.grid.links.filter((l) => l.bad && !l.auto).length;
+  const bad = a.grid.links.filter((l) => l.bad).length;
   if (bad) out.push(`흐르지 않는 선 ${bad}개`);
   return out;
 }

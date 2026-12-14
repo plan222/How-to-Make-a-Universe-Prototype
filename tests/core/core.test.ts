@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { analyze, evaluate, type Env } from '../../src/core/analysis';
 import { BASE_STATS, ELEMENTS, MADE, chainEnergy, energyOf, type Stats } from '../../src/core/data';
 import { DISCOVERIES, discoveryLines, recipeLine } from '../../src/core/discoveries';
-import { RESULT, links, portMid, price, supplyId, type Device } from '../../src/core/design';
+import { RESULT, links, midIndex, portPoint, price, supplyId, type Device } from '../../src/core/design';
 import { fmt } from '../../src/core/format';
 import { START_CELL, autoTap, boost, buyNode, makeTime, pending, dropLoose, emptyStore, makeGame, newGame, nodeState, startMaking, storeTotal, tick, type Game } from '../../src/core/game';
 import * as E from '../../src/core/edit';
@@ -74,11 +74,11 @@ describe('흐름', () => {
     b.add({ kind: 'assembler', recipe: 'proton' }, 22);
     b.add({ kind: 'gen_up', rot: 1 }, 12);
     b.add({ kind: 'gen_down' }, 30);
-    b.wire([30], 22, 2); b.wire([22], RESULT, 0);
+    b.wire([12], 22, 0); b.wire([30], 22, 2); b.wire([22], RESULT, 0);
     const a = analyze(b.design(), env());
     expect(a.outRes).toBe('proton'); close(a.modes[0].out, 0.5); close(a.grid.cells[30]!.act, 0.5);
   });
-  it('구역끼리: 마주 보는 결과구 · 공급구는 저절로 이어지고, 2단 구역의 결과로 나간다 (PRD 6.9 예시 2)', () => {
+  it('구역끼리: 결과구와 공급구를 이으면 2단 구역의 결과로 나간다. 마주 보아도 저절로 이어지지 않는다 (PRD 6.9 예시 2)', () => {
     const p = new Builder(10, 1);
     p.wire([p.asm('proton', p.many('gen_up', 2), p.many('gen_down', 1))], RESULT, 0);
     const h = new Builder(10, 1);
@@ -87,7 +87,9 @@ describe('흐름', () => {
     const b = new Builder(3, 2);
     b.add(zone(p.design()), 3); b.add(zone(h.design()), 4);
     b.wire([4], RESULT, 0);
-    expect(links(b.design()).find((l) => l.from === 3)).toMatchObject({ to: 4, port: 2, auto: true });
+    expect(links(b.design()).find((l) => l.from === 3)).toBeUndefined();
+    expect(analyze(b.design(), env()).modes[0]?.out ?? 0).toBe(0);
+    b.wire([3], 4, 2);
     const a = analyze(b.design(), env());
     expect(a.outRes).toBe('hydrogen'); close(a.modes[0].out, 1); close(a.modes[0].fx.energy, 6);
   });
@@ -135,6 +137,7 @@ describe('흐름', () => {
     box.wire([supplyId(2)], box.add({ kind: 'storage' }, 55));
     const m = new Builder(3);
     const src = m.add(zone(hydrogenZone(4, 4)), 3), mid = m.add(zone(b.design()), 4), end = m.add(zone(box.design()), 5);
+    m.wire([src], mid); m.wire([mid], end);
     const r = evaluate(m.grid(), env());
     expect([src, mid, end].map((i) => r.cells[i]!.reason)).toEqual(['ok', 'ok', 'ok']);
     close(r.cellFx[mid]!.stored.hydrogen!, 4); close(r.cellFx[end]!.stored.hydrogen!, 1);
@@ -509,11 +512,24 @@ describe('선의 경로 (UI U5.3)', () => {
     expect(bends(route(b(33, 34).grid(), { from: 33, to: 34, port: 2 }))).toBe(0);
     expect(inAlleys(route(b(53, 45).grid(), { from: 53, to: 45, port: 2 }))).toBe(true);
   });
+  it('옆 칸에서 출력과 입력이 마주 보아도 저절로 이어지지 않는다. 판 테두리 포트는 늘 변의 정가운데다', () => {
+    const b = new Builder(10, 1);
+    b.add({ kind: 'gen_up' }, 0); b.add({ kind: 'storage' }, 1);
+    b.supply = ['up_quark', null, null];
+    b.add({ kind: 'storage' }, 4); // 위 변 가운데 근처
+    expect(links(b.design())).toHaveLength(0);
+    expect([portPoint(10, supplyId(0)), portPoint(10, RESULT), portPoint(3, supplyId(2)), portPoint(4, supplyId(1))]).toEqual([{ x: 5, y: 0 }, { x: 10, y: 5 }, { x: 0, y: 1.5 }, { x: 2, y: 4 }]);
+    // 짝수 변의 포트는 골목(두 칸 사이)으로 곧게 들어온다
+    b.wire([supplyId(0)], 4); b.wire([0], RESULT, 0);
+    const d = b.design(), top = route(d, { from: supplyId(0), to: 4, port: 2 }), out = route(d, { from: 0, to: RESULT, port: 0 });
+    expect(top[0]).toEqual({ x: 5, y: -0.12 });
+    expect(out[out.length - 1]).toEqual({ x: 10.12, y: 5 });
+  });
   it('같은 골목을 함께 쓰는 다른 선은 나란히 비켜 서고, 같은 입력으로 모이는 선은 합쳐진다', () => {
     const x = b(23, 33, 43, 26);
     x.wire([33], 26, 0); x.wire([43], 26, 1);
     const g = x.grid();
-    const segs = links(g).filter((l) => !l.auto).flatMap((l) => middle(route(g, l)).map((m) => ({ ...m, key: `${l.to},${l.port}` })));
+    const segs = links(g).flatMap((l) => middle(route(g, l)).map((m) => ({ ...m, key: `${l.to},${l.port}` })));
     for (const a of segs) for (const c of segs) {
       if (a.key === c.key || a.k !== c.k || Math.round(a.q[a.k]) !== Math.round(c.q[c.k])) continue;
       const along = a.k === 'y' ? 'x' : 'y';
@@ -541,7 +557,7 @@ describe('판과 공허주머니', () => {
   });
   it('출구는 들어 있는 것보다 많이 꺼내지 않는다', () => {
     const b = new Builder(10);
-    b.add({ kind: 'void_out', res: 'helium' }, 0); b.add({ kind: 'storage' }, 1);
+    b.add({ kind: 'void_out', res: 'helium' }, 0); b.add({ kind: 'storage' }, 1); b.wire([0], 1);
     const g = makeGame({ main: b.grid(), void: { helium: 5 } });
     run(g, 60);
     close(g.rt[1]!.store.helium! + (g.void.helium ?? 0), 5);
@@ -608,7 +624,7 @@ describe('공간 확장과 구역 (PRD 6장)', () => {
     for (let s = 3; s <= 9; s++) {
       h.energy = 1e60; expect(buyNode(h, `expand_${s}`)).toBe(true);
       const n = s + 1, m = Math.floor((n - 1) / 2);
-      expect(portMid(n)).toBe(m);
+      expect(midIndex(n)).toBe(m);
       expect([h.main.size, h.main.cells.filter((c) => c).length, h.main.cells[m * n + m]?.design?.tier]).toEqual([n, 1, s - 1]);
     }
   });

@@ -114,7 +114,7 @@ export function outResAt(g: Grid, i: number, env: Env, store?: (c: number) => Am
   if (d.kind === 'void_out') return d.res ?? null;
   if (d.kind === 'zone') return analyze(d.design!, env).outRes;
   if (d.kind === 'storage') {
-    if (!seen.includes(i)) for (const l of links(g).filter((x) => x.to === i).sort((a, b) => Number(a.auto) - Number(b.auto))) { const r = outResAt(g, l.from, env, store, [...seen, i]); if (r) return r; }
+    if (!seen.includes(i)) for (const l of links(g).filter((x) => x.to === i)) { const r = outResAt(g, l.from, env, store, [...seen, i]); if (r) return r; }
     if (store) { const s = store(i); for (const r in s) if (s[r as Res]! > 0) return r as Res; }
   }
   return null;
@@ -232,11 +232,11 @@ export function evaluate(g: Grid, env: Env, supply: number[] = [0, 0, 0], main?:
     return null;
   };
 
-  // 입력 하나에는 한 종류만. 손으로 이은 선이 우연히 맞닿은 것보다 먼저고, 그다음은 먼저 이은 쪽이다.
+  // 입력 하나에는 한 종류만. 먼저 이은 쪽이 차지한다.
   // 공허주머니 입구만 예외 (PRD 5.4)
   const portRes = new Map<string, Res>();
   const ls: LinkStatus[] = links(g).map((l) => ({ ...l, res: resAt[l.from] ?? outResAt(g, l.from, env), flow: 0, bad: null }));
-  const order = ls.map((_, i) => i).sort((a, b) => Number(ls[a].auto) - Number(ls[b].auto) || a - b);
+  const order = ls.map((_, i) => i);
   for (const li of order) {
     const s = ls[li], res = s.res;
     if (!res) continue;

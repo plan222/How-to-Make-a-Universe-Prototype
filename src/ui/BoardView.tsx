@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'preact/hooks';
 import { BASIC_STORAGE_CAP, GEN_RES, SYMBOL, isManual, isManualGen, type Res } from '../core/data';
-import { RESULT, hasOutput, inPorts, links, portMid, portSide, supplyId, type Design, type Grid } from '../core/design';
+import { RESULT, hasOutput, inPorts, links, midIndex, portSide, supplyId, type Design, type Grid } from '../core/design';
 import { mainProduct, starPercent } from '../core/analysis';
 import * as E from '../core/edit';
 import { acceptsItem, analysisOf, autoTap, boost, dragItem, dropLoose, envOf, pending, startMaking, storeTotal, surgeOf, type Loose } from '../core/game';
@@ -39,12 +39,14 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
   const active = () => !store.screen && !store.dialog && !store.locked;
   const grid = (): Grid => E.gridAt(store.game, place());
   const size = grid().size, span = (size + margin * 2) * cell;
+  /** 테두리 포트 화살표는 칸 크기와 상관없이 같은 픽셀 크기 (10 × 10 의 칸 약 90px 기준) */
+  const pk = Math.min(1, 90 / cell);
 
   const pos = (e: PointerEvent | MouseEvent): Pt => { const r = glRef.current!.getBoundingClientRect(); return { x: ((e.clientX - r.left) / r.width) * (size + margin * 2) - margin, y: ((e.clientY - r.top) / r.height) * (size + margin * 2) - margin }; };
   const cellAt = (p: Pt) => (p.x >= 0 && p.y >= 0 && p.x < size && p.y < size ? Math.floor(p.y) * size + Math.floor(p.x) : -1);
   const portAt = (p: Pt): number | null => {
     if (main) return null;
-    for (const id of [supplyId(0), supplyId(1), supplyId(2), RESULT]) { const q = borderPort(size, id, 0.42); if (Math.hypot(p.x - q.x, p.y - q.y) < 0.45) return id; }
+    for (const id of [supplyId(0), supplyId(1), supplyId(2), RESULT]) { const q = borderPort(size, id, 0.42 * pk); if (Math.hypot(p.x - q.x, p.y - q.y) < 0.45 * pk) return id; }
     return null;
   };
   const areaOf = (d: Drag) => {
@@ -215,8 +217,7 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
     } else if (d.kind === 'wire') {
       if (!d.moved) {
         const w = wireAt(p);
-        if (w && !w.auto) E.disconnect(g, place(), w);
-        else if (w?.auto) store.toast('맞닿아 이어진 연결은 장치를 돌리면 끊긴다');
+        if (w) E.disconnect(g, place(), w);
         else store.sel = i >= 0 && grid().cells[i] && !isGen(i) ? [i] : [];
       } else {
         const port = portAt(p), to = port === RESULT ? RESULT : i;
@@ -235,7 +236,7 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
       if (store.tool === 'demolish') store.fail(E.remove(g, place(), list));
       else {
         const w = store.tool === 'wire' && !d.moved ? wireAt(p) : null;
-        if (w && !w.auto) E.disconnect(g, place(), w);
+        if (w) E.disconnect(g, place(), w);
         else if (!region && store.tool === 'select' && store.zoneLevel) {
           // 구역을 누르면 한 단 아래로. 항성 조립기는 상세를 연다
           if (i >= 0 && grid().cells[i]?.kind === 'star') { store.starCell = i; store.screen = 'star'; } else if (i >= 0) store.enter(i);
@@ -440,17 +441,17 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
 
     if (!main) {
       for (const id of [supplyId(0), supplyId(1), supplyId(2), RESULT]) {
-        const q = borderPort(size, id, 0.42), port = -id - 2, rs = id === RESULT ? res.out?.res ?? null : gr.supply![port];
+        const q = borderPort(size, id, 0.42 * pk), port = -id - 2, rs = id === RESULT ? res.out?.res ?? null : gr.supply![port];
         const color = rs ? RES_COLOR[rs] : '#5d78a8', ang = id === RESULT || port === 2 ? 0 : port === 0 ? Math.PI / 2 : -Math.PI / 2;
         const hot = on && m && portAt(m) === id;
-        ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(ang);
+        ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(ang); ctx.scale(pk, pk);
         ctx.beginPath(); ctx.moveTo(-0.3, -0.21); ctx.lineTo(0.14, -0.21); ctx.lineTo(0.34, 0); ctx.lineTo(0.14, 0.21); ctx.lineTo(-0.3, 0.21); ctx.closePath();
         ctx.fillStyle = hot ? 'rgba(60,100,170,.9)' : 'rgba(12,22,48,.94)'; ctx.strokeStyle = color; ctx.lineWidth = 0.022; ctx.fill(); ctx.stroke(); ctx.restore();
         const chip = rs && chipText(rs);
-        if (chip) text(chip, q.x, q.y, 0.19, color);
-        else if (rs) { const im = image(resImage(rs)); if (im.complete) ctx.drawImage(im, q.x - 0.19, q.y - 0.19, 0.38, 0.38); } else if (id !== RESULT) text('+', q.x, q.y, 0.26, '#9db8e6');
-        const lx = port === 0 || port === 1 ? q.x + 0.5 : q.x, ly = port === 0 || port === 1 ? q.y : q.y - 0.34;
-        text(id === RESULT ? '결과' : '공급', lx, ly, 0.15, '#9db8e6', 600);
+        if (chip) text(chip, q.x, q.y, 0.19 * pk, color);
+        else if (rs) { const im = image(resImage(rs)); if (im.complete) ctx.drawImage(im, q.x - 0.19 * pk, q.y - 0.19 * pk, 0.38 * pk, 0.38 * pk); } else if (id !== RESULT) text('+', q.x, q.y, 0.26 * pk, '#9db8e6');
+        const lx = port === 0 || port === 1 ? q.x + 0.5 * pk : q.x, ly = port === 0 || port === 1 ? q.y : q.y - 0.34 * pk;
+        text(id === RESULT ? '결과' : '공급', lx, ly, 0.15 * pk, '#9db8e6', 600);
       }
     } else {
       // 자동 장치는 1초마다 그 1초 동안 낸 에너지(= 초당 에너지)를 띄운다. 손으로 만든 것은 만들 때마다 뜬다
@@ -479,7 +480,7 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
   function expanding(ctx: CanvasRenderingContext2D, now: number) {
     const box = boxRef.current!, t = now - store.expandAt, s = store.expandStage;
     if (t >= EXPAND_SHOW || t < 0) { if (box.style.transform) box.style.transform = ''; return; }
-    const m = portMid(size), r = s === 1 ? { x: 2, w: 5 } : { x: m, w: 1 }, hold = s === 1 ? 0 : 800, run = 1000;
+    const m = midIndex(size), r = s === 1 ? { x: 2, w: 5 } : { x: m, w: 1 }, hold = s === 1 ? 0 : 800, run = 1000;
     const e = Math.min(1, Math.max(0, (t - hold) / run)), ease = 1 - (1 - e) ** 3;
     const k = (size / r.w) ** (1 - ease), M = margin * cell, off = M - k * (M + r.x * cell);
     box.style.transformOrigin = '0 0';

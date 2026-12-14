@@ -3,7 +3,7 @@ import {
   type Amounts, type CostRes, type Kind, type Res, type Stats,
 } from './data';
 import { addAmounts, analyze, evaluate, type Env, type GridResult } from './analysis';
-import { emptyGrid, hasStar, hasStorage, intern, portMid, type Design, type Device, type Grid } from './design';
+import { emptyGrid, hasStar, hasStorage, intern, midIndex, type Design, type Device, type Grid } from './design';
 import { NODE, computeStats, levelOf, nextCost, recipeUnlocked, requirementsMet, stageOf, NODES, type Levels } from './tree';
 
 /** 메인 판에 놓인 장치 하나의 살아 있는 상태 */
@@ -531,7 +531,7 @@ export function expand(g: Game) {
   } else {
     // 수동 장치의 낱개는 구역이 되면 돌지 않는다 (ROADMAP 결정 10). 보관함에 든 것은 구역 한 칸의 합으로 남는다
     const design = intern({ tier: s - 1, size: old.size, cells: old.cells, wires: old.wires, supply: [null, null, null] });
-    const m = portMid(n), center = m * n + m;
+    const m = midIndex(n), center = m * n + m;
     const cells: (Device | null)[] = Array(n * n).fill(null), rt: (Runtime | null)[] = Array(n * n).fill(null);
     cells[center] = { kind: 'zone', rot: 0, design };
     const r = newRuntime();

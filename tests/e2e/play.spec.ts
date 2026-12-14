@@ -208,9 +208,9 @@ test('구간 3: 자동 수소 줄을 복제하지 않고 손으로 깐다', asyn
   for (const [x, y] of [[0.5, 5.5], [1.5, 5.5], [0.5, 6.5]] as const) await drag(page, [x, y], [4.5, 5.5]);
   await drag(page, [4.5, 5.5], [6.5, 5.5]);
   await expect.poll(() => game(page, (g) => g.last.fx.energy)).toBeCloseTo(before + 1, 3);
-  // 이어진 선을 누르면 끊긴다
+  // 이어진 선을 누르면 끊긴다. 선은 칸 사이 골목으로 돌아간다
   const wires = await game(page, (g) => g.main.wires.length);
-  await click(page, 5.5, 5.5);
+  await click(page, 5.5, 6);
   expect(await game(page, (g) => g.main.wires.length)).toBe(wires - 1);
   await page.keyboard.press('x'); await click(page, 6.5, 5.5);
   expect(await game(page, (g) => g.main.cells[56])).toBeNull();

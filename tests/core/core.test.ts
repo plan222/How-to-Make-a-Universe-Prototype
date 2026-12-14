@@ -498,21 +498,39 @@ describe('초반 시나리오 (PRD 10.1)', () => {
 });
 
 describe('선의 경로 (UI U5.3)', () => {
-  const b = (...cells: number[]) => { const x = new Builder(10); for (const c of cells) x.add({ kind: 'manual_assembler' }, c); return x.grid(); };
-  const bends = (p: { x: number; y: number }[]) => p.length - 2;
-  it('같은 줄이면 곧게, 대각선이면 두 번만 꺾고 위아래로 벗어나지 않는다', () => {
-    const straight = route(b(33, 36), { from: 33, to: 36, port: 2 });
-    expect(bends(straight)).toBe(0);
-    expect(straight.every((q) => q.y === 3.5)).toBe(true);
-    // 숫자패드 1 → 6
-    const z = route(b(53, 45), { from: 53, to: 45, port: 2 });
-    expect(bends(z)).toBe(2);
-    expect(z.every((q) => q.y >= 4.5 && q.y <= 5.5)).toBe(true);
+  type P = { x: number; y: number };
+  const b = (...cells: number[]) => { const x = new Builder(10); for (const c of cells) x.add({ kind: 'manual_assembler' }, c); return x; };
+  const bends = (p: P[]) => p.length - 2;
+  const same = (a: number, c: number) => Math.abs(a - c) < 1e-6;
+  /** 포트에 붙은 처음 · 끝 토막을 빼면 모든 토막이 골목(칸 사이 정수 줄) 위에 있다 */
+  const middle = (p: P[]) => p.slice(1, -2).map((q, i) => ({ q, r: p[i + 2], k: same(q.y, p[i + 2].y) ? 'y' as const : 'x' as const }));
+  const inAlleys = (p: P[]) => middle(p).every(({ q, k }) => Math.abs(q[k] - Math.round(q[k])) < 0.1);
+  it('선은 칸 위를 지나지 않고 칸 사이 골목으로만 다닌다', () => {
+    const g = b(33, 36).grid();
+    const row = route(g, { from: 33, to: 36, port: 2 });
+    expect(inAlleys(row)).toBe(true);
+    expect(bends(row)).toBe(4); // 오른쪽 골목 → 위아래 골목 → 받는 칸 왼쪽 골목
+    // 마주 보는 옆 칸은 골목을 건너 곧게 잇는다
+    expect(bends(route(b(33, 34).grid(), { from: 33, to: 34, port: 2 }))).toBe(0);
+    expect(inAlleys(route(b(53, 45).grid(), { from: 53, to: 45, port: 2 }))).toBe(true);
   });
-  it('사이에 장치가 있으면 돌아간다', () => {
-    const p = route(b(33, 34, 36), { from: 33, to: 36, port: 2 });
-    expect(bends(p)).toBeGreaterThan(0);
-    for (let i = 1; i < p.length; i++) if (p[i].y === 3.5 && p[i - 1].y === 3.5) expect(Math.min(p[i].x, p[i - 1].x) >= 5 || Math.max(p[i].x, p[i - 1].x) <= 4.1).toBe(true);
+  it('같은 골목을 함께 쓰는 다른 선은 나란히 비켜 서고, 같은 입력으로 모이는 선은 합쳐진다', () => {
+    const x = b(23, 33, 43, 26);
+    x.wire([33], 26, 0); x.wire([43], 26, 1);
+    const g = x.grid();
+    const segs = links(g).filter((l) => !l.auto).flatMap((l) => middle(route(g, l)).map((m) => ({ ...m, key: `${l.to},${l.port}` })));
+    for (const a of segs) for (const c of segs) {
+      if (a.key === c.key || a.k !== c.k || Math.round(a.q[a.k]) !== Math.round(c.q[c.k])) continue;
+      const along = a.k === 'y' ? 'x' : 'y';
+      const lo = Math.max(Math.min(a.q[along], a.r[along]), Math.min(c.q[along], c.r[along])), hi = Math.min(Math.max(a.q[along], a.r[along]), Math.max(c.q[along], c.r[along]));
+      if (hi - lo > 1e-6) expect(same(a.q[a.k], c.q[c.k])).toBe(false);
+    }
+    // 33 과 43 은 같은 오른쪽 골목(x = 4)으로 나온다
+    expect(new Set(segs.filter((m) => m.k === 'x' && Math.round(m.q.x) === 4).map((m) => m.q.x.toFixed(3))).size).toBeGreaterThan(1);
+    // 같은 입력으로 가는 두 선은 같은 줄을 탄다
+    const y = b(13, 33, 36); y.wire([13, 33], 36, 0);
+    const h = y.grid(), [p, q] = [13, 33].map((f) => route(h, { from: f, to: 36, port: 0 }));
+    expect(same(p[p.length - 2].y, q[q.length - 2].y) && same(p[p.length - 2].x, q[q.length - 2].x)).toBe(true);
   });
 });
 

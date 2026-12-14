@@ -240,22 +240,27 @@ export const QUAD_VS = `#version 300 es
 layout(location=0) in vec2 corner; out vec2 vUv;
 void main() { vUv = corner * 0.5 + 0.5; gl_Position = vec4(corner, 0.0, 1.0); }`;
 
+// 칸은 떠 있는 판이고 칸 사이가 선이 다니는 골목이다. 판은 장치 몸체와 같은 크기다
 export const GRID_FS = `#version 300 es
 precision highp float;
 in vec2 vUv; uniform vec2 uView; uniform float uSize, uMargin, uTime; uniform vec4 uHover; out vec4 outColor;
+float sdRoundBox(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
 void main() {
   vec2 p = vec2(vUv.x, 1.0 - vUv.y) * uView - uMargin;
   float w = fwidth(p.x);
-  vec2 c = abs(p - uSize * 0.5) - uSize * 0.5; float box = max(c.x, c.y);
-  float inside = step(box, 0.0);
-  vec2 g = abs(fract(p + 0.5) - 0.5); float l = 1.0 - smoothstep(w * 0.5, w * 1.6, min(g.x, g.y));
-  vec3 col = vec3(0.025, 0.05, 0.115) * inside; float a = 0.78 * inside;
-  col += vec3(0.13, 0.27, 0.52) * l * inside * 0.55;
+  float box = sdRoundBox(p - uSize * 0.5, vec2(uSize * 0.5 + 0.13), 0.2);
+  float inside = 1.0 - smoothstep(-w, w, box);
+  vec3 col = vec3(0.012, 0.02, 0.05) * inside; float a = 0.9 * inside;
   vec2 cell = floor(p);
-  if (uHover.z > 0.5 && cell == uHover.xy) col += vec3(0.08, 0.17, 0.32) * inside;
-  float e = abs(box);
-  float fr = 1.0 - smoothstep(0.018, 0.018 + w, e);
-  col += vec3(0.22, 0.5, 0.95) * (fr * 0.9 + exp(-e * 9.0) * 0.16); a = max(a, max(fr, exp(-e * 9.0) * 0.2));
+  bool on = cell.x >= 0.0 && cell.y >= 0.0 && cell.x < uSize && cell.y < uSize;
+  float d = sdRoundBox(fract(p) - 0.5, vec2(${(0.74 / 0.95 / 2).toFixed(4)}), 0.08);
+  float plate = (1.0 - smoothstep(-w, w, d)) * (on ? 1.0 : 0.0);
+  float hot = uHover.z > 0.5 && cell == uHover.xy ? 1.0 : 0.0;
+  col = mix(col, vec3(0.045, 0.07, 0.15) + vec3(0.06, 0.12, 0.24) * hot, plate);
+  float rim = (1.0 - smoothstep(0.004, 0.004 + w * 1.5, abs(d))) * (on ? 1.0 : 0.0);
+  col += vec3(0.1, 0.17, 0.33) * rim * (0.6 + hot);
+  float fr = 1.0 - smoothstep(0.008, 0.008 + w * 1.5, abs(box));
+  col += vec3(0.2, 0.32, 0.62) * (fr * 0.8 + exp(-abs(box) * 14.0) * 0.08); a = max(a, max(fr, exp(-abs(box) * 14.0) * 0.1));
   outColor = vec4(col, a);
 }`;
 

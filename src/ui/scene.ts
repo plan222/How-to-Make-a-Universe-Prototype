@@ -1,7 +1,7 @@
 // 게임 상태 → 그릴 것. 상태를 바꾸지 않는다.
 import type { GridResult, LinkStatus } from '../core/analysis';
 import { BASIC_STORAGE_CAP, isManual, type Res } from '../core/data';
-import { RESULT, designId, outSide, portMid, portSide, supplyPort, type Grid } from '../core/design';
+import { RESULT, designId, links, outSide, portMid, portSide, supplyPort, type Grid } from '../core/design';
 import { isOutdated } from '../core/edit';
 import { makeTime, storeTotal, type Game, type Loose } from '../core/game';
 import { RES_COLOR, deviceLook, resIcon, rgb } from '../render/colors';
@@ -106,22 +106,50 @@ export function borderPort(size: number, id: number, off = 0): Pt {
 export const outPoint = (g: Grid, from: number): Pt => (from >= 0 ? at(g, from, outSide(g.cells[from]!), 0.45) : borderPort(g.size, from, 0.12));
 
 const routes = new WeakMap<Grid, Map<string, Pt[]>>();
-/** 칸 가운데를 지나는 직각 경로. 같은 줄이면 곧게 잇고, 장치가 막으면 돌아간다 */
+const keyOf = (l: { from: number; to: number; port: number }) => `${l.from},${l.to},${l.port}`;
+/** 칸 사이 골목만 지나는 직각 경로. 판이 바뀌면 판의 선을 한꺼번에 다시 그어 같은 골목을 쓰는 선끼리 비켜 세운다 */
 export function route(g: Grid, l: { from: number; to: number; port: number }): Pt[] {
   let seen = routes.get(g);
-  if (!seen) routes.set(g, (seen = new Map()));
-  const key = `${l.from},${l.to},${l.port}`;
-  let path = seen.get(key);
-  if (!path) seen.set(key, (path = findRoute(g, l)));
+  if (!seen) routes.set(g, (seen = layWires(g)));
+  let path = seen.get(keyOf(l));
+  if (!path) seen.set(keyOf(l), (path = findRoute(g, l)));
   return path;
 }
-const STEP = 10, GRID_LINE = 1, BEND = 12, THROUGH = 60;
+/** 골목 한 줄에 나란히 설 때의 간격. 골목 폭이 칸의 약 0.21 이라 세 줄까지 들어간다 */
+const LANE = 0.045, LANES = [0, 1, -1, 2, -2];
+function layWires(g: Grid): Map<string, Pt[]> {
+  const out = new Map<string, Pt[]>();
+  // 같은 입력으로 모이는 선은 한 줄로 합쳐도 된다. 다른 선과는 겹치지 않게 비킨다
+  const used = new Map<string, { a: number; b: number; group: string; lane: number }[]>();
+  const same = (p: number, q: number) => Math.abs(p - q) < 1e-6;
+  for (const l of links(g)) {
+    const path = findRoute(g, l);
+    out.set(keyOf(l), path);
+    if (l.auto) continue;
+    const group = `${l.to},${l.port}`;
+    // 처음과 끝 토막은 포트와 골목을 잇는 짧은 토막이다. 그 사이만 골목을 따라간다
+    for (let i = 1; i < path.length - 2; i++) {
+      const p = path[i], q = path[i + 1], flat = same(p.y, q.y), k = flat ? 'y' : 'x', along = flat ? 'x' : 'y';
+      const line = `${k}${Math.round(p[k] * 2)}`, a = Math.min(p[along], q[along]), b = Math.max(p[along], q[along]);
+      const list = used.get(line) ?? [];
+      const hit = list.filter((u) => u.a < b - 1e-6 && a < u.b - 1e-6);
+      const mine = hit.find((u) => u.group === group);
+      const taken = new Set(hit.filter((u) => u.group !== group).map((u) => u.lane));
+      const lane = mine && !taken.has(mine.lane) ? mine.lane : LANES.findIndex((_, n) => !taken.has(n));
+      list.push({ a, b, group, lane: Math.max(0, lane) }); used.set(line, list);
+      const off = LANES[Math.max(0, lane)] * LANE;
+      p[k] += off; q[k] += off;
+    }
+  }
+  return out;
+}
+const STEP = 10, BEND = 12;
 function findRoute(g: Grid, l: { from: number; to: number; port: number }): Pt[] {
   const leave = l.from >= 0 ? outSide(g.cells[l.from]!) : [2, 0, 1][supplyPort(l.from)];
   const side = l.to >= 0 ? portSide(g.cells[l.to]!, l.port) : 3, enter = (side + 2) % 4;
   const a = l.from >= 0 ? at(g, l.from, leave, 0.5) : borderPort(g.size, l.from);
   const b = l.to >= 0 ? at(g, l.to, side, 0.5) : borderPort(g.size, RESULT);
-  // 반 칸 간격의 점 위에서 가장 싼 길을 찾는다. 홀수 줄이 칸 가운데, 짝수 줄이 칸 사이다
+  // 반 칸 간격의 점 위에서 가장 싼 길을 찾는다. 짝수 줄이 칸 사이 골목이고, 홀수 줄(칸 가운데)로는 다니지 않는다
   const n = g.size * 2 + 1, id = (p: Pt) => Math.round(p.y * 2) * n + Math.round(p.x * 2), goal = id(b);
   const cost = new Float64Array(n * n * 4).fill(Infinity), prev = new Int32Array(n * n * 4).fill(-1);
   const buckets: number[][] = [];
@@ -134,10 +162,8 @@ function findRoute(g: Grid, l: { from: number; to: number; port: number }): Pt[]
     if (p === goal && dir === enter) { end = s; break; }
     for (const turn of [1, 3]) reach(p * 4 + ((dir + turn) % 4), c + BEND, s);
     const nx = x + DIR[dir][0], ny = y + DIR[dir][1];
-    if (nx < 0 || ny < 0 || nx >= n || ny >= n) continue;
-    const line = dir % 2 ? y : x, inside = line % 2 === 1;
-    const hit = inside && g.cells[Math.floor(Math.min(y, ny) / 2) * g.size + Math.floor(Math.min(x, nx) / 2)];
-    reach((ny * n + nx) * 4 + dir, c + STEP + (inside ? 0 : GRID_LINE) + (hit ? THROUGH : 0), s);
+    if (nx < 0 || ny < 0 || nx >= n || ny >= n || (dir % 2 ? y : x) % 2 === 1) continue;
+    reach((ny * n + nx) * 4 + dir, c + STEP, s);
   }
   const mid: Pt[] = [];
   for (let s = end; s >= 0; s = prev[s]) { const p = s >> 2; mid.unshift({ x: (p % n) / 2, y: Math.floor(p / n) / 2 }); }
@@ -145,15 +171,10 @@ function findRoute(g: Grid, l: { from: number; to: number; port: number }): Pt[]
   // 꺾을 때 같은 점이 거듭 나온다. 겹친 점을 빼고 꺾이는 점만 남긴다
   const all = [outPoint(g, l.from), ...mid, l.to >= 0 ? at(g, l.to, side, 0.4) : borderPort(g.size, RESULT, 0.12)]
     .filter((p, i, list) => !i || !same(p.x, list[i - 1].x) || !same(p.y, list[i - 1].y));
-  const path = all.filter((p, i) => {
+  return all.filter((p, i) => {
     const q = all[i - 1], r = all[i + 1];
     return !q || !r || !((same(q.x, p.x) && same(p.x, r.x)) || (same(q.y, p.y) && same(p.y, r.y)));
   }).map((p) => ({ ...p }));
-  // 다른 입력으로 가는 선과 겹쳐 보이지 않게 가운데 토막만 비킨다. 포트에 닿는 토막은 늘 가운데다
-  const lane = [-0.06, 0.06, 0][l.port] + (l.to >= 0 ? ((l.to * 7) % 3 - 1) * 0.02 : 0);
-  const flat = path.slice(1).map((p, i) => same(p.y, path[i].y));
-  for (let i = 1; i < flat.length - 1; i++) { const k = flat[i] ? 'y' : 'x'; path[i][k] += lane; path[i + 1][k] += lane; }
-  return path;
 }
 export function along(path: Pt[], t: number): Pt {
   const len = path.slice(1).map((p, i) => Math.hypot(p.x - path[i].x, p.y - path[i].y));

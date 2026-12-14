@@ -17,7 +17,7 @@ export function ResIcon({ res, size = 22 }: { res: CostRes; size?: number }) {
     : <img class="ri" src={resImage(res)} width={size} height={size} alt="" draggable={false} />;
 }
 export const DeviceIcon = ({ d, out, size = 52 }: { d: Device; out?: Res | null; size?: number }) => (
-  <span class="di" style={px({ width: size, height: size })}><img src={deviceImage(d, out)} width={size} height={size} alt="" draggable={false} />{d.kind === 'warp' && <b style={px({ fontSize: size * 0.22 })}>{d.design!.tier}</b>}</span>
+  <span class="di" style={px({ width: size, height: size })}><img src={deviceImage(d, out)} width={size} height={size} alt="" draggable={false} /></span>
 );
 export const Cost = ({ list }: { list: { res: CostRes; amount: number; have?: number }[] }) => (
   <span class="cost">{list.map((c) => (

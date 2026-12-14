@@ -1,19 +1,21 @@
 import { useEffect, useState } from 'preact/hooks';
-import { MAIN_SIZE } from '../core/data';
 
 export const TOP = 68, BOTTOM = 58, LEFT = 252;
-export const MAIN_MARGIN = 0.28, WINDOW_MARGIN = 0.85;
-export interface Layout { w: number; h: number; cell: number; x: number; y: number }
-/** 판 10 × 10 이 늘 한 화면에 들어온다 (UI U5.1) */
-export function computeLayout(w = innerWidth, h = innerHeight): Layout {
-  const span = MAIN_SIZE + MAIN_MARGIN * 2;
-  const cell = Math.max(30, Math.floor(Math.min((w - LEFT - 16) / span, (h - TOP - BOTTOM - 8) / span)));
-  return { w, h, cell, x: LEFT + Math.max(0, (w - LEFT - cell * span) / 2), y: TOP + Math.max(0, (h - TOP - BOTTOM - cell * span) / 2) };
+/** 판 둘레 여백(px). 구역 안을 볼 때는 테두리 포트 화살표가 들어갈 자리가 더 든다 */
+export const MARGIN_PX = 20, PORT_PX = 64;
+/** 구역 안을 볼 때 판 아래 요약 줄 높이 (UI 6장) */
+export const ZONE_BAR = 64;
+export interface Layout { w: number; h: number; size: number; cell: number; margin: number; span: number; x: number; y: number }
+/** 지금 보는 판(size × size)이 늘 한 화면에 들어온다. 칸 크기는 판 크기에 따라 바뀐다 (UI U5.1) */
+export function computeLayout(size: number, ports: boolean, w = innerWidth, h = innerHeight): Layout {
+  const aw = w - LEFT - 16, ah = h - TOP - BOTTOM - 8 - (ports ? ZONE_BAR : 0);
+  // 판 테두리가 칸 둘레 0.13 칸 밖에 그려지므로 칸이 크면 여백도 그만큼 는다
+  const m = Math.max(ports ? PORT_PX : MARGIN_PX, Math.round((0.24 * Math.min(aw, ah)) / (size + 0.5)));
+  const cell = Math.max(24, Math.floor((Math.min(aw, ah) - m * 2) / size)), span = cell * size + m * 2;
+  return { w, h, size, cell, margin: m / cell, span, x: LEFT + Math.max(0, (aw - span) / 2), y: TOP + Math.max(0, (ah - span) / 2) };
 }
-export function useLayout(): Layout {
-  const [l, set] = useState(() => computeLayout());
-  useEffect(() => { const f = () => set(computeLayout()); addEventListener('resize', f); return () => removeEventListener('resize', f); }, []);
-  return l;
+export function useLayout(size: number, ports: boolean): Layout {
+  const [win, set] = useState(() => ({ w: innerWidth, h: innerHeight }));
+  useEffect(() => { const f = () => set({ w: innerWidth, h: innerHeight }); addEventListener('resize', f); return () => removeEventListener('resize', f); }, []);
+  return computeLayout(size, ports, win.w, win.h);
 }
-/** 메인 판 칸의 화면 위치 (왼쪽 위) */
-export const cellXY = (l: Layout, i: number) => ({ x: l.x + (MAIN_MARGIN + (i % MAIN_SIZE)) * l.cell, y: l.y + (MAIN_MARGIN + Math.floor(i / MAIN_SIZE)) * l.cell });

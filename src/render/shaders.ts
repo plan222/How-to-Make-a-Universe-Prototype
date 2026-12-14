@@ -9,10 +9,10 @@ export const TILE_VS = `#version 300 es
 layout(location=0) in vec2 corner;
 layout(location=1) in vec4 a0; // x y 배율 아이콘
 layout(location=2) in vec4 a1; // 강조색, 가동
-layout(location=3) in vec4 a2; // 선택, 진행도, 종류(0 자동 1 수동 2 낱개), 위상
+layout(location=3) in vec4 a2; // 선택, 진행도, 종류(0 자동 1 수동 2 낱개 3 구역), 위상
 layout(location=4) in vec4 a3; // 북 동 남 서 포트 (0 없음 1 입력 2 출력)
 layout(location=5) in vec4 a4; // 막힘, 흐림, 구버전, 불투명도
-layout(location=6) in vec4 a5; // 클릭 가속 남은 비율, (비어 있음)
+layout(location=6) in vec4 a5; // 클릭 가속 남은 비율, 구역 채움(1 조금 2 절반 3 가득)
 uniform vec2 uView;
 out vec2 vP; flat out vec4 v0, v1, v2, v3, v4, v5;
 void main() {
@@ -115,6 +115,43 @@ vec4 icon(int id, vec2 p, vec3 c, float act, float t) {
   return o;
 }
 
+float gridL(vec2 q, float n, float w) { vec2 g = abs(fract(q * n + 0.5) - 0.5) / n; return lineAA(min(g.x, g.y), w); }
+
+// 구역 썸네일: 채움 무늬 · 결과물 아이콘 · 포트 (UI U5.6)
+vec4 zone(vec2 p, int id, vec3 accent, float act, float t) {
+  float fill = v5.y, dB = sdRoundBox(p, vec2(0.74), 0.13);
+  float dTab = 1e3, dSock = 1e3;
+  for (int s = 0; s < 4; s++) {
+    float k = v3[s];
+    if (k < 0.5) continue;
+    vec2 q = s == 0 ? p : s == 1 ? vec2(-p.y, p.x) : s == 2 ? -p : vec2(p.y, -p.x);
+    if (k > 1.5) dTab = min(dTab, sdRoundBox(q - vec2(0, 0.81), vec2(0.18, 0.115), 0.05));
+    else dSock = min(dSock, sdRoundBox(q - vec2(0, 0.735), vec2(0.15, 0.085), 0.04));
+  }
+  vec3 col = vec3(0.0); float a = 0.0;
+  float fTab = fillAA(dTab);
+  col = mix(col, vec3(0.2, 0.25, 0.34) + accent * 0.9 * mix(0.5, 1.0, act), fTab); a = max(a, fTab);
+  float fB = fillAA(dB);
+  vec3 bg = vec3(0.035, 0.055, 0.11) + accent * 0.05;
+  vec2 q = p / 0.74;
+  float pat = fill > 2.5 ? gridL(q, 7.0, 0.014) : fill > 1.5 ? gridL(q, 3.0, 0.018) : 0.0;
+  if (fill > 0.5 && fill < 1.5) for (int i = 0; i < 5; i++) { vec2 c = vec2(fract(float(i) * 0.618 + 0.1) * 1.5 - 0.75, fract(float(i) * 0.382 + 0.27) * 1.5 - 0.75); pat = max(pat, fillAA(length(q - c) - 0.075)); }
+  bg += accent * pat * 0.9 * mix(0.6, 1.0, act);
+  // 포트가 없으면 거리가 상수라 fwidth 가 0 이다. 0 으로 나누지 않는다
+  if (dSock < 1e2) bg = mix(bg, vec3(0.01, 0.02, 0.05), fillAA(dSock));
+  col = mix(col, bg, fB); a = max(a, fB);
+  // 결과물 아이콘은 가운데 어두운 원 위에
+  if (id > 0) {
+    float disk = fillAA(length(p) - 0.36);
+    col = mix(col, vec3(0.02, 0.035, 0.075), disk * 0.92);
+    vec4 ic = icon(id, p * 0.95, accent, act, t);
+    col = mix(col, ic.rgb, ic.a);
+  }
+  float rim = 1.0 - smoothstep(0.022, 0.022 + fwidth(dB) * 1.5, abs(dB));
+  col = mix(col, accent * 1.3 + 0.15, rim * 0.9); a = max(a, rim);
+  return vec4(col, a);
+}
+
 float sdHand(vec2 p) {
   float d = sdRoundBox(p - vec2(0.01, -0.045), vec2(0.06, 0.055), 0.03);
   for (int i = 0; i < 4; i++) { float x = -0.042 + float(i) * 0.034; d = min(d, sdSeg(p, vec2(x, 0.0), vec2(x, i == 0 || i == 3 ? 0.07 : 0.095)) - 0.0135); }
@@ -126,13 +163,24 @@ void main() {
   int id = int(v0.w + 0.5);
   vec3 accent = v1.rgb;
   float act = v1.a, t = uTime + v2.w;
-  if (v2.z > 1.5) { // 낱개
+  if (v2.z > 1.5 && v2.z < 2.5) { // 낱개
     vec4 i = icon(id, p * 0.36, accent, act, t);
     float g = exp(-max(length(p) - 0.5, 0.0) * 5.0) * 0.18 * smoothstep(1.15, 0.8, length(p));
     outColor = vec4(i.rgb * i.a + accent * g, max(i.a, g)) * v4.w;
     return;
   }
   float selected = v2.x, blocked = v4.x, dim = v4.y, old = v4.z;
+  if (v2.z > 2.5) {
+    vec4 z = zone(p, id, accent, act, t);
+    float dEdge = abs(sdRoundBox(p, vec2(0.79), 0.2));
+    float ringA = 1.0 - smoothstep(0.018, 0.018 + fwidth(dEdge) * 1.5, dEdge);
+    z.rgb = mix(z.rgb, vec3(1.25), ringA * selected); z.a = max(z.a, ringA * selected);
+    // 막힌 장치를 품은 구역은 모서리에 빨간 점
+    float dot_ = fillAA(length(p - vec2(0.6, 0.6)) - 0.075) * blocked * (0.55 + 0.45 * sin(uTime * 2.6));
+    z.rgb = mix(z.rgb, vec3(1.7, 0.16, 0.2), dot_); z.a = max(z.a, dot_);
+    outColor = z * v4.w;
+    return;
+  }
   bool manual = v2.z > 0.5;
   float pulse = 0.78 + 0.22 * sin(t * 3.0);
   float dBody = sdBody(p);
@@ -241,9 +289,11 @@ layout(location=0) in vec2 corner; out vec2 vUv;
 void main() { vUv = corner * 0.5 + 0.5; gl_Position = vec4(corner, 0.0, 1.0); }`;
 
 // 칸은 떠 있는 판이고 칸 사이가 선이 다니는 골목이다. 판은 장치 몸체와 같은 크기다
+// 칸은 떠 있는 판이고 칸 사이가 선이 다니는 골목이다. 판은 장치 몸체와 같은 크기다.
+// 구역 화면(uZone)에서는 빈 구역이 점선 테두리만 보이고 경계가 굵다 (UI U5.3 · U5.6)
 export const GRID_FS = `#version 300 es
 precision highp float;
-in vec2 vUv; uniform vec2 uView; uniform float uSize, uMargin, uTime; uniform vec4 uHover; out vec4 outColor;
+in vec2 vUv; uniform vec2 uView; uniform float uSize, uMargin, uTime, uZone; uniform vec4 uHover; out vec4 outColor;
 float sdRoundBox(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
 void main() {
   vec2 p = vec2(vUv.x, 1.0 - vUv.y) * uView - uMargin;
@@ -251,15 +301,18 @@ void main() {
   float box = sdRoundBox(p - uSize * 0.5, vec2(uSize * 0.5 + 0.13), 0.2);
   float inside = 1.0 - smoothstep(-w, w, box);
   vec3 col = vec3(0.012, 0.02, 0.05) * inside; float a = 0.9 * inside;
-  vec2 cell = floor(p);
+  vec2 cell = floor(p), lp = fract(p) - 0.5;
   bool on = cell.x >= 0.0 && cell.y >= 0.0 && cell.x < uSize && cell.y < uSize;
-  float d = sdRoundBox(fract(p) - 0.5, vec2(${(0.74 / 0.95 / 2).toFixed(4)}), 0.08);
+  float d = sdRoundBox(lp, vec2(${(0.74 / 0.95 / 2).toFixed(4)}), uZone > 0.5 ? 0.07 : 0.08);
   float plate = (1.0 - smoothstep(-w, w, d)) * (on ? 1.0 : 0.0);
   float hot = uHover.z > 0.5 && cell == uHover.xy ? 1.0 : 0.0;
-  col = mix(col, vec3(0.045, 0.07, 0.15) + vec3(0.06, 0.12, 0.24) * hot, plate);
-  float rim = (1.0 - smoothstep(0.004, 0.004 + w * 1.5, abs(d))) * (on ? 1.0 : 0.0);
-  col += vec3(0.1, 0.17, 0.33) * rim * (0.6 + hot);
-  float fr = 1.0 - smoothstep(0.008, 0.008 + w * 1.5, abs(box));
+  col = mix(col, (uZone > 0.5 ? vec3(0.025, 0.04, 0.085) : vec3(0.045, 0.07, 0.15)) + vec3(0.06, 0.12, 0.24) * hot, plate);
+  float rw = uZone > 0.5 ? 0.009 : 0.004;
+  float rim = (1.0 - smoothstep(rw, rw + w * 1.5, abs(d))) * (on ? 1.0 : 0.0);
+  if (uZone > 0.5) { float per = abs(lp.x) > abs(lp.y) ? lp.y : lp.x; rim *= step(0.5, fract(per * 9.0 + 0.25)); }
+  col += vec3(0.1, 0.17, 0.33) * rim * (uZone > 0.5 ? 1.6 : 1.0) * (0.6 + hot);
+  float fw = uZone > 0.5 ? 0.016 : 0.008;
+  float fr = 1.0 - smoothstep(fw, fw + w * 1.5, abs(box));
   col += vec3(0.2, 0.32, 0.62) * (fr * 0.8 + exp(-abs(box) * 14.0) * 0.08); a = max(a, max(fr, exp(-abs(box) * 14.0) * 0.1));
   outColor = vec4(col, a);
 }`;

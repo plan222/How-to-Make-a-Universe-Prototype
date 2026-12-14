@@ -1,4 +1,4 @@
-// 초반 페이스: 새 게임에서 공간 왜곡 1단계 해금까지 core 함수만으로 플레이하는 봇 (PRD 12.5)
+// 초반 페이스: 새 게임(5 × 5)에서 공간 확장 2 까지 core 함수만으로 플레이하는 봇 (PRD 12.5)
 // 실행: npm run pace
 import { expect, it } from 'vitest';
 import { PRICE, isManual, isManualGen, type BasicKind } from '../../src/core/data';
@@ -23,8 +23,7 @@ export interface EarlyOpt {
   limit?: number;
 }
 const p = E.mainPlace();
-const N = 10;
-const REQUIRED = ['manual_quark_generator', 'basic_storage', 'click_boost', 'quark_queue', 'recipe_hydrogen', 'auto_generators', 'assembler', 'warp_1'];
+const REQUIRED = ['manual_quark_generator', 'basic_storage', 'click_boost', 'quark_queue', 'recipe_hydrogen', 'expand_1', 'auto_generators', 'assembler', 'expand_2'];
 
 export function earlyPace(o: EarlyOpt) {
   const g: Game = newGame();
@@ -32,9 +31,9 @@ export function earlyPace(o: EarlyOpt) {
   const optional = ['quark_queue', 'click_boost', 'quark_queue_v2', 'quark_production_v1', ...(o.autoClick ? ['auto_click'] : [])];
   // 옆 칸끼리 맞닿아 저절로 이어지지 않게 체스판 한 색만 쓴다
   const free = () => {
-    const c: number[] = [];
+    const c: number[] = [], N = g.main.size, m = N / 2;
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if ((x + y) % 2 === 1 && !g.main.cells[y * N + x]) c.push(y * N + x);
-    c.sort((a, b) => Math.hypot((a % N) - 5, Math.floor(a / N) - 4.5) - Math.hypot((b % N) - 5, Math.floor(b / N) - 4.5));
+    c.sort((a, b) => Math.hypot((a % N) - m, Math.floor(a / N) - m + 0.5) - Math.hypot((b % N) - m, Math.floor(b / N) - m + 0.5));
     return c[0];
   };
   const put = (kind: BasicKind, extra: Partial<Device> = {}) => {
@@ -62,16 +61,29 @@ export function earlyPace(o: EarlyOpt) {
   // 수동 묶음: 핵자 조립기 + 업 2 · 다운 1, 수소가 열리면 전자 생성기 · 수소 조립기
   const groups: { asm: number; gens: number[]; h?: number; sink: number }[] = [];
   const autos: { h: number; sink: number }[] = [];
-  let sink = -1, clickT = 0, dragT = 0, rr = 0;
-  const dt = 0.05, limit = o.limit ?? 3600;
-  while (g.time < limit && !g.levels.warp_1) {
+  let sink = -1, clickT = 0, dragT = 0, rr = 0, asm0 = START_CELL, stage = 0;
+  const dt = 0.05, limit = o.limit ?? 7200;
+  // 공간 확장 1: 5 × 5 가 10 × 10 의 가운데로 옮겨져 칸 번호가 바뀐다
+  const sync = () => {
+    if (g.stage === stage) return;
+    const from = stage;
+    stage = g.stage;
+    if (from !== 0) return;
+    const at = (i: number) => (i < 0 ? i : (Math.floor(i / 5) + 2) * 10 + (i % 5) + 2);
+    asm0 = at(asm0); sink = at(sink);
+    for (const x of groups) { x.asm = at(x.asm); x.gens = x.gens.map(at); x.sink = at(x.sink); if (x.h !== undefined) x.h = at(x.h); }
+    for (const x of autos) { x.h = at(x.h); x.sink = at(x.sink); }
+  };
+  while (g.time < limit && !g.levels.expand_2) {
     dragT += dt;
     if (g.loose.length && dragT >= 1 / o.drag) {
-      const l = g.loose.find((x) => acceptsItem(g, START_CELL, x.res));
-      if (l) { dropLoose(g, l, 5.5, 4.5); dragT = 0; }
+      const l = g.loose.find((x) => acceptsItem(g, asm0, x.res));
+      if (l) { dropLoose(g, l, (asm0 % g.main.size) + 0.5, Math.floor(asm0 / g.main.size) + 0.5); dragT = 0; }
     }
     const req = REQUIRED.find((id) => !g.levels[id]);
     if (req && requirementsMet(g.levels, NODE[req])) buy(req);
+    if (g.levels.expand_2) break;
+    sync();
     const need = req ? cost(req) : 0;
     // 편의 업그레이드: 수입 60초 분 이하이고 다음 필수 노드를 크게 늦추지 않으면
     if (o.optional) for (const id of optional) {
@@ -81,10 +93,10 @@ export function earlyPace(o: EarlyOpt) {
 
     if (g.levels.manual_quark_generator && !groups.length) {
       const u = put('manual_up'), d = put('manual_down');
-      link(u, START_CELL); link(d, START_CELL);
-      groups.push({ asm: START_CELL, gens: [u, d], sink: -1 });
+      link(u, asm0); link(d, asm0);
+      groups.push({ asm: asm0, gens: [u, d], sink: -1 });
     }
-    if (g.levels.basic_storage && sink < 0) { sink = put('manual_storage'); link(START_CELL, sink); groups[0].sink = sink; }
+    if (g.levels.basic_storage && sink < 0) { sink = put('manual_storage'); link(asm0, sink); groups[0].sink = sink; }
     if (sink >= 0 && !g.levels.auto_generators) {
       const gr = groups.find((x) => x.gens.length < 3);
       if (gr && worth(price('manual_up'), 1, need)) { const u = put('manual_up'); link(u, gr.asm); gr.gens.push(u); }
@@ -103,7 +115,7 @@ export function earlyPace(o: EarlyOpt) {
       }
     }
     // 자동 수소 줄: 업 2 · 다운 1 · 전자 1 · 조립기 2 → 기초 보관함
-    if (g.levels.assembler && autos.length < 8 && free() !== undefined && worth(PRICE.gen_up * 4 + PRICE.assembler * 2 + PRICE.manual_storage, 6, need)) {
+    if (g.levels.assembler && g.stage === 1 && autos.length < 8 && free() !== undefined && worth(PRICE.gen_up * 4 + PRICE.assembler * 2 + PRICE.manual_storage, 6, need)) {
       const s = put('manual_storage'), pr = put('assembler', { recipe: 'proton' }), h = put('assembler', { recipe: 'hydrogen' });
       for (const k of ['gen_up', 'gen_up', 'gen_down'] as const) link(put(k), pr);
       link(pr, h); link(put('gen_electron'), h); link(h, s);
@@ -130,7 +142,7 @@ export function earlyPace(o: EarlyOpt) {
     tick(g, dt);
     g.events = [];
   }
-  return { log, end: g.levels.warp_1 ? g.time : null, income: income(g) };
+  return { log, end: g.levels.expand_2 ? g.time : null, income: income(g) };
 }
 
 export const EARLY: EarlyOpt[] = [
@@ -139,12 +151,12 @@ export const EARLY: EarlyOpt[] = [
   { name: '편의 업그레이드도 사고 자동 장치 클릭 생산 씀, 초당 1클릭', cps: 1, drag: 0.5, optional: true, autoClick: true },
 ];
 
-it('초반 페이스: 새 게임부터 공간 왜곡 1단계까지', () => {
+it('초반 페이스: 새 게임부터 공간 확장 2 까지', () => {
   for (const o of EARLY) {
     const r = earlyPace(o);
     report(`초반 페이스 — ${o.name}`, [
       ...r.log.map((x) => `${clock(x.t).padStart(8)}  ${x.what.padEnd(18)} 수입 ${x.income.toFixed(1)} E/초`),
-      r.end ? `공간 왜곡 1단계: ${clock(r.end)}` : '한 시간 안에 공간 왜곡 1단계에 닿지 못함',
+      r.end ? `공간 확장 2: ${clock(r.end)}` : '두 시간 안에 공간 확장 2 에 닿지 못함',
     ]);
     expect(r.end).not.toBeNull();
   }

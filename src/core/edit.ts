@@ -1,75 +1,76 @@
-// 판과 공간 왜곡 장치 안을 고치는 모든 동작. 놓인 장치는 부품마다 바로 내고 돌려받는다 (ROADMAP 결정 4).
-import { GEN_RES, RECIPES, RES_NAME, isManual, type BasicKind, type Res } from './data';
-import { analyze, outResAt } from './analysis';
+// 판과 구역 안을 고치는 모든 동작. 놓으면 바로 내고 빼면 바로 돌려받는다 (ROADMAP 결정 4).
+import { GEN_RES, MAX_STAGE, RECIPES, RES_NAME, isManual, type BasicKind, type Res } from './data';
+import { mainProduct, outResAt } from './analysis';
 import {
-  RESULT, emptyDesign, fits, hasOutput, hasStar, hasStorage, inPorts, intern, links, outSide, portSide, price, supplyCell, supplyId, supplyPort,
+  RESULT, emptyDesign, emptyZone, hasOutput, hasStar, hasStorage, inPorts, intern, isEmptyZone, links, outSide, portSide, price, supplyCell, supplyId, supplyPort,
   type Design, type Device, type Grid, type Wire,
 } from './design';
-import { envOf, newRuntime, refresh, storeBlocked, tierOf, type Blueprint, type Game } from './game';
+import { envOf, newRuntime, refresh, storeBlocked, type Game } from './game';
 import { canDemolish, kindUnlocked, recipeUnlocked } from './tree';
 
-/** 열려 있는 곳. root 가 main 이면 path 는 메인 판 칸부터, 청사진이면 그 안의 칸부터다 */
-export interface Place {
-  root: 'main' | { bp: number; draft: Design };
-  path: number[];
-  /** 겹마다 직접 고쳤는가. 닫을 때 청사진에 반영할지 정한다 */
-  dirty: boolean[];
-}
-export const mainPlace = (): Place => ({ root: 'main', path: [], dirty: [] });
-export const isMain = (p: Place) => p.root === 'main' && p.path.length === 0;
-export const isReal = (p: Place) => p.root === 'main';
+/** 보고 있는 곳. path 는 가장 높은 단의 판부터 고른 구역 칸들이다. 비면 판 전체 (PRD 6.4) */
+export interface Place { path: number[] }
+export const mainPlace = (): Place => ({ path: [] });
+export const isMain = (p: Place) => p.path.length === 0;
 
+/** 그 깊이의 격자. 아직 빈 칸인 구역은 빈 설계로 본다 */
 export function gridAt(g: Game, p: Place, depth = p.path.length): Grid {
-  let cur: Grid = p.root === 'main' ? g.main : p.root.draft;
-  for (let i = 0; i < depth; i++) cur = cur.cells[p.path[i]]!.design!;
+  let cur: Grid = g.main, tier = g.stage;
+  for (let i = 0; i < depth; i++) { tier--; cur = cur.cells[p.path[i]]?.design ?? emptyDesign(tier); }
   return cur;
 }
-/** 지금 열린 장치. 메인 판이거나 청사진 원본이면 null */
-export const deviceAt = (g: Game, p: Place, depth = p.path.length): Device | null =>
-  depth === 0 ? null : gridAt(g, p, depth - 1).cells[p.path[depth - 1]];
+/** 그 깊이의 격자가 몇 단 구역인가. 판 전체는 판 단계와 같다. 0 · 1 이면 칸에 장치를 놓는 화면이다 */
+export const tierAt = (g: Game, p: Place, depth = p.path.length) => g.stage - depth;
+/** 칸에 장치를 놓는 화면인가 (그렇지 않으면 구역 격자) */
+export const isCellLevel = (g: Game, p: Place) => tierAt(g, p) <= 1;
 
 function put(g: Game, p: Place, next: Grid) {
-  const rebuild = (cur: Grid, i: number): Grid => {
-    if (i === p.path.length) return cur.tier === undefined ? next : intern(next as Design);
-    const cells = cur.cells.slice(), c = cells[p.path[i]]!;
-    cells[p.path[i]] = { ...c, design: rebuild(c.design!, i + 1) as Design };
+  const rebuild = (cur: Grid, tier: number, i: number): Grid => {
+    if (i === p.path.length) return i === 0 ? next : intern(next as Design);
+    const cells = cur.cells.slice(), k = p.path[i];
+    const c = cells[k] ?? emptyZone(tier - 1);
+    cells[k] = { ...c, design: rebuild(c.design!, tier - 1, i + 1) as Design };
     const grid = { ...cur, cells };
-    return cur.tier === undefined ? grid : intern(grid as Design);
+    return i === 0 ? grid : intern(grid as Design);
   };
-  if (p.root === 'main') g.main = rebuild(g.main, 0);
-  else p.root.draft = rebuild(p.root.draft, 0) as Design;
-  // 청사진과 이어지지 않은 겹은 바깥 겹의 일부다
-  for (let d = layers(p) - 1; d >= 0; d--) { p.dirty[d] = true; if (bpOf(g, linkedBp(g, p, d))) break; }
-  if (p.root === 'main') refresh(g);
-}
-/** 열린 창의 수 */
-export const layers = (p: Place) => (p.root === 'main' ? p.path.length : p.path.length + 1);
-/** d 번째 창(바깥부터)이 이어진 청사진 */
-export function linkedBp(g: Game, p: Place, d: number): number | undefined {
-  if (p.root === 'main') return deviceAt(g, p, d + 1)?.bp;
-  return d === 0 ? p.root.bp : deviceAt(g, p, d)?.bp;
+  g.main = rebuild(g.main, g.stage, 0);
+  if (p.path.length && !g.rt[p.path[0]]) g.rt[p.path[0]] = newRuntime();
+  refresh(g);
 }
 
 export function canUse(g: Game, d: Device): boolean {
-  if (d.kind !== 'warp') return kindUnlocked(g.levels, d.kind as BasicKind) && (!d.recipe || recipeUnlocked(g.levels, d.recipe));
-  return d.design!.tier <= tierOf(g);
+  if (d.kind === 'zone') return true;
+  return kindUnlocked(g.levels, d.kind as BasicKind) && (!d.recipe || recipeUnlocked(g.levels, d.recipe));
 }
 /** 막힘 방지: 초반 장치 다섯은 판에 하나도 없으면 첫 1대가 무료 (ROADMAP A8) */
 export const isFree = (g: Game, p: Place, d: Device) =>
-  isMain(p) && ['manual_up', 'manual_down', 'manual_electron', 'manual_assembler', 'manual_storage'].includes(d.kind) && !g.main.cells.some((c) => c?.kind === d.kind);
-export const placeCost = (g: Game, p: Place, d: Device) => (!isReal(p) || isFree(g, p, d) ? 0 : price(d));
+  isMain(p) && g.stage <= 1 && ['manual_up', 'manual_down', 'manual_electron', 'manual_assembler', 'manual_storage'].includes(d.kind) && !g.main.cells.some((c) => c?.kind === d.kind);
+export const placeCost = (g: Game, p: Place, d: Device) => (isFree(g, p, d) ? 0 : price(d));
 
-export type Fail = 'energy' | 'tier' | 'occupied' | 'locked' | 'stored';
+export type Fail = 'energy' | 'tier' | 'manual' | 'occupied' | 'locked' | 'stored';
 export const FAIL_TEXT: Record<Fail, string> = {
-  energy: '에너지가 모자란다', tier: '이 안에는 넣을 수 없는 장치다', occupied: '빈 칸이 아니다',
+  energy: '에너지가 모자란다', tier: '이 화면에는 놓을 수 없다', occupied: '빈 칸이 아니다',
+  manual: '수동 장치는 판이 구역이 되기 전(공간 확장 2 전)에만 쓴다',
   locked: '아직 해금하지 않았다', stored: '보관함에 재료가 남아 있다',
 };
+/** 이 화면에 놓을 수 있는가. 칸 화면에는 기본 장치, 구역 화면에는 한 단 아래 구역만. 항성 조립기는 마지막 판에만 (PRD 6.6) */
+export function fitFail(g: Game, p: Place, d: Device): Fail | null {
+  const t = tierAt(g, p);
+  if (t <= 1) {
+    if (d.kind === 'zone' || d.kind === 'star') return 'tier';
+    // 수동 장치는 판이 구역이 되면 돌지 않는다 (ROADMAP 결정 10)
+    return isManual(d.kind) && (!isMain(p) || g.stage >= 2) ? 'manual' : null;
+  }
+  if (d.kind === 'star') return isMain(p) && g.stage === MAX_STAGE ? null : 'tier';
+  return d.kind === 'zone' && d.design!.tier === t - 1 ? null : 'tier';
+}
 
 export function place(g: Game, p: Place, i: number, d: Device): Fail | null {
   const grid = gridAt(g, p);
   if (!canUse(g, d)) return 'locked';
-  if (grid.cells[i]) return 'occupied';
-  if (!fits(grid, d)) return 'tier';
+  if (grid.cells[i] && !(isEmptyZone(grid.cells[i]) && d.kind === 'star')) return 'occupied';
+  const bad = fitFail(g, p, d);
+  if (bad) return bad;
   const free = isFree(g, p, d), cost = placeCost(g, p, d);
   if (g.energy < cost) return 'energy';
   g.energy -= cost;
@@ -82,9 +83,11 @@ export function place(g: Game, p: Place, i: number, d: Device): Fail | null {
 
 export const refundOf = (g: Game, p: Place, i: number) => {
   const d = gridAt(g, p).cells[i];
-  return !d || !isReal(p) || (isMain(p) && g.rt[i]!.free) ? 0 : price(d);
+  return !d || (isMain(p) && g.rt[i]?.free) ? 0 : price(d);
 };
-export function remove(g: Game, p: Place, list: number[]): Fail | null {
+/** 철거. 구역 화면에서는 구역을 비운다 (안의 장치 가격 합을 돌려받는다).
+ *  force 면 재료가 든 보관함도 비운다 — 구역은 돌면서 계속 쌓으니 먼저 비워 둘 수가 없다 (ROADMAP B34) */
+export function remove(g: Game, p: Place, list: number[], force = false): Fail | null {
   if (!canDemolish(g.levels)) return 'locked';
   const grid = gridAt(g, p);
   const cells = grid.cells.slice();
@@ -92,7 +95,7 @@ export function remove(g: Game, p: Place, list: number[]): Fail | null {
   let fail: Fail | null = null, back = 0;
   for (const i of list) {
     if (!cells[i]) continue;
-    if (isMain(p) ? storeBlocked(g, i) : isReal(p) && hasStorage(cells[i]!) && storeBlocked(g, p.path[0])) { fail = 'stored'; continue; }
+    if (!force && (isMain(p) ? storeBlocked(g, i) : hasStorage(cells[i]!) && storeBlocked(g, p.path[0]))) { fail = 'stored'; continue; }
     back += refundOf(g, p, i);
     cells[i] = null;
     gone.add(i);
@@ -104,7 +107,6 @@ export function remove(g: Game, p: Place, list: number[]): Fail | null {
     g.flights = g.flights.filter((f) => !gone.has(f.from) && !gone.has(f.to));
   }
   put(g, p, { ...grid, cells, wires: grid.wires.filter((w) => !gone.has(w.from) && !gone.has(w.to)) });
-  if (isReal(p) && !isMain(p) && !hasStar(g.main.cells[p.path[0]]!)) g.rt[p.path[0]]!.star = 0;
   return fail;
 }
 
@@ -113,9 +115,10 @@ export const move = (g: Game, p: Place, from: number, to: number): Fail | null =
   const n = gridAt(g, p).size;
   return moveMany(g, p, [from], (to % n) - (from % n), Math.floor(to / n) - Math.floor(from / n));
 };
-/** 여럿을 같은 간격만큼 한꺼번에 옮긴다. 판 밖으로 나가거나 남의 칸에 겹치면 하나도 옮기지 않는다 */
+/** 여럿을 같은 간격만큼 한꺼번에 옮긴다. 판 밖으로 나가거나 남의 칸에 겹치면 하나도 옮기지 않는다. 구역은 옮기지 않는다 */
 export function moveMany(g: Game, p: Place, list: number[], dx: number, dy: number): Fail | null {
   const grid = gridAt(g, p), n = grid.size;
+  if (!isCellLevel(g, p)) return 'tier';
   const sel = [...new Set(list)].filter((i) => grid.cells[i]);
   if (!sel.length || (!dx && !dy)) return null;
   const map = new Map<number, number>();
@@ -140,8 +143,8 @@ export function moveMany(g: Game, p: Place, list: number[], dx: number, dy: numb
   return null;
 }
 
-/** 회전 · 조합법 · 꺼낼 자원 변경. 값이 들지 않는다 */
-export function modify(g: Game, p: Place, i: number, change: Partial<Pick<Device, 'rot' | 'recipe' | 'res'>>) {
+/** 회전 · 조합법 · 꺼낼 자원 · 구역 이름 변경. 값이 들지 않는다 */
+export function modify(g: Game, p: Place, i: number, change: Partial<Pick<Device, 'rot' | 'recipe' | 'res' | 'name'>>) {
   const grid = gridAt(g, p), d = grid.cells[i];
   if (!d || (change.recipe && !recipeUnlocked(g.levels, change.recipe))) return;
   const cells = grid.cells.slice();
@@ -149,16 +152,17 @@ export function modify(g: Game, p: Place, i: number, change: Partial<Pick<Device
   if (isMain(p) && change.recipe) g.rt[i]!.buf = {};
   put(g, p, { ...grid, cells });
 }
+/** 구역은 돌지 않는다 (PRD 6.2) */
 export const rotate = (g: Game, p: Place, list: number[]) => {
-  for (const i of list) { const d = gridAt(g, p).cells[i]; if (d) modify(g, p, i, { rot: (d.rot + 1) % 4 }); }
+  for (const i of list) { const d = gridAt(g, p).cells[i]; if (d && d.kind !== 'zone') modify(g, p, i, { rot: (d.rot + 1) % 4 }); }
 };
+/** 구역 안에서 공급구가 받을 자원을 정한다. 가장 높은 단에는 공급구가 없다 */
 export function setSupply(g: Game, p: Place, port: number, res: Res | null) {
+  if (isMain(p)) return;
   const grid = gridAt(g, p) as Design;
-  if (grid.tier === undefined) return;
   const supply = grid.supply.slice();
   supply[port] = res;
   put(g, p, { ...grid, supply, wires: res ? grid.wires : grid.wires.filter((w) => w.from !== supplyId(port)) });
-  if (isReal(p) && p.path.length === 1) g.rt[p.path[0]]!.buf = {};
 }
 
 // ── 선 ────────────────────────────────────────────
@@ -200,8 +204,8 @@ export function pickPort(g: Game, grid: Grid, from: number, to: number, prefer =
   // 먼저 이어진 종류가 그 입력을 차지한다
   const feeds = (q: number) => all.filter((l) => l.to === to && l.port === q && !l.auto).map((l) => resOf(l.from) ?? (grid === g.main ? g.rt[to]!.lock[q] : null)).filter((r) => r);
   const touching = (q: number) => all.some((l) => l.to === to && l.port === q && l.auto && resOf(l.from) !== res);
-  const ok = left.filter((q) => (dst.kind === 'warp' ? !res || dst.design!.supply[q] === res : true) && feeds(q).every((r) => r === res || (!res && handMade)));
-  if (!ok.length) return { error: dst.kind === 'warp' ? '이 자원을 받는 공급이 없다' : '한 입력에는 같은 종류만 이을 수 있다' };
+  const ok = left.filter((q) => (dst.kind === 'zone' ? !res || dst.design!.supply[q] === res : true) && feeds(q).every((r) => r === res || (!res && handMade)));
+  if (!ok.length) return { error: dst.kind === 'zone' ? '이 자원을 받는 공급이 없다' : '한 입력에는 같은 종류만 이을 수 있다' };
   if (ok.includes(prefer) && !touching(prefer)) return { port: prefer };
   const free = ok.filter((q) => !all.some((l) => l.to === to && l.port === q)).sort((a, b) => reach(grid, from, to, a) - reach(grid, from, to, b));
   return { port: ok.find((q) => res && feeds(q).includes(res)) ?? free[0] ?? ok[0] };
@@ -244,182 +248,94 @@ export function copy(grid: Grid, list: number[]): Clip | null {
 }
 export const clipCells = (c: Clip, size: number, x: number, y: number) =>
   c.cells.map((k) => (k.x + x < size && k.y + y < size ? (k.y + y) * size + k.x + x : -1));
-export const clipCost = (p: Place, c: Clip) => (isReal(p) ? c.cells.reduce((s, k) => s + price(k.d), 0) : 0);
+export const clipCost = (c: Clip) => c.cells.reduce((s, k) => s + price(k.d), 0);
 export function paste(g: Game, p: Place, c: Clip, x: number, y: number): Fail | null {
   const grid = gridAt(g, p), at = clipCells(c, grid.size, x, y);
   if (at.some((i) => i < 0 || grid.cells[i])) return 'occupied';
-  if (c.cells.some((k) => !fits(grid, k.d))) return 'tier';
   if (c.cells.some((k) => !canUse(g, k.d))) return 'locked';
-  const cost = clipCost(p, c);
+  const bad = c.cells.map((k) => fitFail(g, p, k.d)).find((f) => f);
+  if (bad) return bad;
+  const cost = clipCost(c);
   if (g.energy < cost) return 'energy';
   g.energy -= cost;
   const cells = grid.cells.slice();
   c.cells.forEach((k, n) => { cells[at[n]] = k.d; if (isMain(p)) { g.rt[at[n]] = newRuntime(); if (!g.built.includes(k.d.kind)) g.built.push(k.d.kind); } });
-  const wires = c.wires.filter((w) => grid.tier !== undefined || (w.from >= 0 && w.to >= 0))
+  const wires = c.wires.filter((w) => !isMain(p) || (w.from >= 0 && w.to >= 0))
     .map((w) => ({ from: w.from >= 0 ? at[w.from] : w.from, to: w.to >= 0 ? at[w.to] : w.to, port: w.port }));
   put(g, p, { ...grid, cells, wires: [...grid.wires, ...wires] });
   return null;
 }
 
-// ── 청사진 ────────────────────────────────────────
-export const blankWarp = (g: Game, tier: number): Device => ({ kind: 'warp', rot: 0, design: emptyDesign(tier, g.stats.warp_interior_size) });
-export const bpOf = (g: Game, id: number | undefined): Blueprint | undefined => g.blueprints.find((b) => b.id === id);
-export const bpDevice = (b: Blueprint): Device => ({ kind: 'warp', rot: 0, design: b.design, bp: b.id });
-
-/** 이어진 청사진의 최신 설계로 바꾼 장치. only 를 주면 그 청사진만 바꾼다 */
-export function latest(g: Game, d: Device, only?: number): Device {
-  const done = new Map<Design, Design>();
-  const walk = (x: Device): Device => {
-    if (!x.design) return x;
-    const b = bpOf(g, x.bp);
-    if (b && (only === undefined || only === b.id)) return b.design === x.design ? x : { ...x, design: b.design };
-    const y = inside(x.design);
-    return y === x.design ? x : { ...x, design: y };
-  };
-  const inside = (x: Design): Design => {
-    let hit = done.get(x);
-    if (!hit) {
-      const cells = x.cells.map((c) => c && walk(c));
-      done.set(x, (hit = cells.some((c, i) => c !== x.cells[i]) ? intern({ ...x, cells }) : x));
-    }
-    return hit;
-  };
-  return walk(d);
+// ── 구역 복사 · 판 전체 복사 (PRD 6.5) ─────────────────
+/** 같은 설계 · 같은 이름의 구역 (사본) */
+export const sameZone = (a: Device | null | undefined, b: Device) => !!a && a.kind === 'zone' && b.kind === 'zone' && a.design === b.design && a.name === b.name;
+/** 구역 src 를 칸 i 에 덮어쓸 때 내는 값. 음수면 돌려받는다 */
+export function zoneCost(g: Game, p: Place, i: number, src: Device): number {
+  const old = gridAt(g, p).cells[i];
+  return price(src) - (old ? price(old) : 0);
 }
-export const isOutdated = (g: Game, d: Device) => !!d.design && latest(g, d) !== d;
-
-/** 메인 판 전체(안쪽까지)에서 이 청사진으로 놓인 수와 구버전 수 */
-export function countPlaced(g: Game, id: number): { total: number; old: number } {
-  const b = bpOf(g, id)!;
-  const memo = new Map<Design, [number, number]>();
-  const inside = (d: Design): [number, number] => {
-    let hit = memo.get(d);
-    if (!hit) { hit = [0, 0]; for (const c of d.cells) if (c?.design) { const [t, o] = one(c); hit[0] += t; hit[1] += o; } memo.set(d, hit); }
-    return hit;
-  };
-  const one = (c: Device): [number, number] => {
-    const [t, o] = inside(c.design!);
-    return c.bp === id ? [t + 1, o + (c.design === b.design ? 0 : 1)] : [t, o];
-  };
-  let total = 0, old = 0;
-  for (const c of g.main.cells) if (c?.design) { const [t, o] = one(c); total += t; old += o; }
-  return { total, old };
-}
-
-/** 구버전을 새 설계로 바꾸는 차액. 음수면 돌려받는다 */
-export function upgradeCost(g: Game, list: number[], only?: number): number {
-  return list.reduce((s, i) => { const d = g.main.cells[i]; return d?.design ? s + price(latest(g, d, only)) - price(d) : s; }, 0);
-}
-export function upgrade(g: Game, list: number[], only?: number): Fail | null {
-  const cost = upgradeCost(g, list, only);
-  if (g.energy < cost) return 'energy';
-  const cells = g.main.cells.slice();
-  for (const i of list) {
-    const d = cells[i];
-    if (!d?.design) continue;
-    const next = latest(g, d, only);
-    if (next === d) continue;
-    if (storeBlocked(g, i) && !hasStorage(next)) return 'stored';
-    cells[i] = next;
-  }
-  g.energy -= cost;
-  cells.forEach((c, i) => { if (c !== g.main.cells[i]) { g.rt[i]!.buf = {}; if (!hasStar(c!)) g.rt[i]!.star = 0; } });
-  g.main = { ...g.main, cells };
-  refresh(g);
+/** 덮어쓰면 안 되는 이유. 재료가 든 보관함을 보관함 없는 구역으로 덮지 않는다 */
+function overFail(g: Game, p: Place, old: Device | null, i: number, src: Device): Fail | null {
+  if (old?.kind === 'star') return 'occupied';
+  const bad = fitFail(g, p, src);
+  if (bad) return bad;
+  if (old && hasStorage(old) && !hasStorage(src) && storeBlocked(g, isMain(p) ? i : p.path[0])) return 'stored';
   return null;
 }
-export const allCells = (g: Game) => g.main.cells.map((_, i) => i);
-
-function setBlueprint(g: Game, b: Blueprint, design: Design) {
-  b.design = design;
-  // 이 청사진을 품은 설계도 새 것을 쓴다 (PRD 6.6). 단계가 낮은 것부터 고치면 한 번에 끝난다
-  for (const o of g.blueprints.slice().sort((x, y) => x.design.tier - y.design.tier)) {
-    if (o.id === b.id) continue;
-    const cells = o.design.cells.map((c) => c && latest(g, c));
-    if (cells.some((c, i) => c !== o.design.cells[i])) o.design = intern({ ...o.design, cells });
-  }
+/** 덮어쓴 칸의 선 · 상태를 맞춘다. 새 구역에 없는 공급 자리로 들어오던 선은 끊긴다 */
+function settle(g: Game, p: Place, i: number, src: Device, wires: Wire[]): Wire[] {
+  const ports = inPorts(src);
+  if (isMain(p)) { const r = g.rt[i] ?? newRuntime(); r.buf = {}; if (!hasStar(src)) r.star = 0; g.rt[i] = r; }
+  return wires.filter((w) => w.to !== i || ports.includes(w.port));
 }
-/** 열린 창의 d 번째 겹부터 안쪽을 청사진에 반영한다. 구버전이 생긴 청사진 id 를 돌려준다 */
-export function commit(g: Game, p: Place, d = 0): number[] {
-  const changed: number[] = [];
-  for (let k = layers(p) - 1; k >= d; k--) {
-    if (!p.dirty[k]) continue;
-    p.dirty[k] = false;
-    const b = bpOf(g, linkedBp(g, p, k));
-    if (!b) continue;
-    const grid = gridAt(g, p, p.root === 'main' ? k + 1 : k) as Design;
-    const cells = grid.cells.map((c) => c && latest(g, c));
-    const design = cells.some((c, i) => c !== grid.cells[i]) ? intern({ ...grid, cells }) : grid;
-    if (design === b.design) continue;
-    setBlueprint(g, b, design);
-    changed.push(b.id);
-    if (p.root !== 'main') {
-      const dr = p.root.draft, next = dr.cells.map((c) => c && latest(g, c));
-      if (next.some((c, i) => c !== dr.cells[i])) p.root.draft = intern({ ...dr, cells: next });
-    }
-  }
-  for (const id of changed) {
-    const { old } = countPlaced(g, id);
-    if (old > 0) g.events.push({ type: 'outdated', name: bpOf(g, id)!.name, count: old });
-  }
-  return changed.filter((id) => countPlaced(g, id).old > 0);
-}
-
-/** 열린 장치의 청사진 연결을 바꾼다. 설계는 그대로라 값이 들지 않는다 */
-function relink(g: Game, p: Place, bp: number | undefined) {
-  const k = p.path.length - 1;
-  const outer: Place = { ...p, path: p.path.slice(0, -1), dirty: p.dirty.slice(0, -1) };
-  const grid = gridAt(g, outer), cells = grid.cells.slice();
-  const { bp: _, ...rest } = cells[p.path[k]]!;
-  cells[p.path[k]] = bp === undefined ? rest : { ...rest, bp };
-  put(g, outer, { ...grid, cells });
-  outer.dirty.forEach((v, i) => { p.dirty[i] = v; });
-  p.root = outer.root;
-  p.dirty[layers(p) - 1] = false;
-}
-export function saveBlueprint(g: Game, p: Place, name: string): Blueprint {
-  const b: Blueprint = { id: g.nextBp++, name, design: gridAt(g, p) as Design };
-  g.blueprints.push(b);
-  relink(g, p, b.id);
-  return b;
-}
-export const detach = (g: Game, p: Place) => relink(g, p, undefined);
-export function renameBlueprint(g: Game, id: number, name: string) {
-  const b = bpOf(g, id);
-  if (b && name.trim()) b.name = name.trim();
-}
-/** 칸 i 의 공간 왜곡 장치를 청사진대로 바꾼 값. 음수면 돌려받는다 */
-export function applyCost(g: Game, p: Place, i: number, id: number): number {
-  const d = gridAt(g, p).cells[i], b = bpOf(g, id);
-  return d && b && isReal(p) ? price(bpDevice(b)) - price(d) : 0;
-}
-/** 놓인 공간 왜곡 장치를 청사진대로 바꾼다. 차액만 내거나 돌려받는다 */
-export function applyBlueprint(g: Game, p: Place, i: number, id: number): Fail | null {
-  const grid = gridAt(g, p), d = grid.cells[i], b = bpOf(g, id);
-  if (!d || d.kind !== 'warp' || !b) return null;
-  const next: Device = { ...bpDevice(b), rot: d.rot };
-  if (!canUse(g, next)) return 'locked';
-  if (!fits(grid, next)) return 'tier';
-  const cost = applyCost(g, p, i, id);
+/** 구역 복사: 칸 i 에 붙인다. 찬 칸은 덮어쓰고 차액만 낸다 */
+export function pasteZone(g: Game, p: Place, i: number, src: Device): Fail | null {
+  const grid = gridAt(g, p), old = grid.cells[i];
+  if (sameZone(old, src)) return null;
+  const bad = overFail(g, p, old, i, src);
+  if (bad) return bad;
+  const cost = zoneCost(g, p, i, src);
   if (g.energy < cost) return 'energy';
-  if (isMain(p) ? storeBlocked(g, i) && !hasStorage(next) : isReal(p) && hasStorage(d) && storeBlocked(g, p.path[0])) return 'stored';
   g.energy -= cost;
   const cells = grid.cells.slice();
-  cells[i] = next;
-  // 새 설계에 없는 입력 자리로 들어오던 선은 끊는다
-  const ports = inPorts(next);
-  const wires = grid.wires.filter((w) => w.to !== i || ports.includes(w.port));
-  if (isMain(p)) { g.rt[i]!.buf = {}; if (!hasStar(next)) g.rt[i]!.star = 0; }
-  put(g, p, { ...grid, cells, wires });
-  if (isReal(p) && !isMain(p) && !hasStar(g.main.cells[p.path[0]]!)) g.rt[p.path[0]]!.star = 0;
+  cells[i] = src;
+  put(g, p, { ...grid, cells, wires: settle(g, p, i, src, grid.wires.slice()) });
   return null;
 }
-/** 청사진만 지운다. 놓인 장치는 이어진 청사진이 없는 장치로 남는다 */
-export const deleteBlueprint = (g: Game, id: number) => { g.blueprints = g.blueprints.filter((b) => b.id !== id); };
-
-/** 기본 이름: 결과물 + "생성기" (PRD 6.4) */
-export function defaultName(g: Game, d: Design): string {
-  const env = envOf(g);
-  const r = analyze(d, env).outRes;
-  return r ? `${RES_NAME[r]} 생성기` : hasStar({ kind: 'warp', rot: 0, design: d }) ? '항성 장치' : `${d.tier}단계 장치`;
+/** 판 전체 복사의 계획: 원본 · 항성 칸 · 이미 같은 칸은 건너뛴다. 에너지가 모자라면 왼쪽 위부터 살 수 있는 만큼 */
+export function fillPlan(g: Game, p: Place, from: number) {
+  const grid = gridAt(g, p), src = grid.cells[from]!;
+  let empty = 0, over = 0, cost = 0, money = g.energy, fit = 0, fitCost = 0, stop = false;
+  const cells: number[] = [];
+  grid.cells.forEach((c, i) => {
+    if (i === from || sameZone(c, src) || overFail(g, p, c, i, src)) return;
+    const k = zoneCost(g, p, i, src);
+    if (isEmptyZone(c)) empty++; else over++;
+    cost += k;
+    if (!stop && money >= k) { money -= k; fit++; fitCost += k; cells.push(i); } else stop = true;
+  });
+  return { empty, over, cost, fit, fitCost, cells };
 }
+/** 판 전체 복사. 바꾼 칸 수를 돌려준다 */
+export function fillZones(g: Game, p: Place, from: number): number {
+  const grid = gridAt(g, p), src = grid.cells[from];
+  if (!src || src.kind !== 'zone') return 0;
+  const plan = fillPlan(g, p, from);
+  if (!plan.cells.length) return 0;
+  const cells = grid.cells.slice();
+  let wires = grid.wires.slice();
+  for (const i of plan.cells) { cells[i] = src; wires = settle(g, p, i, src, wires); }
+  g.energy -= plan.fitCost;
+  put(g, p, { ...grid, cells, wires });
+  return plan.cells.length;
+}
+
+/** 구역 이름: 붙인 이름, 없으면 결과물 + "구역" (UI U5.6) */
+export function zoneName(g: Game, d: Device): string {
+  if (d.name) return d.name;
+  if (isEmptyZone(d)) return '빈 구역';
+  const r = mainProduct(d.design!, envOf(g));
+  return r ? `${RES_NAME[r]} 구역` : '구역';
+}
+/** 좌표 이름: 열은 A, B, C…, 줄은 1, 2, 3… (UI U5.6) */
+export const coordName = (size: number, i: number) => `${String.fromCharCode(65 + (i % size))}${Math.floor(i / size) + 1}`;

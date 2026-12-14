@@ -1,10 +1,10 @@
 import {
-  ASSEMBLER_STOCK, BASIC_STORAGE_CAP, CLICK_INTERVAL, MAIN_SIZE, energyOf, WAVES, MANUAL_TIME, RECIPES, RECIPE_IDS, STAR_GOAL, GEN_RES, isManual, isManualGen, isQuark,
+  ASSEMBLER_STOCK, BASIC_STORAGE_CAP, CLICK_INTERVAL, START_SIZE, stageSize, energyOf, WAVES, MANUAL_TIME, RECIPES, RECIPE_IDS, STAR_GOAL, GEN_RES, isManual, isManualGen, isQuark,
   type Amounts, type CostRes, type Kind, type Res, type Stats,
 } from './data';
 import { addAmounts, analyze, evaluate, type Env, type GridResult } from './analysis';
-import { emptyGrid, expandDesign, hasStar, hasStorage, type Design, type Device, type Grid } from './design';
-import { NODE, computeStats, levelOf, maxTier, nextCost, recipeUnlocked, requirementsMet, NODES, type Levels } from './tree';
+import { emptyGrid, hasStar, hasStorage, intern, portMid, type Design, type Device, type Grid } from './design';
+import { NODE, computeStats, levelOf, nextCost, recipeUnlocked, requirementsMet, stageOf, NODES, type Levels } from './tree';
 
 /** 메인 판에 놓인 장치 하나의 살아 있는 상태 */
 export interface Runtime {
@@ -27,7 +27,7 @@ export interface Runtime {
   part: Amounts;
   /** 자동 장치가 낱개로 받아 둔 재료 */
   buf: Record<string, number>;
-  /** 보관함 내용물. 공간 왜곡 장치는 안에 든 보관함 전체의 합 (ROADMAP A5) */
+  /** 보관함 내용물. 구역은 안에 든 보관함 전체의 합 (ROADMAP A5) */
   store: Amounts;
   /** 항성 조립기에 든 수소 */
   star: number;
@@ -39,7 +39,6 @@ export interface Runtime {
 export interface Flight { from: number; to: number; port: number; res: Res; t: number }
 /** 판 위를 떠다니는 쿼크. held 면 손에 잡혀 있다 */
 export interface Loose { res: Res; x: number; y: number; vx: number; vy: number; age: number; held?: boolean }
-export interface Blueprint { id: number; name: string; design: Design }
 
 export type GameEvent =
   | { type: 'unlock'; node: string }
@@ -48,7 +47,7 @@ export type GameEvent =
   | { type: 'boost'; cell: number; amount: number }
   | { type: 'surge'; cell: number; seconds: number; mult: number }
   | { type: 'voidFull' }
-  | { type: 'outdated'; name: string; count: number }
+  | { type: 'expand'; stage: number }
   | { type: 'ending' };
 
 export interface Game {
@@ -61,8 +60,10 @@ export interface Game {
   /** 지금까지 나타난 쿼크 묶음 수 (WAVES) */
   wave: number;
   void: Amounts;
-  blueprints: Blueprint[];
-  nextBp: number;
+  /** 판 단계 = 지금까지 한 공간 확장 수 (PRD 6.1). 0 이면 시작 판 5 × 5 */
+  stage: number;
+  /** 한 번 겪은 일. 확장 직후 안내를 한 번만 띄운다 */
+  seen: string[];
   registered: Res[];
   /** 한 번이라도 판에 놓아 본 장치 종류. 초반 안내가 철거 뒤에 다시 놓으라고 하지 않게 */
   built: string[];
@@ -84,11 +85,11 @@ export const newRuntime = (free = false): Runtime => ({
   free, queue: [], making: -1, orders: 0, crafting: null, slots: [], stock: [], lock: {}, part: {}, buf: {}, store: {}, star: 0, wait: 0, turn: 0, surge: 0,
 });
 
-/** 시작 조립기 자리 (판 가운데) */
-export const START_CELL = 45;
+/** 시작 조립기 자리 (5 × 5 판 가운데) */
+export const START_CELL = 12;
 
 export function newGame(): Game {
-  const main = emptyGrid(MAIN_SIZE), cells = main.cells.slice();
+  const main = emptyGrid(START_SIZE), cells = main.cells.slice();
   cells[START_CELL] = { kind: 'manual_assembler', rot: 0 };
   const g = makeGame({ main: { ...main, cells }, rt: cells.map((c) => (c ? newRuntime(true) : null)), wave: 0 });
   nextWave(g);
@@ -100,18 +101,22 @@ export function nextWave(g: Game) {
   // 번갈아 놓아 두 색이 섞이게 한다
   const list: Res[] = [];
   for (let i = 0; i < Math.max(w.up_quark, w.down_quark); i++) { if (i < w.up_quark) list.push('up_quark'); if (i < w.down_quark) list.push('down_quark'); }
+  // 판 크기에 맞춰 가운데 둘레에 흩는다 (10 × 10 기준 거리 2.2 · 3.4)
+  const n = g.main.size, k = n / 10, c = n / 2;
   g.loose = list.map((res, i): Loose => {
-    const a = (i / list.length) * Math.PI * 2 + g.wave, d = list.length > 3 && i % 2 ? 3.4 : 2.2, v = a * 3 + 1;
-    return { res, x: 5.5 + Math.cos(a) * d, y: 4.5 + Math.sin(a) * d, vx: Math.cos(v) * 0.3, vy: Math.sin(v) * 0.3, age: 0 };
+    const a = (i / list.length) * Math.PI * 2 + g.wave, d = (list.length > 3 && i % 2 ? 3.4 : 2.2) * k, v = a * 3 + 1;
+    return { res, x: c + 0.5 * k + Math.cos(a) * d, y: c - 0.5 * k + Math.sin(a) * d, vx: Math.cos(v) * 0.3 * k, vy: Math.sin(v) * 0.3 * k, age: 0 };
   });
 }
 export function makeGame(p: Partial<Game>): Game {
-  const main = p.main ?? emptyGrid(MAIN_SIZE);
+  const stage = p.stage ?? stageOf(p.levels ?? {});
+  const main = p.main ?? emptyGrid(stageSize(stage));
   const g: Game = {
     energy: 0, levels: {}, main, rt: main.cells.map((c) => (c ? newRuntime() : null)), flights: [], loose: [], wave: WAVES.length, void: {},
-    blueprints: [], nextBp: 1, registered: [], pinned: null, time: 0, endedAt: null,
+    seen: [], registered: [], pinned: null, time: 0, endedAt: null,
     voidFull: false, last: null as unknown as GridResult, handIncome: 0, clickWait: 0, events: [], ...p,
     built: [...new Set([...(p.built ?? []), ...main.cells.flatMap((c) => (c ? [c.kind] : []))])],
+    stage,
     // 다른 게임을 펼쳐 넣어도 수치는 늘 레벨에서 나온다
     stats: computeStats(p.levels ?? {}),
   };
@@ -185,7 +190,7 @@ export const portKind = (g: Game, to: number, port: number): Res | null =>
   g.last.links.find((l) => l.to === to && l.port === port && !l.bad && l.res)?.res ?? g.rt[to]?.lock[port] ?? null;
 
 /** 낱개 하나를 받을 수 있는가. 날아오는 중인 것도 자리를 차지한다 */
-export function acceptsItem(g: Game, cell: number, res: Res, port = -1): boolean {
+export function acceptsItem(g: Game, cell: number, res: Res): boolean {
   const d = g.main.cells[cell], rt = g.rt[cell];
   if (!d || !rt) return false;
   const coming = g.flights.filter((f) => f.to === cell);
@@ -201,14 +206,10 @@ export function acceptsItem(g: Game, cell: number, res: Res, port = -1): boolean
     case 'storage': return true;
     case 'manual_storage': return storeTotal(rt) + coming.length + 1 <= BASIC_STORAGE_CAP;
     case 'star': return res === 'hydrogen';
-    case 'warp': {
-      const p = port >= 0 ? port : d.design!.supply.indexOf(res);
-      return p >= 0 && d.design!.supply[p] === res && (rt.buf[`p${p}`] ?? 0) < 10;
-    }
     default: return false;
   }
 }
-export function giveItem(g: Game, cell: number, res: Res, port = -1) {
+export function giveItem(g: Game, cell: number, res: Res) {
   const d = g.main.cells[cell]!, rt = g.rt[cell]!;
   const inc = (o: Record<string, number>, k: string) => { o[k] = (o[k] ?? 0) + 1; };
   if (d.kind === 'manual_assembler') { rt.stock.push(res); loadSlots(g, rt); }
@@ -216,7 +217,6 @@ export function giveItem(g: Game, cell: number, res: Res, port = -1) {
   else if (d.kind === 'void_in') addAmounts(g.void, { [res]: 1 }, 1);
   else if (d.kind === 'storage' || d.kind === 'manual_storage') addAmounts(rt.store, { [res]: 1 }, 1);
   else if (d.kind === 'star') rt.star += 1;
-  else if (d.kind === 'warp') inc(rt.buf, `p${port >= 0 ? port : d.design!.supply.indexOf(res)}`);
 }
 /** 쿼크를 예약한다. 한 번에 대기열 끝까지 채운다 */
 export function startMaking(g: Game, cell: number): boolean {
@@ -240,7 +240,7 @@ export function boost(g: Game, cell: number): boolean {
   return true;
 }
 /** 클릭 가속을 받는 자동 장치 */
-export const SURGE_KINDS = new Set<Kind>(['gen_up', 'gen_down', 'gen_electron', 'assembler', 'void_out', 'warp']);
+export const SURGE_KINDS = new Set<Kind>(['gen_up', 'gen_down', 'gen_electron', 'assembler', 'void_out']);
 /** 자동 장치 클릭 가속: 누른 장치의 생산량이 몇 초 동안 배율만큼 는다. 다시 누르면 남은 시간이 처음으로 돌아간다 */
 function surge(g: Game, cell: number, auto = false): boolean {
   const d = g.main.cells[cell]!, rt = g.rt[cell]!, k = g.stats.auto_click;
@@ -358,7 +358,7 @@ function tickManual(g: Game, dt: number): number {
     for (let k = 0; k < out.length; k++) {
       const l = out[(rt.turn + k) % out.length];
       const one = oneKind(g.main.cells[l.to]), kind = one ? portKind(g, l.to, l.port) : null;
-      const can = items.filter((r) => (!kind || r === kind) && acceptsItem(g, l.to, r, l.port));
+      const can = items.filter((r) => (!kind || r === kind) && acceptsItem(g, l.to, r));
       // 아직 정해지지 않은 입력은 다른 입력이 맡지 않은 종류부터 맡는다
       const res = (one && !kind && can.find((r) => ![0, 1, 2].some((p) => portKind(g, l.to, p) === r))) || can[0];
       if (!res) continue;
@@ -373,7 +373,7 @@ function tickManual(g: Game, dt: number): number {
   g.flights = g.flights.filter((f) => {
     f.t += dt / interval;
     if (f.t < 1) return true;
-    giveItem(g, f.to, f.res, f.port);
+    giveItem(g, f.to, f.res);
     return false;
   });
   return earned;
@@ -513,11 +513,37 @@ export function buyNode(g: Game, id: string): boolean {
 }
 export function applyLevels(g: Game) {
   g.stats = computeStats(g.levels);
-  const size = g.stats.warp_interior_size;
-  const grow = (d: Device): Device => (d.design && d.design.size < size ? { ...d, design: expandDesign(d.design, size) } : d);
-  if (g.main.cells.some((c) => c?.design && c.design.size < size)) g.main = { ...g.main, cells: g.main.cells.map((c) => c && grow(c)) };
-  for (const b of g.blueprints) b.design = expandDesign(b.design, size);
+  while (g.stage < stageOf(g.levels)) expand(g);
   refresh(g);
+}
+/** 공간 확장 한 번 (PRD 6.3). 지금까지의 판 전체가 새 판의 가운데 칸이 된다. 짝수면 조금 왼쪽 위.
+ *  1 은 5 × 5 를 10 × 10 의 가운데에 그대로 펼친다. 2 부터는 판이 구역(벽 · 포트가 있는 설계)이 된다 */
+export function expand(g: Game) {
+  const s = g.stage + 1, old = g.main, n = stageSize(s);
+  if (s === 1) {
+    const off = Math.floor((n - old.size) / 2), at = (i: number) => (i < 0 ? i : (Math.floor(i / old.size) + off) * n + (i % old.size) + off);
+    const cells: (Device | null)[] = Array(n * n).fill(null), rt: (Runtime | null)[] = Array(n * n).fill(null);
+    old.cells.forEach((c, i) => { cells[at(i)] = c; rt[at(i)] = g.rt[i]; });
+    g.main = { size: n, cells, wires: old.wires.map((w) => ({ ...w, from: at(w.from), to: at(w.to) })) };
+    g.rt = rt;
+    g.flights = g.flights.map((f) => ({ ...f, from: at(f.from), to: at(f.to) }));
+    for (const l of g.loose) { l.x += off; l.y += off; }
+  } else {
+    // 수동 장치의 낱개는 구역이 되면 돌지 않는다 (ROADMAP 결정 10). 보관함에 든 것은 구역 한 칸의 합으로 남는다
+    const design = intern({ tier: s - 1, size: old.size, cells: old.cells, wires: old.wires, supply: [null, null, null] });
+    const m = portMid(n), center = m * n + m;
+    const cells: (Device | null)[] = Array(n * n).fill(null), rt: (Runtime | null)[] = Array(n * n).fill(null);
+    cells[center] = { kind: 'zone', rot: 0, design };
+    const r = newRuntime();
+    for (const x of g.rt) if (x) { addAmounts(r.store, x.store, 1); r.star += x.star; }
+    rt[center] = r;
+    g.main = { size: n, cells, wires: [] };
+    g.rt = rt;
+    g.flights = [];
+    g.loose = [];
+  }
+  g.stage = s;
+  g.events.push({ type: 'expand', stage: s });
 }
 /** 고정한 노드, 없으면 아직 안 산 것 중 에너지가 가장 싼 것 (UI U3.1) */
 export function nextGoal(g: Game): string | null {
@@ -531,7 +557,6 @@ export function nextGoal(g: Game): string | null {
   }
   return best;
 }
-export const tierOf = (g: Game) => maxTier(g.levels);
 
 /** 보관함을 비운다. 다 쓸 수 없는 재료 때문에 철거하지 못하는 일을 막는다 */
 export const emptyStore = (g: Game, cell: number) => { const rt = g.rt[cell]; if (rt) rt.store = {}; };

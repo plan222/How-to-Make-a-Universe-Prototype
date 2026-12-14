@@ -1,5 +1,5 @@
 import raw from '../../Data/upgrade-tree.json';
-import { BASE_STATS, KIND_NODE, RECIPE_IDS, RESOURCES, type BasicKind, type CostRes, type Res, type Stats } from './data';
+import { BASE_STATS, KIND_NODE, MAX_STAGE, RECIPE_IDS, RESOURCES, type BasicKind, type CostRes, type Res, type Stats } from './data';
 
 export interface TreeNode {
   id: string;
@@ -27,7 +27,7 @@ export function validateTree(d: TreeData): string[] {
     for (const e of n.effects) if (e.type !== 'unlock' && !(e.target in BASE_STATS)) errors.push(`${n.id}: 없는 수치 ${e.target}`);
   }
   // 코드가 id 로 찾는 노드
-  const wanted = ['click_boost', 'quark_queue', 'warp_interior', ...Object.values(KIND_NODE), ...Array.from({ length: 10 }, (_, i) => `warp_${i + 1}`),
+  const wanted = ['click_boost', 'quark_queue', ...Object.values(KIND_NODE), ...Array.from({ length: MAX_STAGE }, (_, i) => `expand_${i + 1}`),
     ...RECIPE_IDS.filter((r) => r !== 'proton' && r !== 'neutron').map((r) => `recipe_${r}`)];
   for (const id of wanted) if (!ids.has(id)) errors.push(`코드가 쓰는 노드가 없다: ${id}`);
   return errors;
@@ -76,9 +76,10 @@ export const recipeUnlocked = (lv: Levels, r: Res) =>
   r === 'proton' || r === 'neutron' || levelOf(lv, `recipe_${r}`) > 0;
 /** 철거는 클릭 강화를 사면 열린다. 그 전에는 옮기기만 된다 */
 export const canDemolish = (lv: Levels) => levelOf(lv, 'click_boost') > 0;
-export function maxTier(lv: Levels): number {
-  let t = 0;
-  while (levelOf(lv, `warp_${t + 1}`) > 0) t++;
-  return t;
+/** 산 공간 확장 수 = 판 단계 (PRD 6.1) */
+export function stageOf(lv: Levels): number {
+  let s = 0;
+  while (s < MAX_STAGE && levelOf(lv, `expand_${s + 1}`) > 0) s++;
+  return s;
 }
 export const describe = (n: TreeNode) => n.description.replace(/\{value(\d)\}/g, (_, i) => String(n.effects[Number(i) - 1]?.value ?? ''));

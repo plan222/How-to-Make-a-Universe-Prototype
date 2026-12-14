@@ -1,13 +1,13 @@
-import { useEffect } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import * as E from '../core/edit';
 import { store, useStore } from '../app/store';
 import { BoardView } from './BoardView';
 import { GuideBar, Palette, Toolbar, TopBar, firstCard, pressCard } from './hud';
-import { MAIN_MARGIN, useLayout } from './layout';
+import { useLayout } from './layout';
 import { Popup } from './Popup';
 import { TreeScreen } from './TreeScreen';
-import { WarpWindow } from './WarpWindow';
-import { BlueprintPicker, DialogBox, ElementsScreen, Ending, SettingsModal, StarModal, Toasts } from './screens';
+import { ZoneBar } from './ZoneBar';
+import { DialogBox, ElementsScreen, Ending, SettingsModal, StarModal, Toasts } from './screens';
 import { px } from './px';
 import { DiscoveryCard } from './Discovery';
 
@@ -22,7 +22,8 @@ function onKey(e: KeyboardEvent) {
     return;
   }
   if (e.code === 'Space' && !el.matches?.('input, textarea')) { e.preventDefault(); s.keepPlacing = true; return; }
-  if (e.key === 'Escape') { e.preventDefault(); s.escape(); return; }
+  if (e.key === 'Escape') { e.preventDefault(); if (!s.locked) s.escape(); return; }
+  if (s.locked) return;
   if (el.matches?.('input:not([type=radio]):not([type=checkbox])') || s.dialog || s.screen === 'ending') return;
   const mod = e.metaKey || e.ctrlKey;
   const toggle = (k: 'tree' | 'elements') => { s.screen = s.screen === k ? null : k; s.notify(); };
@@ -36,6 +37,9 @@ function onKey(e: KeyboardEvent) {
     return;
   }
   const tools = s.showPalette;
+  // 같은 단의 옆 구역으로 (UI U5.6)
+  const sides: Record<string, [number, number]> = { KeyW: [0, -1], KeyA: [-1, 0], KeyS: [0, 1], KeyD: [1, 0] };
+  if (sides[e.code] && s.view.length) { s.side(...sides[e.code]); return; }
   // 한글 입력 상태에서도 되도록 글자가 아니라 자판 자리로 본다
   switch (e.code) {
     case 'KeyB': if (s.showPalette) { const d = s.placing ?? firstCard(s); if (d) s.pick(d); } break;
@@ -57,16 +61,20 @@ function onKey(e: KeyboardEvent) {
 }
 
 export function App() {
-  const s = useStore(), l = useLayout();
+  const s = useStore(), zone = s.view.length > 0, size = E.gridAt(s.game, s.place).size, l = useLayout(size, zone);
+  const [port, setPort] = useState<number | null>(null);
+  const key = s.view.join('.');
+  useEffect(() => setPort(null), [key]);
   useEffect(() => {
     const release = (e: KeyboardEvent | FocusEvent) => { if (!('code' in e) || e.code === 'Space') store.keepPlacing = false; };
     addEventListener('keydown', onKey); addEventListener('keyup', release); addEventListener('blur', release);
     return () => { removeEventListener('keydown', onKey); removeEventListener('keyup', release); removeEventListener('blur', release); };
   }, []);
   return (
-    <main onPointerDown={(e) => { if (e.target === e.currentTarget && s.open) s.closeAll(); }}>
-      <div class={`field ${s.open ? 'behind' : ''}`} style={px({ left: l.x, top: l.y })}><BoardView key={l.cell} main cell={l.cell} margin={MAIN_MARGIN} /></div>
-      {s.open ? <WarpWindow l={l} /> : !s.screen && <Popup main x={l.x + MAIN_MARGIN * l.cell} y={l.y + MAIN_MARGIN * l.cell} cell={l.cell} />}
+    <main>
+      <div class="field" style={px({ left: l.x, top: l.y, width: l.span, height: l.span })}><BoardView key={`${key}|${size}|${l.cell}`} cell={l.cell} margin={l.margin} onSupply={setPort} /></div>
+      {!s.screen && port === null && <Popup x={l.x + l.margin * l.cell} y={l.y + l.margin * l.cell} cell={l.cell} />}
+      {zone && <ZoneBar l={l} port={port} setPort={setPort} />}
       <TopBar />
       <GuideBar />
       <Palette />
@@ -75,7 +83,6 @@ export function App() {
       <Toolbar />
       {s.screen === 'star' && <StarModal />}
       {s.screen === 'settings' && <SettingsModal />}
-      {s.screen === 'blueprints' && <BlueprintPicker />}
       {s.screen === 'ending' && <Ending />}
       <DiscoveryCard />
       <Toasts />

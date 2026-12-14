@@ -1,5 +1,5 @@
 // 초반 안내. 지금 할 일 한 줄과 강조할 곳을 정한다 (PRD 10.1). 상태를 바꾸지 않는다.
-import { links } from '../core/design';
+import { RESULT, links, portMid } from '../core/design';
 import { nucleonCount, type Game } from '../core/game';
 import { levelOf, nextCost, NODE } from '../core/tree';
 import type { Store } from '../app/store';
@@ -15,7 +15,8 @@ const cellsOf = (g: Game, ...kinds: string[]) => g.main.cells.flatMap((c, i) => 
 
 export function guide(s: Store): Guide | null {
   const g = s.game, has = (id: string) => levelOf(g.levels, id) > 0;
-  if (s.open || s.tier > 0) return null;
+  if (g.stage >= 2) return zoneGuide(s);
+  if (s.view.length) return null;
   const buy = (id: string): Guide => ({ text: s.screen === 'tree' ? `‘${NODE[id].name}’ 을 눌러 해금하기` : `해금 트리를 열어 ‘${NODE[id].name}’ 해금하기`, ui: ['tree', id] });
   // 한 번 놓아 본 장치는 철거했어도 다시 놓으라고 하지 않는다
   const fresh = (kind: string) => !cellsOf(g, kind).length && !g.built.includes(kind);
@@ -64,5 +65,17 @@ export function guide(s: Store): Guide | null {
       : { text: `생성기를 클릭해 쿼크를 만들고 핵자를 조립하기 — ${more}`, cells: gens };
   }
   if (has('assembler') && fresh('assembler')) return { text: '조립기를 놓고 조합법을 고르기', ui: ['assembler'] };
+  return null;
+}
+
+/** 공간 확장 2 에서만: 가운데 구역으로 판 전체 복사 → 새 결과구를 구역 안에서 잇기 (UI U5.7) */
+function zoneGuide(s: Store): Guide | null {
+  const g = s.game;
+  if (g.stage !== 2) return null;
+  const n = g.main.size, center = portMid(n) * n + portMid(n), c = g.main.cells[center];
+  if (!g.seen.includes('fill')) return s.view.length ? null : { text: '가운데 구역을 우클릭해 ‘판 전체 복사’ — 빈 구역이 한 번에 찬다', cells: [center] };
+  if (c?.kind === 'zone' && !links(c.design!).some((l) => l.to === RESULT)) {
+    return { text: '새로 생긴 결과구는 아직 비어 있다 — 구역 안에서 결과로 이어 보자', cells: s.view.length ? [] : [center] };
+  }
   return null;
 }

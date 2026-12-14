@@ -63,20 +63,19 @@ export const BASIC_KINDS = [
   'gen_up', 'gen_down', 'gen_electron', 'assembler', 'void_in', 'void_out', 'storage', 'star',
 ] as const;
 export type BasicKind = (typeof BASIC_KINDS)[number];
-export type Kind = BasicKind | 'warp';
+/** zone = 구역. 판을 넓힐 때 생기고 밖에서 보면 장치 하나와 같다 (PRD 6장) */
+export type Kind = BasicKind | 'zone';
 
 export const KIND_NAME: Record<Kind, string> = {
   manual_up: '업쿼크 수동 생성기', manual_down: '다운쿼크 수동 생성기', manual_electron: '전자 수동 생성기',
   manual_assembler: '핵자 조립기', manual_storage: '기초 보관함', gen_up: '업쿼크 생성기', gen_down: '다운쿼크 생성기',
   gen_electron: '전자 생성기', assembler: '조립기', void_in: '공허주머니 입구', void_out: '공허주머니 출구',
-  storage: '보관함', star: '항성 조립기', warp: '공간 왜곡 장치',
+  storage: '보관함', star: '항성 조립기', zone: '구역',
 };
 export const PRICE: Record<BasicKind, number> = {
   manual_up: 20, manual_down: 20, manual_electron: 20, manual_assembler: 30, manual_storage: 30,
   gen_up: 50, gen_down: 50, gen_electron: 50, assembler: 80, void_in: 100, void_out: 100, storage: 100, star: 1000,
 };
-/** 공간 왜곡 장치 자체 가격은 단계 × 이 값 */
-export const WARP_PRICE = 100;
 
 /** 해당 장치를 여는 노드. 없으면 시작부터 열려 있다 */
 export const KIND_NODE: Partial<Record<BasicKind, string>> = {
@@ -92,8 +91,16 @@ export const GEN_RES: Partial<Record<Kind, Res>> = {
 export const isManual = (k: Kind) => k.startsWith('manual_');
 export const isManualGen = (k: Kind) => isManual(k) && !!GEN_RES[k];
 
-export const MAIN_SIZE = 10;
-export const MAX_TIER = 10;
+/** 시작 판의 한 변 */
+export const START_SIZE = 5;
+/** 1단 구역(공간 확장 1 의 판)의 한 변 */
+export const ZONE1_SIZE = 10;
+/** 마지막 판 단계 (공간 확장 9) */
+export const MAX_STAGE = 9;
+/** N단 구역의 한 변: 1단은 10 × 10 칸, 그 위는 (N−1)단 구역을 (N+1) × (N+1) (PRD 6.1) */
+export const zoneSize = (tier: number) => (tier <= 1 ? ZONE1_SIZE : tier + 1);
+/** 판 단계 s 의 판 한 변. 0 은 시작 판 5 × 5 */
+export const stageSize = (s: number) => (s === 0 ? START_SIZE : zoneSize(s));
 export const STAR_GOAL = 1e57;
 export const MANUAL_TIME = 1;
 export const isQuark = (r: Res | undefined) => r === 'up_quark' || r === 'down_quark';
@@ -114,7 +121,7 @@ export type Made = (typeof MADE)[number];
 const ENERGY_STATS = Object.fromEntries(MADE.map((r) => [`energy_${r}`, 1])) as Record<`energy_${Made}`, number>;
 export const BASE_STATS = {
   quark_production: 1, electron_production: 1, assembly_ratio: 1, carry_rate: 1, output_queue: 20, click_boost: 0, make_queue: 1, manual_quark_time: 1, auto_click: 0, auto_click_mult: 2, click_boost_auto: 0, auto_click_auto: 0,
-  void_io_speed: 2, void_capacity: 1000, warp_interior_size: 3, ...ENERGY_STATS,
+  void_io_speed: 2, void_capacity: 1000, ...ENERGY_STATS,
 };
 export type Stats = typeof BASE_STATS;
 /** 에너지 증가 노드까지 곱한, 하나 만들 때 생기는 에너지 */

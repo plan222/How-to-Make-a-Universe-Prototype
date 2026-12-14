@@ -7,14 +7,15 @@ import { pulse } from './hud';
 import { px } from './px';
 
 const COL = 206, ROW = 112, W = 176, H = 92, PAD = 28;
-/** [열, 줄]. 위부터 공간 왜곡 줄 · 원소 줄 · 생산량 줄 (UI 9.5) */
+/** [열, 줄]. 위부터 공간 확장 줄 · 원소 줄 · 생산량 줄 (UI 9.5) */
 const POS: Record<string, [number, number]> = {
   manual_quark_generator: [-3, 3], basic_storage: [-2, 3], click_boost: [-1, 3], quark_queue: [0, 3], quark_queue_v2: [1, 2], quark_production_v1: [2, 2], recipe_hydrogen: [1, 3],
   auto_generators: [2, 3], auto_click: [3, 2], auto_click_mult: [3, 1], void_pouch: [2, 5], assembler: [3, 3], void_io_speed: [3, 6], void_capacity: [3, 7], storage: [4, 5],
-  assembly_ratio_1: [4, 4], warp_1: [4, 1], warp_interior: [5, 0], recipe_helium: [4, 3], recipe_nitrogen: [9, 4], assembly_ratio_2: [9, 5],
+  assembly_ratio_1: [4, 4], expand_1: [2, 4], recipe_helium: [4, 3], recipe_nitrogen: [9, 4], assembly_ratio_2: [9, 5],
   quark_production: [5, 6], electron_production: [5, 7],
 };
-for (let t = 2; t <= 10; t++) POS[`warp_${t}`] = [3 + t, 1];
+// 공간 확장 줄: 확장 2 부터 맨 위로 뻗는다
+for (let t = 2; t <= 9; t++) POS[`expand_${t}`] = [2 + t, 1];
 ['lithium', 'beryllium', 'boron', 'carbon', 'oxygen', 'neon', 'magnesium', 'silicon', 'sulfur', 'argon', 'calcium', 'titanium', 'chromium', 'iron']
   .forEach((r, i) => { POS[`recipe_${r}`] = [5 + i, 3]; });
 POS.star_assembler = [19, 2];

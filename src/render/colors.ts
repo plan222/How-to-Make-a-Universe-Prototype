@@ -20,7 +20,7 @@ export function rgb(hex: string): RGB {
 }
 
 /** 셰이더의 아이콘 번호 */
-export const ICON = { none: 0, cube: 1, electron: 2, atoms: 3, storage: 4, voidIn: 5, voidOut: 6, star: 7, warp: 8, sphere: 9, hydrogen: 10, chip: 11 } as const;
+export const ICON = { none: 0, cube: 1, electron: 2, atoms: 3, storage: 4, voidIn: 5, voidOut: 6, star: 7, grid: 8, sphere: 9, hydrogen: 10, chip: 11 } as const;
 export function resIcon(r: Res): number {
   if (r === 'up_quark' || r === 'down_quark') return ICON.cube;
   if (r === 'electron') return ICON.electron;
@@ -42,6 +42,7 @@ export function deviceLook(d: Device, out: Res | null): { icon: number; color: s
     case 'void_in': return { icon: ICON.voidIn, color: '#8d7bff' };
     case 'void_out': return { icon: ICON.voidOut, color: d.res ? RES_COLOR[d.res] : '#8d7bff' };
     case 'star': return { icon: ICON.star, color: SUN_COLOR };
-    case 'warp': return { icon: ICON.warp, color: out ? RES_COLOR[out] : '#6f8fd8' };
+    // 구역은 결과물 아이콘 · 색. 결과구가 비었으면 회색 (UI U5.6)
+    case 'zone': return { icon: out ? resIcon(out) : ICON.none, color: out ? RES_COLOR[out] : '#7d8799' };
   }
 }

@@ -1,15 +1,15 @@
 import { useEffect, useRef } from 'preact/hooks';
 import { BASIC_STORAGE_CAP, GEN_RES, SYMBOL, isManual, isManualGen, type Res } from '../core/data';
-import { RESULT, fits, hasOutput, inPorts, links, portSide, supplyId, type Design, type Grid } from '../core/design';
-import { starPercent } from '../core/analysis';
+import { RESULT, hasOutput, inPorts, links, portMid, portSide, supplyId, type Design, type Grid } from '../core/design';
+import { mainProduct, starPercent } from '../core/analysis';
 import * as E from '../core/edit';
-import { acceptsItem, analysisOf, autoTap, boost, dragItem, dropLoose, pending, startMaking, storeTotal, surgeOf, type Loose } from '../core/game';
+import { acceptsItem, analysisOf, autoTap, boost, dragItem, dropLoose, envOf, pending, startMaking, storeTotal, surgeOf, type Loose } from '../core/game';
 import { fmt } from '../core/format';
-import { store } from '../app/store';
+import { EXPAND_SHOW, store } from '../app/store';
 import { RES_COLOR, chipText, deviceLook } from '../render/colors';
 import { portsOf, resImage } from '../render/icons';
 import { Renderer, type Seg, type Tile } from '../render/renderer';
-import { BAD_COLOR, borderPort, buildItems, buildTiles, buildWires, ghostTile, item, SHOWN, queuePos, stockKinds, stockPos, outPoint, route, segments, sidePoint, type Pt } from './scene';
+import { BAD_COLOR, borderPort, buildItems, buildTiles, buildWires, fillLevel, ghostTile, item, SHOWN, queuePos, stockKinds, stockPos, outPoint, route, segments, sidePoint, type Pt } from './scene';
 import { guide } from './guide';
 import { px } from './px';
 
@@ -30,12 +30,13 @@ function image(url: string) {
   return i;
 }
 
-/** 격자 하나. 메인 판과 펼침 창이 같은 조작을 쓴다 */
-export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cell: number; margin: number; onSupply?: (port: number) => void }) {
-  const glRef = useRef<HTMLCanvasElement>(null), txRef = useRef<HTMLCanvasElement>(null);
-  const drag = useRef<Drag | null>(null), mouse = useRef<Pt | null>(null), energyAt = useRef(0);
-  const place = () => (main ? store.main : store.open!);
-  const active = () => main === !store.open && !store.screen && !store.dialog;
+/** 지금 보는 단의 판 하나. 판 전체(main)면 장치마다 살아 있는 상태가 있고, 구역 안이면 테두리에 공급 · 결과 포트가 있다 */
+export function BoardView({ cell, margin, onSupply }: { cell: number; margin: number; onSupply?: (port: number) => void }) {
+  const glRef = useRef<HTMLCanvasElement>(null), txRef = useRef<HTMLCanvasElement>(null), boxRef = useRef<HTMLDivElement>(null);
+  const drag = useRef<Drag | null>(null), mouse = useRef<Pt | null>(null), energyAt = useRef(0), wheelAt = useRef(0);
+  const main = !store.view.length;
+  const place = () => store.place;
+  const active = () => !store.screen && !store.dialog && !store.locked;
   const grid = (): Grid => E.gridAt(store.game, place());
   const size = grid().size, span = (size + margin * 2) * cell;
 
@@ -118,7 +119,6 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
   };
 
   const down = (e: PointerEvent) => {
-    if (main && store.open && !store.screen && !store.dialog) { store.closeAll(); return; }
     if (!active()) return;
     // 맥의 Ctrl+클릭도 오른쪽 클릭이다
     if (e.button === 2 || (e.button === 0 && e.ctrlKey)) {
@@ -130,7 +130,13 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
     }
     if (e.button === 0 && store.mode) {
       const p = pos(e), i = cellAt(p), m = store.mode;
-      if (m.kind === 'move') {
+      if (m.kind === 'zone') {
+        // 구역 복사: 누른 칸에 붙인다. Shift 를 누른 채면 이어서 붙인다
+        if (i < 0) return;
+        const f = E.pasteZone(store.game, place(), i, m.src);
+        if (f) store.fail(f); else if (!e.shiftKey) store.mode = null;
+        store.notify();
+      } else if (m.kind === 'move') {
         if (i < 0) return;
         if (m.cells) { if (moveGroup(m.cells, m.cell, i)) store.mode = null; }
         else {
@@ -164,8 +170,8 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
       const port = portAt(p);
       if (port !== null && port !== RESULT) { onSupply?.(-port - 2); return; }
       const l = looseAt(p), it = itemAt(p);
-      // 고른 장치를 끌면 옮긴다. 영역 선택이 열리기 전에는 고르지 않아도 된다
-      const movable = i >= 0 && grid().cells[i] && ((store.sel.length === 1 && store.sel[0] === i) || !store.has('warp_1') || isAsm(i));
+      // 고른 장치를 끌면 옮긴다. 구역이 생기기 전(공간 확장 2 전)에는 고르지 않아도 된다. 구역은 옮기지 않는다
+      const movable = !store.zoneLevel && i >= 0 && grid().cells[i] && ((store.sel.length === 1 && store.sel[0] === i) || !store.has('expand_2') || isAsm(i));
       const group = !l && i >= 0 && store.sel.length > 1 && store.sel.includes(i) ? store.sel.slice() : undefined;
       if (group) drag.current = { ...base, kind: 'move', group };
       else if (!l && isGen(i)) { make(i); drag.current = base; }
@@ -230,16 +236,21 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
       else {
         const w = store.tool === 'wire' && !d.moved ? wireAt(p) : null;
         if (w && !w.auto) E.disconnect(g, place(), w);
-        else if (!region && store.tool === 'select') { if (i >= 0 && grid().cells[i] && !isGen(i)) press(i); else store.sel = []; }
+        else if (!region && store.tool === 'select' && store.zoneLevel) {
+          // 구역을 누르면 한 단 아래로. 항성 조립기는 상세를 연다
+          if (i >= 0 && grid().cells[i]?.kind === 'star') { store.starCell = i; store.screen = 'star'; } else if (i >= 0) store.enter(i);
+        } else if (!region && store.tool === 'select') { if (i >= 0 && grid().cells[i] && !isGen(i)) press(i); else store.sel = []; }
         else store.sel = list.length === 1 && isGen(list[0]) ? [] : list.filter((c) => grid().cells[c]);
       }
     }
     store.notify();
   };
-  const dbl = (e: MouseEvent) => {
-    if (!active() || store.tool !== 'select') return;
-    const i = cellAt(pos(e));
-    if (i >= 0 && grid().cells[i]?.kind === 'warp') store.openCell(i);
+  /** 휠: 내리면 한 단 위로, 구역 위에서 올리면 그 구역으로 (UI U5.6) */
+  const wheel = (e: WheelEvent) => {
+    if (!active() || Math.abs(e.deltaY) < 8 || performance.now() - wheelAt.current < 350) return;
+    wheelAt.current = performance.now();
+    if (e.deltaY > 0) store.up();
+    else if (store.zoneLevel) { const i = cellAt(pos(e)); if (i >= 0 && grid().cells[i]?.kind !== 'star') store.enter(i); }
   };
 
   useEffect(() => {
@@ -247,7 +258,6 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
     let raf = 0;
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame);
-      if (!main && !store.open) return;
       draw(r, ctx, now);
     };
     raf = requestAnimationFrame(frame);
@@ -264,7 +274,8 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
     const hx = hover >= 0 ? hover % size : 0, hy = hover >= 0 ? Math.floor(hover / size) : 0;
     // 클릭 자동화: 끌고 있지 않을 때 올려 둔 칸을 저절로 누른다 (간격 제한은 코어가 지킨다)
     if (main && hover >= 0 && !d && store.tool === 'select') autoTap(g, hover);
-    const sel = new Set(main === !store.open ? store.sel : []);
+    if (store.hoverCell !== hover) store.hoverCell = hover;
+    const sel = new Set(store.sel);
     const tiles = buildTiles(g, gr, res, main, margin, sel);
     const focus = new Set(sel);
     if (hover >= 0 && gr.cells[hover]) focus.add(hover);
@@ -274,17 +285,23 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
     const extra: Tile[] = [];
     const labels: { x: number; y: number; text: string; warn?: boolean }[] = [];
 
-    if (on && hover >= 0 && store.pasting && store.clip) {
+    if (on && hover >= 0 && store.mode?.kind === 'zone') {
+      // 구역 복사의 그림자와 값 (빈 칸은 가격 합, 찬 칸은 차액)
+      const src = store.mode.src, cost = E.zoneCost(g, p, hover, src), ok = !E.fitFail(g, p, src) && gr.cells[hover]?.kind !== 'star';
+      const look = deviceLook(src, analysisOf(g, src.design!).outRes);
+      extra.push({ ...ghostTile(hx + 0.5 + margin, hy + 0.5 + margin, look, portsOf(src), false, ok && cost <= g.energy), kind: 3, fill: fillLevel(src.design!) });
+      labels.push({ x: hx + 0.5, y: hy - 0.06, text: cost > 0 ? `비용 ${fmt(cost, store.settings.notation)}` : cost < 0 ? `환불 ${fmt(-cost, store.settings.notation)}` : '무료', warn: cost > g.energy });
+    } else if (on && hover >= 0 && store.pasting && store.clip) {
       const at = E.clipCells(store.clip, size, hx, hy);
       store.clip.cells.forEach((c, k) => {
-        const ok = at[k] >= 0 && !gr.cells[at[k]] && fits(gr, c.d);
+        const ok = at[k] >= 0 && !gr.cells[at[k]] && !E.fitFail(g, p, c.d);
         extra.push(ghostTile(hx + c.x + 0.5 + margin, hy + c.y + 0.5 + margin, deviceLook(c.d, null), portsOf(c.d), isManual(c.d.kind), ok));
       });
-      const cost = E.clipCost(p, store.clip);
+      const cost = E.clipCost(store.clip);
       labels.push({ x: hx + store.clip.w / 2, y: hy - 0.12, text: cost ? `비용 ${fmt(cost, store.settings.notation)}` : '무료', warn: cost > g.energy });
-    } else if (on && hover >= 0 && store.tool === 'place' && store.placing && !gr.cells[hover]) {
+    } else if (on && hover >= 0 && store.tool === 'place' && store.placing && (!gr.cells[hover] || (store.placing.kind === 'star' && !gr.cells[hover]!.design?.cells.some((x) => x)))) {
       const cost = E.placeCost(g, p, store.placing);
-      extra.push(ghostTile(hx + 0.5 + margin, hy + 0.5 + margin, deviceLook(store.placing, null), portsOf(store.placing), isManual(store.placing.kind), cost <= g.energy && fits(gr, store.placing)));
+      extra.push(ghostTile(hx + 0.5 + margin, hy + 0.5 + margin, deviceLook(store.placing, null), portsOf(store.placing), isManual(store.placing.kind), cost <= g.energy && !E.fitFail(g, p, store.placing)));
       labels.push({ x: hx + 0.5, y: hy - 0.06, text: cost ? `비용 ${fmt(cost, store.settings.notation)}` : '무료', warn: cost > g.energy });
     }
     if (d?.kind === 'wire' && d.moved) {
@@ -327,7 +344,7 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
         g.main.cells.forEach((c, i) => { const t = c && acceptsItem(g, i, q) ? tileAt(i) : null; if (t) t.selected = glow; });
       }
     }
-    r.draw({ size, margin, time: now / 1000, grid: true, hover: hover >= 0 ? { x: hx, y: hy } : null, tiles: [...tiles, ...extra], wires, items: items.map((x) => x.tile) });
+    r.draw({ size, margin, time: now / 1000, grid: true, zone: store.zoneLevel, hover: hover >= 0 ? { x: hx, y: hy } : null, tiles: [...tiles, ...extra], wires, items: items.map((x) => x.tile) });
 
     // 글자는 위에 겹친 2D 캔버스에 쓴다
     const cv = ctx.canvas;
@@ -351,13 +368,12 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
     gr.cells.forEach((c, i) => {
       if (!c) return;
       const x = i % size, y = Math.floor(i / size), o = res.cells[i]?.out?.res;
-      if (c.kind === 'warp') { text(String(c.design!.tier), x + 0.5, y + 0.5, 0.21, '#f2f8ff'); if (o) badge(SYMBOL[o], x + 0.78, y + 0.22, 0.105, RES_COLOR[o]); }
       if (main && c.kind === 'manual_assembler' && g.rt[i]!.queue.length > SHOWN) badge(`${g.rt[i]!.queue.length} / ${g.stats.output_queue}`, x + 0.5, y + 0.86, 0.12, '#dbe9ff');
       if (main && c.kind === 'manual_storage') badge(`${Math.floor(storeTotal(g.rt[i]!))} / ${BASIC_STORAGE_CAP}`, x + 0.5, y + 0.83, 0.12, '#dbe9ff');
       if (c.kind === 'assembler' && c.recipe) badge(SYMBOL[c.recipe], x + 0.78, y + 0.22, 0.12, RES_COLOR[c.recipe]);
       if (c.kind === 'void_out' && c.res) badge(SYMBOL[c.res], x + 0.78, y + 0.22, 0.12, RES_COLOR[c.res]);
       if (c.kind === 'storage' && o) badge(SYMBOL[o], x + 0.78, y + 0.22, 0.12, RES_COLOR[o]);
-      if (c.kind === 'star' && main) badge(`${starPercent(g.rt[i]!.star).toFixed(1)}%`, x + 0.5, y + 0.83, 0.12, '#ffd98a');
+      if (c.kind === 'star' && main) badge(`태양의 ${starPercent(g.rt[i]!.star).toFixed(1)}%`, x + 0.5, y + 0.83, store.zoneLevel ? 0.08 : 0.12, '#ffd98a');
     });
     if (main && on) for (const i of guide(store)?.cells ?? []) {
       const k = (now / 1400) % 1, o = 0.04 + 0.16 * k;
@@ -367,13 +383,21 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
     // 초당 생산량: 자동 장치 칸 아래쪽 테두리에 꼬리표. 칸 크기와 상관없이 같은 픽셀 크기. 내보내지 못하면 빨간 "멈춤"
     gr.cells.forEach((c, i) => {
       if (!c) return;
-      const st = res.cells[i], want: Res | null | undefined = c.kind === 'assembler' ? c.recipe : c.kind === 'void_out' ? c.res : c.kind === 'warp' ? st?.out?.res ?? analysisOf(g, c.design!).outRes : GEN_RES[c.kind];
+      if (c.kind === 'zone' && !c.design!.cells.some((x) => x)) return;
+      const st = res.cells[i];
+      // 구역: 결과를 이어 보냈으면 결과 꼬리표, 아니면 안에서 주로 만드는 것의 초당 생산량 (멈춤으로 보이지 않게)
+      const sending = c.kind === 'zone' && res.links.some((l) => l.from === i && !l.bad);
+      const made = c.kind === 'zone' && !sending ? mainProduct(c.design!, envOf(g)) : null;
+      const want: Res | null | undefined = c.kind === 'assembler' ? c.recipe : c.kind === 'void_out' ? c.res : c.kind === 'zone' ? made ?? st?.out?.res ?? analysisOf(g, c.design!).outRes : GEN_RES[c.kind];
       if (!want || isManual(c.kind)) return;
       // 순수 생성기는 내보내지 못해도 만드는 속도를 그대로 쓴다. 조립기 등은 실제로 내보내는 양
       const k = main ? surgeOf(g, i) : 1, gen = c.kind.startsWith('gen_');
-      const rate = gen ? (c.kind === 'gen_electron' ? g.stats.electron_production : g.stats.quark_production) * k : st?.out?.rate ?? 0, stop = !(rate > 1e-12);
+      const rate = gen ? (c.kind === 'gen_electron' ? g.stats.electron_production : g.stats.quark_production) * k : made ? res.cellFx[i]?.made[made] ?? 0 : st?.out?.rate ?? 0;
+      if (made && !(rate > 1e-12)) return;
+      const stop = !(rate > 1e-12);
       const u = 1 / cell, cx = (i % size) + 0.5, cy = Math.floor(i / size) + 0.965;
-      const label = stop ? '멈춤' : `${fmt(rate, store.settings.notation)}/초`, fh = 12 * u;
+      // 구역 꼬리표에는 결과물 기호도 쓴다 (`H 3.2e12/초`)
+      const label = stop ? '멈춤' : `${c.kind === 'zone' ? `${SYMBOL[want]} ` : ''}${fmt(rate, store.settings.notation)}/초`, fh = 12 * u;
       ctx.font = '700 100px "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif';
       const tw = (ctx.measureText(label).width / 100) * fh, dot = 3.5 * u, pad = 7 * u, gap = 5 * u, h = 18 * u;
       const w = pad * 2 + dot * 2 + gap + tw, x0 = cx - w / 2, color = RES_COLOR[want];
@@ -441,18 +465,42 @@ export function BoardView({ main, cell, margin, onSupply }: { main: boolean; cel
       for (const f of store.floats) {
         const t = Math.max(0, (now - f.born) / 900);
         ctx.globalAlpha = 1 - t * t;
-        text(f.text, (f.cell % size) + 0.5, Math.floor(f.cell / size) + 0.32 - t * 0.35, 0.24, f.color);
+        // 칸 크기와 상관없이 같은 픽셀 크기 (구역 화면은 칸이 크다)
+        text(f.text, (f.cell % size) + 0.5, Math.floor(f.cell / size) + 0.32 - t * 0.35, Math.min(0.24, 22 / cell), f.color);
         ctx.globalAlpha = 1;
       }
     }
-    for (const l of labels) badge(l.text, l.x, Math.max(-margin + 0.16, l.y), 0.16, l.warn ? '#ff8a94' : '#dbe9ff');
+    for (const l of labels) badge(l.text, l.x, Math.max(-margin + 0.16, l.y), store.zoneLevel ? 0.1 : 0.16, l.warn ? '#ff8a94' : '#dbe9ff');
+    if (main) expanding(ctx, now);
+  }
+
+  /** 확장 연출 (UI U5.7): 옛 판 자리가 판을 꽉 채운 데서 시작해 새 판까지 물러난다.
+   *  2 부터는 먼저 옛 판 둘레에 테두리가 그려지고 포트가 돋아난다. 그동안 시뮬레이션은 돈다 */
+  function expanding(ctx: CanvasRenderingContext2D, now: number) {
+    const box = boxRef.current!, t = now - store.expandAt, s = store.expandStage;
+    if (t >= EXPAND_SHOW || t < 0) { if (box.style.transform) box.style.transform = ''; return; }
+    const m = portMid(size), r = s === 1 ? { x: 2, w: 5 } : { x: m, w: 1 }, hold = s === 1 ? 0 : 800, run = 1000;
+    const e = Math.min(1, Math.max(0, (t - hold) / run)), ease = 1 - (1 - e) ** 3;
+    const k = (size / r.w) ** (1 - ease), M = margin * cell, off = M - k * (M + r.x * cell);
+    box.style.transformOrigin = '0 0';
+    box.style.transform = `translate(${off}px, ${off}px) scale(${k})`;
+    if (s === 1) return;
+    // 테두리 (0 ~ 0.4초) → 포트 (0.4 ~ 0.8초)
+    const a = Math.min(1, t / 400), b = Math.min(1, Math.max(0, (t - 400) / 400)), x0 = r.x, w = r.w;
+    ctx.strokeStyle = `rgba(150,200,255,${0.9 * a})`; ctx.lineWidth = 0.03 / k * size / 3;
+    ctx.beginPath(); ctx.roundRect(x0 - 0.04, x0 - 0.04, w + 0.08, w + 0.08, 0.08); ctx.stroke();
+    if (b > 0) {
+      ctx.fillStyle = `rgba(150,200,255,${b})`;
+      const tri = (cx: number, cy: number, dx: number, dy: number) => { const z = 0.08 * b; ctx.beginPath(); ctx.moveTo(cx + dx * z * 1.4, cy + dy * z * 1.4); ctx.lineTo(cx - dy * z, cy + dx * z); ctx.lineTo(cx + dy * z, cy - dx * z); ctx.closePath(); ctx.fill(); };
+      tri(x0 + w / 2, x0 - 0.05, 0, 1); tri(x0 + w / 2, x0 + w + 0.05, 0, -1); tri(x0 - 0.05, x0 + w / 2, 1, 0); tri(x0 + w + 0.05, x0 + w / 2, 1, 0);
+    }
   }
 
   return (
-    <div class="board" style={px({ width: span, height: span })} data-testid={main ? 'board' : 'inner-board'}>
+    <div ref={boxRef} class="board" style={px({ width: span, height: span })} data-testid="board" data-size={size} data-margin={margin} data-view={store.view.join('.')} onWheel={wheel}>
       <canvas ref={glRef} style={px({ width: span, height: span, cursor: store.tool === 'select' && !store.mode ? 'default' : 'crosshair' })}
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={() => { if (!drag.current) mouse.current = null; }}
-        onPointerCancel={() => { if (drag.current?.loose) drag.current.loose.held = false; drag.current = null; }} onDblClick={dbl} onContextMenu={(e) => e.preventDefault()} />
+        onPointerCancel={() => { if (drag.current?.loose) drag.current.loose.held = false; drag.current = null; }} onContextMenu={(e) => e.preventDefault()} />
       <canvas ref={txRef} class="text" style={px({ width: span, height: span })} />
     </div>
   );

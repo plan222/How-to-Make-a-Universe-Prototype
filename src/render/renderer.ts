@@ -5,12 +5,16 @@ export interface Tile {
   x: number; y: number; scale: number; icon: number; color: RGB; act: number;
   selected?: number; progress?: number;
   /** 클릭 가속 남은 비율 (0 이면 없음) */
-  surge?: number; kind: 0 | 1 | 2; phase?: number;
+  surge?: number; kind: 0 | 1 | 2 | 3; phase?: number;
+  /** 구역 썸네일의 채움: 1 조금 · 2 절반 · 3 가득 */
+  fill?: number;
   ports?: [number, number, number, number]; blocked?: number; dim?: number; old?: number; alpha?: number;
 }
 export interface Seg { ax: number; ay: number; bx: number; by: number; color: RGB; start: number; width: number; flow: number; alpha: number; dashed: number }
 export interface Scene {
   size: number; margin: number; time: number; grid: boolean;
+  /** 구역 격자 화면 */
+  zone?: boolean;
   hover: { x: number; y: number } | null;
   tiles: Tile[]; wires: Seg[]; items: Tile[];
 }
@@ -107,7 +111,7 @@ export class Renderer {
     const d = new Float32Array(list.length * TILE_F);
     list.forEach((t, i) => d.set([
       t.x, t.y, t.scale, t.icon, ...t.color, t.act, t.selected ?? 0, t.progress ?? 0, t.kind, t.phase ?? 0,
-      ...(t.ports ?? [0, 0, 0, 0]), t.blocked ?? 0, t.dim ?? 0, t.old ?? 0, t.alpha ?? 1, t.surge ?? 0, 0, 0, 0,
+      ...(t.ports ?? [0, 0, 0, 0]), t.blocked ?? 0, t.dim ?? 0, t.old ?? 0, t.alpha ?? 1, t.surge ?? 0, t.fill ?? 0, 0, 0,
     ], i * TILE_F));
     this.gl.useProgram(this.progs.tile);
     this.instances(this.vao.tile, d, list.length);
@@ -131,7 +135,7 @@ export class Renderer {
     for (const p of [tile, wire, grid]) { gl.useProgram(p); gl.uniform2f(this.u(p, 'uView'), view, view); gl.uniform1f(this.u(p, 'uTime'), s.time % 3600); }
     if (s.grid) {
       gl.useProgram(grid);
-      gl.uniform1f(this.u(grid, 'uSize'), s.size); gl.uniform1f(this.u(grid, 'uMargin'), s.margin);
+      gl.uniform1f(this.u(grid, 'uSize'), s.size); gl.uniform1f(this.u(grid, 'uMargin'), s.margin); gl.uniform1f(this.u(grid, 'uZone'), s.zone ? 1 : 0);
       gl.uniform4f(this.u(grid, 'uHover'), s.hover?.x ?? 0, s.hover?.y ?? 0, s.hover ? 1 : 0, 0);
       gl.bindVertexArray(this.vao.quad); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }

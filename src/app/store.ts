@@ -6,11 +6,11 @@ import * as E from '../core/edit';
 import { fmt, type Notation } from '../core/format';
 import { newGame, tick, type Game } from '../core/game';
 import { deserialize, serialize } from '../core/save';
-import { NODE, canDemolish, levelOf, maxTier } from '../core/tree';
+import { NODE, canDemolish, levelOf } from '../core/tree';
 import { SCENARIOS } from './scenarios';
 
 export type Tool = 'select' | 'place' | 'wire' | 'demolish';
-export type Screen = null | 'tree' | 'elements' | 'settings' | 'star' | 'ending' | 'blueprints';
+export type Screen = null | 'tree' | 'elements' | 'settings' | 'star' | 'ending';
 export interface Dialog {
   title: string; body?: string; input?: string;
   ok: string; cancel?: string; danger?: boolean;
@@ -33,8 +33,11 @@ function loadSettings(): Settings {
   try { return { ...base, ...JSON.parse(read(SETTINGS_KEY) ?? '{}') }; } catch { return base; }
 }
 
-/** 팝업 버튼으로 들어가는 상태. 다음에 누르는 칸이 대상이다 */
-export type Mode = { kind: 'link'; from: number[] } | { kind: 'move'; cell: number; cells?: number[] };
+/** 팝업 버튼으로 들어가는 상태. 다음에 누르는 칸이 대상이다. zone 은 구역 복사 (UI U5.6) */
+export type Mode = { kind: 'link'; from: number[] } | { kind: 'move'; cell: number; cells?: number[] } | { kind: 'zone'; src: Device; from: number };
+
+/** 확장 연출 시간 · 입력을 잠그는 시간 (ms, UI U5.7) */
+export const EXPAND_SHOW = 1800, EXPAND_LOCK = 1500;
 
 /** 카드가 뜬 뒤 닫기 입력을 받지 않는 시간 · 연출 전체 시간 (ms) */
 export const FOUND_LOCK = 600, FOUND_SHOW = 1600;
@@ -49,17 +52,20 @@ export class Store {
   keepPlacing = false;
   clip: E.Clip | null = null;
   pasting = false;
-  open: E.Place | null = null;
-  main = E.mainPlace();
+  /** 보고 있는 구역 경로. 비면 판 전체 (UI U5.6) */
+  view: number[] = [];
   sel: number[] = [];
-  /** 기본 장치 카드마다 고른 종류(장치 이름, 공간 왜곡 장치는 단계) */
-  cardPick: Record<string, string | number> = {};
+  /** 1단 화면에서 마우스를 올린 칸 (좌표 경로 끝에 붙는다) */
+  hoverCell = -1;
+  /** 마지막 확장 연출: 시각(performance.now)과 단계 */
+  expandAt = -1e9;
+  expandStage = 0;
+  /** 기본 장치 카드마다 고른 종류 */
+  cardPick: Record<string, string> = {};
   showWires = this.settings.showWires;
   screen: Screen = null;
   /** 항성 상세를 연 칸 */
   starCell = 0;
-  /** 청사진 선택 화면이 바꿀 공간 왜곡 장치 */
-  bpTarget: { place: E.Place; cell: number } | null = null;
   dialog: Dialog | null = null;
   toasts: Toast[] = [];
   /** 첫 발견 카드 줄. 맨 앞이 지금 보이는 카드 (UI 8.1) */
@@ -91,7 +97,7 @@ export class Store {
     }
     const text = read(SAVE_KEY);
     if (!text) return newGame();
-    try { return deserialize(text); } catch (e) {
+    try { const g = deserialize(text); this.view = g.view; return g; } catch (e) {
       console.warn('저장을 읽지 못했습니다', e);
       try { localStorage.setItem(`${SAVE_KEY}:broken`, text); } catch { /* 보관하지 못해도 새로 시작은 된다 */ }
       setTimeout(() => this.toast('저장을 읽지 못해 새로 시작합니다. 이전 저장은 따로 보관했습니다', 'warn'));
@@ -100,7 +106,7 @@ export class Store {
   }
   save() {
     if (scenario || this.resetting) return;
-    try { localStorage.setItem(SAVE_KEY, serialize(this.game)); this.saveError = false; } catch {
+    try { localStorage.setItem(SAVE_KEY, serialize(this.game, this.view)); this.saveError = false; } catch {
       if (!this.saveError) this.toast('저장하지 못했습니다. 브라우저 저장 공간을 확인해 주세요', 'warn');
       this.saveError = true;
     }
@@ -137,8 +143,8 @@ export class Store {
       else if (e.type === 'boost') this.floats.push({ cell: e.cell, text: `−${Math.round(e.amount * 100) / 100}초`, born: performance.now(), color: '#9fd0ff' });
       else if (e.type === 'surge') this.floats.push({ cell: e.cell, text: `×${e.mult} · ${e.seconds}초`, born: performance.now(), color: '#ffc861' });
       else if (e.type === 'voidFull') this.toast('공허주머니가 가득 찼다', 'warn');
-      else if (e.type === 'outdated') this.toast(`${e.name}: 구버전 ${fmt(e.count)}개`);
-      else if (e.type === 'ending') { this.closeAll(); this.screen = 'ending'; this.save(); }
+      else if (e.type === 'expand') this.expanded(e.stage);
+      else if (e.type === 'ending') { this.screen = 'ending'; this.save(); }
     }
   }
 
@@ -166,7 +172,7 @@ export class Store {
     this.notify();
   }
 
-  get place(): E.Place { return this.open ?? this.main; }
+  get place(): E.Place { return { path: this.view }; }
   setMode(m: Mode | null) { this.mode = m; this.tool = 'select'; this.placing = null; this.pasting = false; this.notify(); }
   /** 이을 곳을 눌렀다. 실패하면 이유를 알리고 그대로 기다린다 */
   linkTo(to: number, prefer = -1) {
@@ -182,85 +188,49 @@ export class Store {
   isManualGen(i: number) { const d = i >= 0 ? E.gridAt(this.game, this.place).cells[i] : null; return !!d && isManualGen(d.kind); }
   fail(f: E.Fail | null) { if (f) this.toast(E.FAIL_TEXT[f], 'warn'); }
 
-  // ── 펼침 창 ──
-  openCell(i: number) {
-    this.mode = null;
-    const base = this.open;
-    this.open = base ? { ...base, path: [...base.path, i], dirty: [...base.dirty, false] } : { root: 'main', path: [i], dirty: [false] };
-    this.sel = [];
-    this.checkPlacing();
-    this.notify();
-  }
-  openBlueprint(id: number) {
-    this.closeAll();
-    const b = E.bpOf(this.game, id)!;
-    this.open = { root: { bp: id, draft: b.design }, path: [], dirty: [false] };
-    this.sel = []; this.checkPlacing();
-    this.notify();
-  }
-  /** n 겹만 남기고 닫는다. 닫는 겹은 청사진에 반영한다 */
-  closeTo(n: number) {
-    const p = this.open;
-    this.mode = null;
-    if (!p) return;
-    const old = E.commit(this.game, p, n);
-    const cut = E.layers(p) - n;
-    this.open = n <= 0 ? null : { root: p.root, path: p.path.slice(0, p.path.length - cut), dirty: p.dirty.slice(0, n) };
-    this.sel = [];
-    this.askReplace(old);
-    this.notify();
-  }
-  closeAll() { this.closeTo(0); }
-  /** 편집 완료: 맨 안쪽 창을 닫는다. 청사진과 이어지지 않은 장치를 고쳤으면 청사진으로 저장할지 묻는다 */
-  finishEdit(n = this.open ? E.layers(this.open) - 1 : 0) {
-    const p = this.open;
-    if (!p) return;
-    const k = E.layers(p) - 1, d = E.gridAt(this.game, p);
-    if (p.root !== 'main' || E.linkedBp(this.game, p, k) !== undefined || !p.dirty[k] || !d.cells.some((c) => c)) { this.closeTo(n); return; }
-    const name = E.defaultName(this.game, d as never);
-    this.dialog = {
-      title: '청사진으로 저장하시겠습니까?', body: '저장하면 다른 공간 왜곡 장치에서 ‘청사진 선택’으로 같은 설계를 쓸 수 있습니다.',
-      input: name, ok: '저장', cancel: '저장 안 함',
-      onOk: (t) => { E.saveBlueprint(this.game, p, t.trim() || name); this.toast('청사진에 저장했다'); this.closeTo(n); },
-      onCancel: () => this.closeTo(n),
-    };
-    this.notify();
-  }
-  openBlueprints(place: E.Place, cell: number) { this.bpTarget = { place, cell }; this.screen = 'blueprints'; this.notify(); }
-  private checkPlacing() {
+  // ── 단 보기 (UI U5.6) ──
+  /** 구역 격자 화면인가 */
+  get zoneLevel() { return !E.isCellLevel(this.game, this.place); }
+  /** 확장 연출 중에는 입력을 받지 않는다 (시뮬레이션은 돈다) */
+  get locked() { return performance.now() - this.expandAt < EXPAND_LOCK; }
+  private go(view: number[]) {
+    this.view = view; this.sel = []; this.mode = null; this.pasting = false; this.hoverCell = -1;
     if (this.placing && !this.usable(this.placing)) { this.placing = null; this.tool = 'select'; }
+    this.notify();
   }
-  usable(d: Device) {
-    const tier = E.gridAt(this.game, this.place).tier;
-    return E.canUse(this.game, d) && (tier === undefined || (!d.kind.startsWith('manual') && (d.design?.tier ?? 0) < tier));
+  /** 구역을 눌러 한 단 아래로 */
+  enter(i: number) {
+    const c = E.gridAt(this.game, this.place).cells[i];
+    if (!this.zoneLevel || c?.kind === 'star') return;
+    this.go([...this.view, i]);
   }
-  askReplace(ids: number[]) {
-    const id = ids[ids.length - 1];
-    if (id === undefined) return;
-    const g = this.game, b = E.bpOf(g, id)!, { old } = E.countPlaced(g, id);
-    const cost = E.upgradeCost(g, E.allCells(g), id);
-    this.dialog = {
-      title: `판에 구버전 ${fmt(old, this.settings.notation)}개가 있습니다`,
-      body: `“${b.name}” 의 설계가 바뀌었습니다. 지금 전부 교체하면 ${this.money(cost)}.`,
-      ok: '지금 전부 교체', cancel: '나중에', onOk: () => this.replaceAll(id),
-    };
+  /** 경로의 그 깊이로 올라간다. 0 이면 판 전체 */
+  up(depth = this.view.length - 1) { if (depth >= 0 && depth < this.view.length) this.go(this.view.slice(0, depth)); }
+  /** 같은 단의 옆 구역으로 (W A S D) */
+  side(dx: number, dy: number) {
+    if (!this.view.length) return;
+    const parent = E.gridAt(this.game, this.place, this.view.length - 1), n = parent.size, i = this.view[this.view.length - 1];
+    const x = (i % n) + dx, y = Math.floor(i / n) + dy;
+    if (x < 0 || y < 0 || x >= n || y >= n || parent.cells[y * n + x]?.kind === 'star') return;
+    this.go([...this.view.slice(0, -1), y * n + x]);
   }
+  private expanded(stage: number) {
+    this.expandAt = performance.now(); this.expandStage = stage;
+    this.screen = null;
+    this.go([]);
+  }
+  usable(d: Device) { return E.canUse(this.game, d) && !E.fitFail(this.game, this.place, d); }
   money(cost: number) {
     const n = this.settings.notation;
     return cost > 0 ? `에너지 ${fmt(cost, n)} 을 냅니다` : cost < 0 ? `에너지 ${fmt(-cost, n)} 을 돌려받습니다` : '에너지가 들지 않습니다';
-  }
-  replaceAll(id: number) {
-    const f = E.upgrade(this.game, E.allCells(this.game), id);
-    if (f) this.fail(f); else this.toast('구버전을 모두 교체했다');
-    this.notify();
   }
   escape() {
     if (this.dialog) this.dialog = null;
     else if (this.screen) { if (this.screen !== 'ending') this.screen = null; }
     else if (this.mode) this.mode = null;
     else if (this.pasting || this.tool !== 'select') { this.setTool('select'); return; }
-    else if (this.open) { this.finishEdit(); return; }
-    else this.sel = [];
+    else if (this.sel.length) this.sel = [];
+    else if (this.view.length) { this.up(); return; }
     this.notify();
   }
 
@@ -268,7 +238,7 @@ export class Store {
   has(id: string) { return levelOf(this.game.levels, id) > 0; }
   get showPalette() { return this.has('manual_quark_generator'); }
   get canDemolish() { return canDemolish(this.game.levels); }
-  get tier() { return maxTier(this.game.levels); }
+  get stage() { return this.game.stage; }
 }
 
 export const store = new Store();
@@ -280,7 +250,7 @@ export function useStore(): Store {
   useEffect(() => store.subscribe(() => force(0)), []);
   return store;
 }
-export const deviceName = (d: Device) => (d.kind === 'warp' ? `${E.bpOf(store.game, d.bp)?.name ?? KIND_NAME.warp}` : KIND_NAME[d.kind as BasicKind]);
+export const deviceName = (d: Device) => (d.kind === 'zone' ? E.zoneName(store.game, d) : KIND_NAME[d.kind as BasicKind]);
 
 /** 게임 루프. 다른 탭에 가 있어도 켜져 있는 동안은 돈다. 꺼 둔 시간은 세지 않는다 */
 export function startLoop() {

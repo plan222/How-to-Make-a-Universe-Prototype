@@ -1,9 +1,8 @@
 // 게임 상태 → 그릴 것. 상태를 바꾸지 않는다.
-import type { GridResult, LinkStatus } from '../core/analysis';
+import { analyze, type Analysis, type GridResult, type LinkStatus } from '../core/analysis';
 import { BASIC_STORAGE_CAP, isManual, type Res } from '../core/data';
-import { RESULT, designId, links, outSide, portMid, portSide, supplyPort, type Grid } from '../core/design';
-import { isOutdated } from '../core/edit';
-import { makeTime, storeTotal, type Game, type Loose } from '../core/game';
+import { RESULT, deviceCount, isEmptyZone, links, outSide, portMid, portSide, supplyPort, zoneCells, type Design, type Grid } from '../core/design';
+import { envOf, makeTime, storeTotal, type Game, type Loose } from '../core/game';
 import { RES_COLOR, deviceLook, resIcon, rgb } from '../render/colors';
 import { portsOf } from '../render/icons';
 import type { Seg, Tile } from '../render/renderer';
@@ -24,17 +23,22 @@ export const slotPos = (i: number) => ({ x: 0.32 + i * 0.18, y: 0.3, s: 0.17 });
 export const stockPos = (i: number) => ({ x: 0.29 + i * 0.2, y: 0.5, s: 0.12 });
 export const stockKinds = (stock: Res[]) => [...new Set(stock)].slice(0, 3).map((r) => [r, stock.filter((x) => x === r).length] as const);
 
-/** 판이 바뀌거나 청사진이 바뀔 때만 다시 센다 */
-const oldCache = new WeakMap<Grid, { key: string; set: Set<number> }>();
-export function outdatedCells(g: Game, grid: Grid): Set<number> {
-  const key = g.blueprints.map((b) => `${b.id}:${designId(b.design)}`).join();
-  let hit = oldCache.get(grid);
-  if (!hit || hit.key !== key) {
-    const set = new Set<number>();
-    grid.cells.forEach((c, i) => { if (c?.design && isOutdated(g, c)) set.add(i); });
-    oldCache.set(grid, (hit = { key, set }));
+/** 구역 썸네일의 채움: 안에 놓인 장치 수 ÷ 그 구역의 칸 수 (UI U5.6). 0 빈 구역 · 1 조금 · 2 절반 · 3 가득 */
+export function fillLevel(d: Design): number {
+  const k = deviceCount(d) / zoneCells(d.tier);
+  return k <= 0 ? 0 : k < 0.3 ? 1 : k < 0.8 ? 2 : 3;
+}
+const BLOCKED = ['noOutput', 'noRecipe', 'noRes', 'blocked', 'voidFull'];
+const innerCache = new WeakMap<Analysis, boolean>();
+/** 안쪽 어딘가에 막힌 장치가 있는가 */
+function innerBlocked(d: Design, g: Game): boolean {
+  const a = analyze(d, envOf(g));
+  let hit = innerCache.get(a);
+  if (hit === undefined) {
+    hit = d.cells.some((c, i) => c && (c.kind === 'zone' ? !isEmptyZone(c) && innerBlocked(c.design!, g) : !isManual(c.kind) && BLOCKED.includes(a.grid.cells[i]?.reason ?? 'ok')));
+    innerCache.set(a, hit);
   }
-  return hit.set;
+  return hit;
 }
 
 /** 조립기 홈 · 쌓인 낱개의 막힘까지 본 상태 */
@@ -46,10 +50,20 @@ export function isBlocked(g: Game, r: GridResult, grid: Grid, i: number, main: b
 }
 
 export function buildTiles(g: Game, grid: Grid, r: GridResult, main: boolean, margin: number, sel: Set<number>): Tile[] {
-  const old = outdatedCells(g, grid), tiles: Tile[] = [];
+  const tiles: Tile[] = [];
   grid.cells.forEach((d, i) => {
-    if (!d) return;
-    const s = r.cells[i], look = deviceLook(d, s?.out?.res ?? null), rt = main ? g.rt[i] : null;
+    if (!d || isEmptyZone(d)) return;
+    const s = r.cells[i], rt = main ? g.rt[i] : null;
+    if (d.kind === 'zone') {
+      const out = analyze(d.design!, envOf(g)).outRes, look = deviceLook(d, out);
+      tiles.push({
+        x: (i % grid.size) + 0.5 + margin, y: Math.floor(i / grid.size) + 0.5 + margin, scale: 1, icon: look.icon, color: rgb(look.color), kind: 3, fill: fillLevel(d.design!),
+        act: Math.min(1, Math.max(0.5, (s?.act ?? 0) ** 0.5)), selected: sel.has(i) ? 1 : 0, phase: (i * 1.7) % 6.28, ports: portsOf(d),
+        blocked: innerBlocked(d.design!, g) || (s && BLOCKED.includes(s.reason)) ? 1 : 0,
+      });
+      return;
+    }
+    const look = deviceLook(d, s?.out?.res ?? null);
     const manual = isManual(d.kind);
     const making = rt && rt.making >= 0;
     tiles.push({
@@ -58,7 +72,7 @@ export function buildTiles(g: Game, grid: Grid, r: GridResult, main: boolean, ma
       selected: sel.has(i) ? 1 : 0, kind: manual ? 1 : 0, phase: (i * 1.7) % 6.28, ports: portsOf(d),
       progress: making ? Math.min(1, rt.making / makeTime(g, d.kind)) : d.kind === 'star' && rt ? Math.min(1, rt.star / 1e57) : 0,
       surge: rt && rt.surge > 0 && g.stats.auto_click > 0 ? Math.min(1, rt.surge / g.stats.auto_click) : 0,
-      blocked: isBlocked(g, r, grid, i, main) && !sel.has(i) ? 1 : 0, dim: s?.reason === 'short' ? 1 : 0, old: old.has(i) ? 1 : 0,
+      blocked: isBlocked(g, r, grid, i, main) && !sel.has(i) ? 1 : 0, dim: s?.reason === 'short' ? 1 : 0,
     });
   });
   return tiles;

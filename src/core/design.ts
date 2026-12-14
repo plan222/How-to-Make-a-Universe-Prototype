@@ -1,4 +1,4 @@
-import { PRICE, WARP_PRICE, isManual, type Kind, type Res } from './data';
+import { PRICE, zoneSize, type Kind, type Res } from './data';
 
 /** 변: 0 북 · 1 동 · 2 남 · 3 서 */
 export type Side = 0 | 1 | 2 | 3;
@@ -10,8 +10,10 @@ export interface Device {
   readonly recipe?: Res;
   /** 공허주머니 출구가 꺼낼 자원 */
   readonly res?: Res;
+  /** 구역 안의 배치 */
   readonly design?: Design;
-  readonly bp?: number;
+  /** 구역에 붙인 이름. 없으면 결과물로 짓는다 */
+  readonly name?: string;
 }
 export interface Wire { readonly from: number; readonly to: number; readonly port: number }
 export interface Grid {
@@ -21,7 +23,7 @@ export interface Grid {
   readonly tier?: number;
   readonly supply?: readonly (Res | null)[];
 }
-/** 공간 왜곡 장치 안의 배치. intern 을 거쳐 내용이 같으면 같은 객체다 */
+/** 구역 안의 배치. tier 는 N단 구역의 N. intern 을 거쳐 내용이 같으면 같은 객체다 */
 export interface Design extends Grid { readonly tier: number; readonly supply: readonly (Res | null)[] }
 
 export const RESULT = -1;
@@ -38,7 +40,7 @@ export function inPorts(d: Device): number[] {
   switch (d.kind) {
     case 'manual_assembler': case 'assembler': return [0, 1, 2];
     case 'void_in': case 'storage': case 'manual_storage': case 'star': return [2];
-    case 'warp': return [0, 1, 2].filter((p) => d.design!.supply[p]);
+    case 'zone': return [0, 1, 2].filter((p) => d.design!.supply[p]);
     default: return [];
   }
 }
@@ -53,7 +55,7 @@ export const designId = (d: Design) => ids.get(d)!;
 export function intern(d: Design): Design {
   if (ids.has(d)) return d;
   const key = JSON.stringify([d.tier, d.size, d.supply, d.wires.map((w) => [w.from, w.to, w.port]),
-    d.cells.map((c) => c && [c.kind, c.rot, c.recipe ?? 0, c.res ?? 0, c.bp ?? 0, c.design ? designId(intern(c.design)) : 0])]);
+    d.cells.map((c) => c && [c.kind, c.rot, c.recipe ?? 0, c.res ?? 0, c.name ?? 0, c.design ? designId(intern(c.design)) : 0])]);
   const hit = pool.get(key);
   if (hit) return hit;
   const made: Design = { tier: d.tier, size: d.size, supply: d.supply, wires: d.wires, cells: d.cells.map((c) => (c?.design ? { ...c, design: intern(c.design) } : c)) };
@@ -61,8 +63,14 @@ export function intern(d: Design): Design {
   pool.set(key, made);
   return made;
 }
-export const emptyDesign = (tier: number, size: number): Design =>
-  intern({ tier, size, cells: Array(size * size).fill(null), wires: [], supply: [null, null, null] });
+export const emptyDesign = (tier: number): Design => {
+  const size = zoneSize(tier);
+  return intern({ tier, size, cells: Array(size * size).fill(null), wires: [], supply: [null, null, null] });
+};
+/** 빈 구역 하나 */
+export const emptyZone = (tier: number): Device => ({ kind: 'zone', rot: 0, design: emptyDesign(tier) });
+/** 안에 아무것도 없는 구역 (빈 칸과 같다) */
+export const isEmptyZone = (d: Device | null | undefined) => !d || (d.kind === 'zone' && !d.design!.cells.some((c) => c));
 export const emptyGrid = (size: number): Grid => ({ size, cells: Array(size * size).fill(null), wires: [] });
 
 /** 설계마다 한 번만 계산하는 함수 */
@@ -75,9 +83,18 @@ export function memoDesign<T>(fn: (d: Design) => T): (d: Design) => T {
   };
 }
 
-export const designPrice = memoDesign((d): number => d.tier * WARP_PRICE + d.cells.reduce((s, c) => s + (c ? price(c) : 0), 0));
+/** 구역 값 = 안의 장치 가격 합. 구역 자체 가격은 없다 (NUMBERS 5.2) */
+export const designPrice = memoDesign((d): number => d.cells.reduce((s, c) => s + (c ? price(c) : 0), 0));
 export function price(d: Device): number {
-  return d.kind === 'warp' ? designPrice(d.design!) : PRICE[d.kind];
+  return d.kind === 'zone' ? designPrice(d.design!) : PRICE[d.kind];
+}
+/** 안에 든 장치 수 (썸네일의 채움) */
+export const deviceCount = memoDesign((d): number => d.cells.reduce((s, c) => s + (!c ? 0 : c.design ? deviceCount(c.design) : 1), 0));
+/** N단 구역에 들어가는 칸 수 */
+export function zoneCells(tier: number): number {
+  let n = 1;
+  for (let t = 1; t <= tier; t++) n *= zoneSize(t) ** 2;
+  return n;
 }
 const containsIn = (kind: Kind) => {
   const f: (d: Design) => boolean = memoDesign((d) => d.cells.some((c) => c && (c.kind === kind || (c.design ? f(c.design) : false))));
@@ -88,11 +105,6 @@ const starIn = containsIn('star');
 export const hasStorage = (d: Device) => d.kind === 'storage' || d.kind === 'manual_storage' || (!!d.design && storageIn(d.design));
 export const hasStar = (d: Device) => d.kind === 'star' || (!!d.design && starIn(d.design));
 
-/** 이 격자에 넣을 수 있는 장치인가 (PRD 6.0). 단계가 엄격히 줄어드니 순환도 생기지 않는다 */
-export function fits(grid: Grid, d: Device): boolean {
-  if (grid.tier === undefined) return true;
-  return !isManual(d.kind) && (d.kind !== 'warp' || d.design!.tier < grid.tier);
-}
 
 // ── 연결 ──────────────────────────────────────────
 export interface Link extends Wire { readonly auto: boolean }
@@ -149,22 +161,3 @@ export function links(g: Grid): Link[] {
   linkCache.set(g, all);
   return all;
 }
-
-// ── 내부 확장 (ROADMAP A9) ──────────────────────────
-export function expandDesign(root: Design, size: number): Design {
-  let d = root;
-  while (d.size < size) d = expandOnce(d);
-  return d;
-}
-const expandOnce = memoDesign((d): Design => {
-  const n = d.size, m = n + 1, off = n % 2 === 0 ? 1 : 0;
-  const move = (i: number) => (i < 0 ? i : (Math.floor(i / n) + off) * m + (i % n) + off);
-  const cells: (Device | null)[] = Array(m * m).fill(null);
-  d.cells.forEach((c, i) => { if (c) cells[move(i)] = c.design ? { ...c, design: expandOnce(c.design) } : c; });
-  const wires = d.wires.map((w) => ({ ...w, from: move(w.from), to: move(w.to) }));
-  // 테두리와 맞닿아 이어졌던 것은 선으로 남긴다. 여전히 맞닿아 있으면 links 가 하나만 쓴다
-  const next: Design = { tier: d.tier, size: m, supply: d.supply, cells, wires };
-  const had = new Set(links(next).map((l) => `${l.from},${l.to}`));
-  const extra = links(d).filter((l) => l.auto).map((l) => ({ from: move(l.from), to: move(l.to), port: l.port })).filter((w) => !had.has(`${w.from},${w.to}`));
-  return intern({ ...next, wires: [...wires, ...extra] });
-});

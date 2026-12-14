@@ -277,3 +277,26 @@ small { color: var(--dim); }
 /* 건너뛰기 · 도감에서 다시 보기: 연출 없이 완성된 모습 */
 .found-shade.skip, .found-shade.skip * { animation-duration: 0s !important; animation-delay: 0s !important; }
 .found-shade.skip .glow { animation: none; }
+
+/* 단 보기 · 구역 (UI U5.6) */
+.field { overflow: hidden; }
+.dialog p { white-space: pre-line; }
+.where { padding-right: 10px; }
+.path { display: flex; align-items: center; gap: 2px; font-size: 14px; }
+.path span { display: inline-flex; align-items: center; }
+.path i { font-style: normal; color: var(--dim); padding: 0 3px; }
+.path button { border: 0; background: none; padding: 3px 6px; border-radius: 6px; font-weight: 600; color: #a9c4f2; }
+.path button.on { color: #fff; background: rgba(120, 170, 255, .16); }
+.path button:not(:disabled):hover { background: rgba(120, 170, 255, .22); }
+.path .back { font-size: 16px; margin-right: 4px; }
+.path em { font-style: normal; color: var(--dim); margin-left: 6px; font-variant-numeric: tabular-nums; }
+.zone-bar { position: absolute; z-index: 12; display: grid; align-content: center; gap: 2px; font-size: 13px; }
+.zone-bar .sum { border-top: 0; padding: 2px 12px; }
+.zone-bar .sum b { display: inline-flex; align-items: baseline; gap: 6px; margin-right: 6px; }
+.zone-bar .sum b small { color: var(--dim); font-weight: 500; font-size: 12px; }
+.zone-bar .sum button { padding: 2px 10px; font-size: 12.5px; }
+.zone-bar .warns { height: 20px; padding: 0 12px; }
+.picker { position: absolute; z-index: 30; transform: translate(-50%, -50%); width: 320px; padding: 12px; display: grid; gap: 8px; }
+.zone-note { color: var(--dim); font-size: 12px; line-height: 1.5; }
+.popup h4 .name { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; cursor: text; }
+.popup h4 .name:hover { text-decoration: underline dotted; }

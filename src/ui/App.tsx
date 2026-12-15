@@ -3,7 +3,7 @@ import * as E from '../core/edit';
 import { store, useStore } from '../app/store';
 import { BoardView } from './BoardView';
 import { GuideBar, Palette, Toolbar, TopBar, firstCard, pressCard } from './hud';
-import { useLayout } from './layout';
+import { useLayout, type Layout } from './layout';
 import { Popup } from './Popup';
 import { TreeScreen } from './TreeScreen';
 import { ZoneBar } from './ZoneBar';
@@ -60,6 +60,20 @@ function onKey(e: KeyboardEvent) {
   }
 }
 
+/** 전환이 시작되는 점: 들어가면 누른 구역 자리, 나오면 떠난 구역 자리, 옆으로 가면 그쪽 */
+function zoomStyle(z: ReturnType<typeof useStore>['zoom']): Record<string, string> {
+  if (!z) return {};
+  if (z.kind === 'side') return { '--dx': `${z.x * 30}%`, '--dy': `${z.y * 30}%` };
+  return { transformOrigin: `${z.x * 100}% ${z.y * 100}%` };
+}
+
+/** 옆 구역 화살표 자리: 판 둘레 여백 안, 테두리 포트 화살표 옆 (위 · 아래는 왼쪽으로, 왼쪽 · 오른쪽은 아래로 비킨다) */
+function sideAt(l: Layout, dx: number, dy: number) {
+  const cx = l.x + l.span / 2, cy = l.y + l.span / 2, edge = 6;
+  if (dy) return { left: cx - 64 - 16, top: dy < 0 ? l.y + edge : l.y + l.span - 32 - edge };
+  return { left: dx < 0 ? l.x + edge : l.x + l.span - 32 - edge, top: cy + 56 - 16 };
+}
+
 export function App() {
   const s = useStore(), zone = s.view.length > 0, size = E.gridAt(s.game, s.place).size, l = useLayout(size, zone);
   const [port, setPort] = useState<number | null>(null);
@@ -72,7 +86,10 @@ export function App() {
   }, []);
   return (
     <main>
-      <div class="field" style={px({ left: l.x, top: l.y, width: l.span, height: l.span })}><BoardView key={`${key}|${size}|${l.cell}`} cell={l.cell} margin={l.margin} onSupply={setPort} /></div>
+      <div key={`z${s.zoom?.n ?? 0}`} class={`field ${s.zoom ? `zoom-${s.zoom.kind}` : ''}`} style={{ ...px({ left: l.x, top: l.y, width: l.span, height: l.span }), ...zoomStyle(s.zoom) }}><BoardView key={`${key}|${size}|${l.cell}`} cell={l.cell} margin={l.margin} onSupply={setPort} /></div>
+      {zone && ([[-1, 0, '←', 'A'], [1, 0, '→', 'D'], [0, -1, '↑', 'W'], [0, 1, '↓', 'S']] as const).map(([dx, dy, t, k]) => (
+        <button key={k} class="side-nav" data-side={k} disabled={!s.canSide(dx, dy)} title={`옆 구역으로 (${k})`} aria-label={`옆 구역으로 ${t}`} onClick={() => s.side(dx, dy)}
+          style={px(sideAt(l, dx, dy))}>{t}</button>))}
       {!s.screen && port === null && <Popup x={l.x + l.margin * l.cell} y={l.y + l.margin * l.cell} cell={l.cell} />}
       {zone && <ZoneBar l={l} port={port} setPort={setPort} />}
       <TopBar />

@@ -33,6 +33,8 @@ async function drag(page: Page, a: [number, number], b: [number, number]) {
 /** 확장 연출(입력 잠김 1.5초)이 끝날 때까지 */
 const expanded = (page: Page) => page.waitForTimeout(1900);
 const view = (page: Page) => page.evaluate(() => (window as any).store.view.join('.'));
+/** 단을 오르내리는 0.3초 전환이 끝날 때까지 */
+const moved = (page: Page) => page.waitForTimeout(400);
 const game = <T,>(page: Page, f: (g: any) => T) => page.evaluate(`(${f})(window.store.game)`) as Promise<T>;
 
 test('초반 시나리오: 새 게임을 안내대로 끝까지 따라간다', async ({ page }) => {
@@ -170,7 +172,7 @@ test('구간 2: 팝업에서 잇고 끊고, 트리에서 고정한다', async ({
 test('구역 안에서 여러 장치를 버튼으로 결과에 잇고, 공급 자원을 고르고, 옆 구역으로 간다', async ({ page }) => {
   await open(page, 'zone2');
   // 빈 구역 A1 을 누르면 그 안으로
-  await click(page, 0.5, 0.5);
+  await click(page, 0.5, 0.5); await moved(page);
   expect(await view(page)).toBe('0');
   await expect(page.getByTestId('where')).toContainText('A1');
   await page.locator('[data-kind=gen_up]').click(); await fillDrag(page, [0.5, 0.5], [1.5, 0.5]); await page.keyboard.press('Escape');
@@ -244,10 +246,10 @@ test('구간 4: 공간 확장 2 → 판 전체 복사 → 구역 안에서 결�
   expect(await game(page, (g) => g.main.cells.filter((c: any) => c?.kind === 'zone').length)).toBe(9);
   await expect(guide).toContainText('결과로 이어 보자');
   // B2 안에서 수소 조립기를 결과로 잇는다
-  await click(page, 1.5, 1.5);
+  await click(page, 1.5, 1.5); await moved(page);
   await expect(page.getByTestId('board')).toHaveAttribute('data-size', '10');
   await page.keyboard.press('c'); await drag(page, [5.5, 0.5], [10.42, 5]);
-  await page.keyboard.press('v'); await page.keyboard.press('Escape');
+  await page.keyboard.press('v'); await page.keyboard.press('Escape'); await moved(page);
   expect(await view(page)).toBe('');
   await expect(guide).toHaveCount(0);
   // 구역 복사: 고친 B2 를 A1 에 붙인다 (값이 같아 차액 0)

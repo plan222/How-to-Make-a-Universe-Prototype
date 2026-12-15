@@ -193,7 +193,10 @@ export class Store {
   get zoneLevel() { return !E.isCellLevel(this.game, this.place); }
   /** 확장 연출 중에는 입력을 받지 않는다 (시뮬레이션은 돈다) */
   get locked() { return performance.now() - this.expandAt < EXPAND_LOCK; }
-  private go(view: number[]) {
+  /** 단을 오르내릴 때의 0.3초 전환: 들어가면 누른 구역에서 커지고, 나오면 그 구역으로 줄어든다. side 는 옆으로 밀린다 (UI U5.6) */
+  zoom: { kind: 'in' | 'out' | 'side'; x: number; y: number; n: number } | null = null;
+  private go(view: number[], zoom: Store['zoom'] = null) {
+    this.zoom = zoom ? { ...zoom, n: (this.zoom?.n ?? 0) + 1 } : null;
     this.view = view; this.sel = []; this.mode = null; this.pasting = false; this.hoverCell = -1;
     if (this.placing && !this.usable(this.placing)) { this.placing = null; this.tool = 'select'; }
     this.notify();
@@ -202,17 +205,29 @@ export class Store {
   enter(i: number) {
     const c = E.gridAt(this.game, this.place).cells[i];
     if (!this.zoneLevel || c?.kind === 'star') return;
-    this.go([...this.view, i]);
+    this.go([...this.view, i], { kind: 'in', ...this.cellFrac(this.view.length, i), n: 0 });
   }
   /** 경로의 그 깊이로 올라간다. 0 이면 판 전체 */
-  up(depth = this.view.length - 1) { if (depth >= 0 && depth < this.view.length) this.go(this.view.slice(0, depth)); }
-  /** 같은 단의 옆 구역으로 (W A S D) */
-  side(dx: number, dy: number) {
-    if (!this.view.length) return;
+  up(depth = this.view.length - 1) {
+    if (depth >= 0 && depth < this.view.length) this.go(this.view.slice(0, depth), { kind: 'out', ...this.cellFrac(depth, this.view[depth]), n: 0 });
+  }
+  /** 그 깊이 격자에서 칸 i 의 가운데 (판 한 변을 1 로) */
+  private cellFrac(depth: number, i: number) {
+    const n = E.gridAt(this.game, this.place, depth).size;
+    return { x: ((i % n) + 0.5) / n, y: (Math.floor(i / n) + 0.5) / n };
+  }
+  /** 그쪽에 옆 구역이 있는가 */
+  canSide(dx: number, dy: number) {
+    if (!this.view.length) return false;
     const parent = E.gridAt(this.game, this.place, this.view.length - 1), n = parent.size, i = this.view[this.view.length - 1];
     const x = (i % n) + dx, y = Math.floor(i / n) + dy;
-    if (x < 0 || y < 0 || x >= n || y >= n || parent.cells[y * n + x]?.kind === 'star') return;
-    this.go([...this.view.slice(0, -1), y * n + x]);
+    return x >= 0 && y >= 0 && x < n && y < n && parent.cells[y * n + x]?.kind !== 'star';
+  }
+  /** 같은 단의 옆 구역으로 (W A S D) */
+  side(dx: number, dy: number) {
+    if (!this.canSide(dx, dy)) return;
+    const parent = E.gridAt(this.game, this.place, this.view.length - 1), n = parent.size, i = this.view[this.view.length - 1];
+    this.go([...this.view.slice(0, -1), i + dy * n + dx], { kind: 'side', x: dx, y: dy, n: 0 });
   }
   private expanded(stage: number) {
     this.expandAt = performance.now(); this.expandStage = stage;

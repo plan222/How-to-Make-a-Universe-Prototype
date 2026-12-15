@@ -246,6 +246,23 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
     }
     store.notify();
   };
+  /** 1단 화면: 판 바깥에 이웃 구역의 맞닿은 가장자리 한 줄을 흐리게 (UI U5.6). 포트 바깥이 무엇과 이어졌는지 보인다 */
+  const neighborEdges = (): Tile[] => {
+    const g = store.game, v = store.view, parent = E.gridAt(g, store.place, v.length - 1), n = parent.size, i = v[v.length - 1], out: Tile[] = [];
+    for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+      const x = (i % n) + dx, y = Math.floor(i / n) + dy, c = x >= 0 && y >= 0 && x < n && y < n ? parent.cells[y * n + x] : null;
+      if (!c?.design) continue;
+      const d = c.design, r = analysisOf(g, d).grid;
+      for (const t of buildTiles(g, d, r, false, margin, new Set())) {
+        const cx = Math.round(t.x - margin - 0.5), cy = Math.round(t.y - margin - 0.5);
+        // 이쪽 판과 맞닿은 줄만: 왼쪽 이웃이면 그 판의 맨 오른쪽 열을 판 왼쪽 바깥(−1)에
+        if (dx && cx !== (dx < 0 ? size - 1 : 0)) continue;
+        if (dy && cy !== (dy < 0 ? size - 1 : 0)) continue;
+        out.push({ ...t, x: dx ? t.x + (dx < 0 ? -size : size) : t.x, y: dy ? t.y + (dy < 0 ? -size : size) : t.y, alpha: 0.28, blocked: 0, selected: 0 });
+      }
+    }
+    return out;
+  };
   /** 휠: 내리면 한 단 위로, 구역 위에서 올리면 그 구역으로 (UI U5.6) */
   const wheel = (e: WheelEvent) => {
     if (!active() || Math.abs(e.deltaY) < 8 || performance.now() - wheelAt.current < 350) return;
@@ -278,6 +295,7 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
     if (store.hoverCell !== hover) store.hoverCell = hover;
     const sel = new Set(store.sel);
     const tiles = buildTiles(g, gr, res, main, margin, sel);
+    if (!main && !store.zoneLevel) tiles.unshift(...neighborEdges());
     const focus = new Set(sel);
     if (hover >= 0 && gr.cells[hover]) focus.add(hover);
     const showAll = store.showWires || (on && store.tool === 'wire');

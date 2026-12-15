@@ -4,9 +4,10 @@ import { describe, expect, it } from 'vitest';
 import { analyze, evaluate, type Env } from '../../src/core/analysis';
 import { BASE_STATS, ELEMENTS, MADE, chainEnergy, energyOf, type Stats } from '../../src/core/data';
 import { DISCOVERIES, discoveryLines, recipeLine } from '../../src/core/discoveries';
-import { RESULT, links, midIndex, portPoint, price, supplyId, type Device } from '../../src/core/design';
+import { RESULT, ioOf, links, midIndex, portPoint, price, supplyId, type Design, type Device } from '../../src/core/design';
+import { CELESTIALS, celNeed } from '../../src/core/celestial';
 import { fmt } from '../../src/core/format';
-import { START_CELL, autoTap, boost, buyNode, makeTime, pending, dropLoose, emptyStore, makeGame, newGame, nodeState, startMaking, storeTotal, tick, type Game } from '../../src/core/game';
+import { START_CELL, acceptsItem, autoTap, boost, buyNode, canRecipe, catchSky, findCel, giveItem, makeTime, pending, dropLoose, emptyStore, makeGame, newGame, nodeState, refresh, startMaking, statsOf, storeTotal, surgeOf, tick, type Game } from '../../src/core/game';
 import * as E from '../../src/core/edit';
 import { deserialize, serialize } from '../../src/core/save';
 import { share } from '../../src/core/solver';
@@ -16,7 +17,7 @@ import { guide } from '../../src/ui/guide';
 import type { Store } from '../../src/app/store';
 import { Builder, SCENARIOS, hydrogenZone, levelsFor, stack, zone } from '../../src/app/scenarios';
 
-const env = (s: Partial<Stats> = {}): Env => ({ ...BASE_STATS, voidFull: false, ...s });
+const env = (s: Partial<Stats> = {}): Env => ({ ...BASE_STATS, voidFull: false, celWants: [], ...s });
 const run = (g: Game, sec: number, dt = 0.05) => { for (let t = 0; t < sec - 1e-9; t += dt) tick(g, dt); };
 const close = (a: number, b: number) => expect(a / b).toBeCloseTo(1, 6);
 
@@ -35,7 +36,7 @@ describe('구조', () => {
     expect(chainEnergy('helium')).toBe(44);
   });
   it('트리 데이터 검증이 잘못을 잡는다', () => {
-    expect(NODES).toHaveLength(65);
+    expect(NODES).toHaveLength(46);
     const bad = structuredClone({ nodes: NODES, resources: [], stats: [] }) as TreeData;
     bad.nodes[1].requires.all[0].node = 'nope';
     bad.nodes[2].cost[0].values.push(1);
@@ -43,8 +44,8 @@ describe('구조', () => {
     expect(validateTree(bad)).toHaveLength(3);
   });
   it('업그레이드 수치', () => {
-    const s = computeStats({ click_boost: 1, quark_queue: 4, quark_queue_v2: 2, quark_production_v1: 5, void_io_speed: 4, void_capacity: 3, assembly_ratio_1: 1, assembly_ratio_2: 1, quark_production: 30 });
-    expect(s).toMatchObject({ output_queue: 20, click_boost: 0.1, make_queue: 15, manual_quark_time: 0.5, carry_rate: 1, void_io_speed: 32, void_capacity: 1e6, assembly_ratio: 4 });
+    const s = computeStats({ click_boost: 1, quark_queue: 4, quark_queue_v2: 2, quark_production_v1: 5, void_io_speed: 4, void_capacity: 3, quark_production: 30 });
+    expect(s).toMatchObject({ output_queue: 20, click_boost: 0.1, make_queue: 15, manual_quark_time: 0.5, carry_rate: 1, void_io_speed: 32, void_capacity: 1e6, assembly_ratio: 1 });
     close(s.quark_production, 1e30);
   });
 });
@@ -104,15 +105,17 @@ describe('흐름', () => {
     expect(a.grid.cells[a2]!.reason).toBe('short');
     expect(a.grid.cells[half]!.reason).toBe('noOutput');
   });
-  it('한 입력에 다른 종류는 흐르지 않고, 보관함 고리에서도 멈추지 않는다', () => {
+  it('조립기 입력 하나에는 한 종류만. 보관함은 섞어 받고, 보관함 고리에서도 멈추지 않는다', () => {
     const b = new Builder(10);
     const u = b.many('gen_up', 1), d = b.many('gen_down', 1);
     const s1 = b.add({ kind: 'storage' }, 50), s2 = b.add({ kind: 'storage' }, 70);
     b.wire([...u, ...d], s1); b.wire([s1], s2); b.wire([s2], s1);
+    const a = b.add({ kind: 'assembler', recipe: 'proton' }, 90); b.wire([...u, ...d], a, 0);
     const r = evaluate(b.grid(), env());
     expect(r.links.filter((l) => l.bad === 'mixed')).toHaveLength(1);
     expect(r.links.filter((l) => l.bad === 'loop')).toHaveLength(1);
-    close((r.cellFx[s1]!.stored.up_quark ?? 0) + r.cellFx[s2]!.stored.up_quark!, 1);
+    close((r.cellFx[s1]!.stored.up_quark ?? 0) + r.cellFx[s2]!.stored.up_quark!, 1); // 조립기는 다운쿼크가 없어 돌지 않는다
+    close(r.cellFx[s1]!.stored.down_quark!, 1);
   });
   it('9단: 1단 산출 × 하위 구역 수의 곱 (3² · 4² · … · 10²), 비용도 겹침마다 재귀로', () => {
     let d = hydrogenZone(5, 2);
@@ -418,7 +421,8 @@ describe('초반 시나리오 (PRD 10.1)', () => {
     const a = makeGame({ ...SCENARIOS.auto.make(), levels: levelsFor('assembler', 'auto_click', 'click_boost_auto') });
     const gen = a.main.cells.findIndex((c) => c?.kind === 'gen_up');
     expect(autoTap(a, gen)).toBe(false);
-    const b = makeGame({ ...SCENARIOS.auto.make(), levels: levelsFor('assembler', 'auto_click_auto') });
+    // 자동 장치 클릭 가속 자동화는 첫 빛(두 번째 천체)의 보상이다
+    const b = makeGame({ ...SCENARIOS.auto.make(), levels: levelsFor('assembler', 'auto_click'), cel: { k: 2, got: {} } });
     expect(autoTap(b, gen)).toBe(true);
     expect(b.events.filter((e) => e.type === 'surge')).toHaveLength(1);
     tick(b, 0.1); b.events.length = 0;
@@ -634,7 +638,7 @@ describe('공간 확장과 구역 (PRD 6장)', () => {
     expect([g.energy, g.main.cells[0]?.kind]).toEqual([e - 50, 'zone']);
     expect(E.place(g, inside(0), 1, { kind: 'manual_up', rot: 0 })).toBe('manual');
     expect(E.place(g, top, 1, { kind: 'gen_up', rot: 0 })).toBe('tier');
-    expect(E.place(g, top, 1, { kind: 'star', rot: 0 })).toBe('locked');
+    expect(E.place(g, top, 1, { kind: 'celestial', rot: 0 })).toBe('locked');
     expect(E.remove(g, inside(0), [0])).toBeNull();
     expect(g.energy).toBe(e);
     // 구역은 돌지 않고 옮기지 않는다
@@ -686,7 +690,7 @@ describe('공간 확장과 구역 (PRD 6장)', () => {
     expect(E.remove(g, top, [4], true)).toBeNull();
     expect([g.main.cells[4], g.rt[4], g.energy]).toEqual([null, null, e + worth]);
   });
-  it('판 전체 복사는 항성 조립기 칸을 건너뛴다', () => {
+  it('판 전체 복사는 천체 조립기 칸을 건너뛴다', () => {
     const g = SCENARIOS.star.make();
     expect(E.remove(g, top, [0, 1])).toBeNull();
     expect(E.fillPlan(g, top, 2).cells).toEqual([0, 1]);
@@ -752,5 +756,179 @@ describe('저장과 시나리오', () => {
     expect(() => deserialize('{}')).toThrow();
     expect(() => deserialize('{"version":1}')).toThrow();
     expect(() => deserialize('{"version":2}')).toThrow();
+  });
+});
+
+describe('천체 (PRD 11장)', () => {
+  const main = E.mainPlace();
+  const inside = (...path: number[]): E.Place => ({ path });
+  it('보상은 만든 천체 수에서 나온다: 조립 비율 · 원소 에너지 · 공허 상한 해제 · 클릭 가속 시간', () => {
+    const lv = levelsFor('auto_click:2');
+    expect(statsOf(lv, 0)).toMatchObject({ manual_free: 1, auto_click_auto: 0, assembly_ratio: 1, energy_carbon: 1 });
+    expect(statsOf(lv, 4)).toMatchObject({ manual_free: 2, auto_click_auto: 1, assembly_ratio: 2, drawer: 1, energy_carbon: 5, energy_oxygen: 1 });
+    expect(statsOf(lv, 7)).toMatchObject({ assembly_ratio: 4, special_zone: 1, starfall: 1, energy_argon: 5, void_free: 0 });
+    expect(statsOf(lv, 8).void_free).toBe(1);
+    expect(statsOf(lv, 11).auto_click).toBe(statsOf(lv, 10).auto_click * 2);
+    expect(statsOf(lv, 13)).toMatchObject({ comet: 1, meteor: 1, comet_time: 20, sun_recipe: 0 });
+    expect(statsOf(lv, 14).sun_recipe).toBe(1);
+  });
+  it('목표량 = 원자 수 × 비율 몫. 14개, 마지막은 태양', () => {
+    expect(CELESTIALS).toHaveLength(14);
+    expect(CELESTIALS[13].id).toBe('sun');
+    expect(celNeed(0)).toEqual({ proton: 70, neutron: 10 });
+    close(celNeed(6).magnesium!, 2e29 / 7);
+  });
+  it('빅뱅 3분: 설계도는 판에 하나, 무료. 낱개를 넣어 완성하면 조립기가 떠나고 보상이 붙는다', () => {
+    const g = SCENARIOS.connect.make();
+    expect(E.celDevice(g)).toBeNull(); // 해금 전
+    g.levels = { ...g.levels, basic_storage: 1, celestial_assembler: 1 };
+    const d = E.celDevice(g)!, e = g.energy;
+    expect(E.place(g, main, 18, d)).toBeNull();
+    expect([g.energy, E.celDevice(g), E.place(g, main, 19, d)]).toEqual([e, null, 'one']);
+    expect(acceptsItem(g, 18, 'proton')).toBe(true);
+    expect(acceptsItem(g, 18, 'up_quark')).toBe(false);
+    g.cel.got = { proton: 70, neutron: 9 };
+    expect(acceptsItem(g, 18, 'proton')).toBe(false); // 다 찬 재료는 막힌다
+    g.levels.click_boost = 1;
+    expect(E.remove(g, main, [18])).toBe('cel'); // 재료가 들어 있으면 철거할 수 없다
+    giveItem(g, 18, 'neutron');
+    expect([g.cel.k, g.main.cells[18], g.stats.manual_free, g.events.some((x) => x.type === 'celestial')]).toEqual([1, null, 2, true]);
+    // 다음 설계도가 나타난다
+    expect(E.celDevice(g)).toMatchObject({ kind: 'celestial' });
+  });
+  it('빅뱅 3분 뒤에는 업 · 다운쿼크 수동 생성기가 종류마다 2대까지 무료', () => {
+    const g = SCENARIOS.generators.make();
+    expect(E.isFree(g, main, { kind: 'manual_up', rot: 0 })).toBe(false); // 판에 이미 1대
+    g.cel = { k: 1, got: {} }; g.stats = statsOf(g.levels, 1);
+    expect(E.isFree(g, main, { kind: 'manual_up', rot: 0 })).toBe(true);
+    expect(E.isFree(g, main, { kind: 'manual_assembler', rot: 0 })).toBe(false);
+  });
+  it('칸 크기 조립기는 크기만큼 칸을 차지하고, 덮인 칸에는 놓을 수 없다. 옮길 수 있고 선은 그 밑으로 다니지 않는다', () => {
+    const g = makeGame({ levels: levelsFor('expand_1', 'celestial_assembler', 'assembler', 'recipe_hydrogen', 'click_boost'), energy: 1e6, cel: { k: 4, got: {} } }), d = E.celDevice(g)!;
+    expect(d.span).toBe(3);
+    expect(E.place(g, main, 9, d)).toBe('occupied'); // 판 밖으로 나간다
+    expect(E.place(g, main, 33, d)).toBeNull();
+    expect(E.place(g, main, 44, { kind: 'gen_up', rot: 0 })).toBe('occupied');
+    expect(E.place(g, main, 36, { kind: 'assembler', rot: 0, recipe: 'hydrogen' })).toBeNull();
+    expect(E.move(g, main, 44, 0)).toBeNull(); // 덮인 칸을 눌러 옮겨도 조립기째로
+    expect([g.main.cells[0]?.span, g.main.cells[33]]).toEqual([3, null]);
+    expect(E.connect(g, main, 36, 0)).toBeNull();
+    const path = route(g.main, g.main.wires[0]);
+    // 끝점(포트 바로 안쪽)을 빼면 조립기 밑을 지나지 않는다
+    expect(path.slice(0, -1).every((q) => !(q.x > 0.01 && q.x < 2.99 && q.y > 0.01 && q.y < 2.99))).toBe(true);
+    // 구역 크기 천체는 칸 화면에 놓을 수 없다
+    g.cel = { k: 7, got: {} };
+    expect(E.fitFail(g, main, { kind: 'celestial', rot: 0 })).toBe('tier');
+  });
+  it('입력 하나에 여러 재료가 섞여 들어오고, 한 재료가 다 차도 다른 재료는 계속 들어온다 (보관함 출력 포트마다 자원 하나)', () => {
+    const g = SCENARIOS.storage.make();
+    run(g, 0.05);
+    expect(Object.keys(g.last.fx.cel).sort()).toEqual(['magnesium', 'oxygen', 'silicon']);
+    const need = celNeed(6);
+    g.cel.got.oxygen = need.oxygen; refresh(g);
+    const mg = g.cel.got.magnesium!;
+    run(g, 0.05);
+    expect(g.cel.got.oxygen).toBe(need.oxygen);
+    expect(g.cel.got.magnesium!).toBeGreaterThan(mg);
+    expect(g.last.links.filter((l) => l.res === 'oxygen')[0].flow).toBe(0);
+  });
+  it('보관함 포트: 입력 · 출력 · 없음을 고르고, 선이 이어진 포트는 바꾸지 않는다', () => {
+    const g = SCENARIOS.storage.make(), box = 22;
+    expect(E.setIo(g, main, box, 1, 'in')).toBe('선을 끊어야 바꾼다');
+    expect(E.setIo(g, main, box, 0, null)).toBeNull();
+    expect(ioOf(g.main.cells[box]!)).toEqual([null, 'out', 'out', 'out']);
+    E.rotate(g, main, [box]);
+    expect(ioOf(g.main.cells[box]!)).toEqual(['out', null, 'out', 'out']);
+    expect(links(g.main).filter((l) => l.from === box).map((l) => l.out).sort()).toEqual([0, 2, 3]);
+  });
+  it('천체 조립기가 든 구역을 복사하면 그 자리는 빈칸, 판 전체 복사는 그 칸을 건너뛴다. 판에 둘이 되는 길이 없다', () => {
+    const g = SCENARIOS.halley.make(), top = E.mainPlace();
+    expect(E.fillPlan(g, top, 0).cells).not.toContain(5);
+    expect(E.pasteZone(g, top, 5, g.main.cells[0]!)).toBe('occupied');
+    // 1단 구역 안에 둔 칸 크기 조립기
+    const b = new Builder(10, 1); b.add({ kind: 'gen_up' }, 0); b.add({ kind: 'celestial', span: 2 }, 22);
+    const h = SCENARIOS.zone2.make();
+    h.levels.celestial_assembler = 1; h.cel = { k: 2, got: {} };
+    h.main = { ...h.main, cells: h.main.cells.map((c, i) => (i === 0 ? zone(b.design()) : c)) };
+    expect(findCel(h)).toEqual({ path: [0], cell: 22 });
+    expect(E.pasteZone(h, top, 1, h.main.cells[0]!)).toBeNull();
+    expect(E.fillZones(h, top, 0)).toBeGreaterThan(0);
+    const count = (d: Design): number => d.cells.reduce((n, c) => n + (c?.kind === 'celestial' ? 1 : c?.design ? count(c.design) : 0), 0);
+    expect(h.main.cells.reduce((n, c) => n + (c?.design ? count(c.design) : 0), 0)).toBe(1);
+    expect(E.copy(b.design(), [0, 22])!.cells).toHaveLength(1);
+  });
+  it('특화 구역: 생성기 한 종류만 둔 1단 구역은 생성기 생산량이 두 배, 조립기를 놓으면 바로 사라진다', () => {
+    const b = new Builder(10, 1);
+    const u = b.many('gen_up', 3); b.wire(u, RESULT, 0);
+    const on = env({ special_zone: 1 });
+    expect(analyze(b.design(), on).modes[0].out).toBe(6);
+    expect(analyze(b.design(), env()).modes[0].out).toBe(3);
+    b.add({ kind: 'storage' });
+    expect(analyze(b.design(), on).modes[0].out).toBe(6);
+    b.add({ kind: 'assembler', recipe: 'proton' });
+    expect(analyze(b.design(), on).modes[0].out).toBe(3);
+  });
+  it('공허주머니 상한 해제: 구역 안에서도 꺼낸 만큼 흐른다', () => {
+    const b = new Builder(10, 1);
+    b.add({ kind: 'void_out', res: 'helium' }, 0); b.wire([0], RESULT, 0);
+    const free = statsOf({}, 8);
+    expect(free.void_free).toBe(1);
+    const a = analyze(b.design(), env({ void_io_speed: free.void_io_speed, void_capacity: free.void_capacity }));
+    expect(a.modes[0].out).toBeGreaterThan(1e80);
+  });
+  it('별똥별은 판 전체 생산 10초치, 혜성은 76초마다 지나가 누르면 판 전체가 가속된다. 가속 중의 별똥별은 가속 전 생산량', () => {
+    const g = SCENARIOS.sky.make();
+    run(g, 2.1);
+    const star = g.sky.objs.find((o) => o.kind === 'star')!;
+    expect(star).toBeTruthy();
+    const e = g.energy, rate = g.last.fx.energy;
+    const got = catchSky(g, star.id)!;
+    const near = (a: number, b: number) => expect(a / b).toBeCloseTo(1, 4);
+    close(got.energy, rate * 10);
+    near(g.energy - e, rate * 10);
+    run(g, 3);
+    const comet = g.sky.objs.find((o) => o.kind === 'comet')!;
+    expect(g.sky.comet).toBeCloseTo(76 - (g.time - 5), 1);
+    catchSky(g, comet.id);
+    expect(g.sky.boost).toBe(g.stats.comet_time);
+    run(g, 0.5);
+    near(g.last.fx.energy, rate * g.stats.auto_click_mult);
+    // 이미 클릭 가속이 걸린 장치도 배율은 한 번만
+    expect(surgeOf(g, 0)).toBe(1);
+    g.sky.objs.push({ id: 999, kind: 'star', age: 0, life: 6, x: 0.5, y: 0.5 });
+    near(catchSky(g, 999)!.energy, rate * 10);
+    // 유성우: 혜성이 지나간 직후 별똥별 다섯
+    run(g, 8.5);
+    expect(g.sky.shower + g.sky.objs.filter((o) => o.kind === 'star').length).toBeGreaterThanOrEqual(4);
+  });
+  it('저장하고 불러와도 지금 목표 · 게이지 · 보상 · 혜성까지 남은 시간이 그대로다', () => {
+    const g = SCENARIOS.halley.make();
+    g.sky = { ...g.sky, comet: 33.5, star: 12 };
+    g.drawer = [{ name: '수소', design: hydrogenZone(2) }];
+    const back = deserialize(serialize(g));
+    expect([back.cel, back.sky.comet, back.sky.star, back.stats.assembly_ratio, back.drawer[0].design]).toEqual([g.cel, 33.5, 12, 4, hydrogenZone(2)]);
+    expect(findCel(back)).toEqual({ path: [], cell: 5 });
+  });
+  it('목성 전에는 태양 설계도가 없다. 태양을 채우면 엔딩, 그 뒤 태양 조합법으로 태양을 자원으로 만든다', () => {
+    expect(SCENARIOS.depth9.make().cel.k).toBe(13);
+    const g = SCENARIOS.ending.make();
+    expect(canRecipe(g, 'sun')).toBe(false);
+    run(g, 11, 0.5);
+    expect(g.endedAt).not.toBeNull();
+    expect([g.cel.k, findCel(g), canRecipe(g, 'sun')]).toEqual([14, null, true]);
+    expect(E.celDevice(g)).toBeNull();
+  });
+  it('천체를 미뤄도 공간 확장 · 업그레이드는 막히지 않는다 (천체는 어느 노드의 선행도 아니다)', () => {
+    for (const n of NODES) for (const r of n.requires.all) expect(r.node).not.toBe('celestial_assembler');
+    expect(NODE.star_assembler).toBeUndefined();
+  });
+  it('구역 크기 천체 조립기는 (N+1)단 화면의 빈 칸에만 놓는다', () => {
+    const g = SCENARIOS.zone3.make();
+    g.levels.celestial_assembler = 1; g.cel = { k: 8, got: {} }; // 핼리: 2단 구역 크기 → 3단 화면
+    const d = E.celDevice(g)!;
+    expect(E.fitFail(g, inside(0), d)).toBe('tier');
+    E.remove(g, main, [3], true);
+    expect(E.place(g, main, 3, d)).toBeNull();
+    expect(findCel(g)).toEqual({ path: [], cell: 3 });
   });
 });

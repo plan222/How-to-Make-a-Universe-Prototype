@@ -1,10 +1,10 @@
 import { RESOURCES, WAVES, type Res } from './data';
 import { intern, type Design, type Device, type Grid, type Wire } from './design';
-import { applyLevels, makeGame, newRuntime, type Flight, type Game, type Loose, type Runtime } from './game';
+import { applyLevels, makeGame, newRuntime, newSky, type CelState, type Flight, type Game, type Loose, type Runtime, type Sky } from './game';
 import { NODE } from './tree';
 
-/** 3: 공간 확장 구조. 그 전 저장(공간 왜곡 장치 · 청사진)은 읽지 않고 새로 시작한다 (ROADMAP 결정 11) */
-export const SAVE_VERSION = 3;
+/** 4: 천체 사슬 · 보관함 네 변 포트. 그 전 저장은 읽지 않고 새로 시작한다 (ROADMAP 결정 11 · 13) */
+export const SAVE_VERSION = 4;
 type SavedDevice = Omit<Device, 'design'> & { design?: number };
 interface SavedGrid { size: number; cells: (SavedDevice | null)[]; wires: readonly Wire[]; tier?: number; supply?: readonly (Res | null)[] }
 interface Saved {
@@ -21,6 +21,9 @@ interface Saved {
   pinned: string | null; time: number; endedAt: number | null;
   /** 마지막으로 보던 구역 (UI U5.6) */
   view?: number[];
+  cel: CelState; celAt: number[]; sky: Sky;
+  /** 설계 서랍: 이름과 설계 번호 */
+  drawer: { name: string; design: number }[];
 }
 
 export function serialize(g: Game, view: number[] = []): string {
@@ -35,6 +38,7 @@ export function serialize(g: Game, view: number[] = []): string {
   const s: Saved = {
     version: SAVE_VERSION, main: grid(g.main), stage: g.stage, designs, rt: g.rt, flights: g.flights, loose: g.loose.map((l) => ({ ...l, held: undefined })), wave: g.wave,
     energy: g.energy, levels: g.levels, void: g.void, registered: g.registered, built: g.built, seen: g.seen, pinned: g.pinned, time: g.time, endedAt: g.endedAt, view,
+    cel: g.cel, celAt: g.celAt, sky: g.sky, drawer: g.drawer.map((x) => ({ name: x.name, design: ref(x.design) })),
   };
   return JSON.stringify(s);
 }
@@ -63,6 +67,8 @@ export function deserialize(text: string): Game & { view: number[] } {
     main, stage: s.stage, rt: main.cells.map((c, i) => (c ? { ...newRuntime(), ...s.rt[i] } : null)), flights: s.flights ?? [], loose: s.loose ?? [], wave: s.wave ?? WAVES.length, energy: s.energy,
     levels: Object.fromEntries(Object.entries(s.levels).filter(([id]) => NODE[id])), void: s.void,
     registered: s.registered.filter((r) => known.has(r)), built: s.built ?? [], seen: s.seen ?? [], pinned: s.pinned && NODE[s.pinned] ? s.pinned : null, time: s.time, endedAt: s.endedAt,
+    cel: { k: s.cel?.k ?? 0, got: s.cel?.got ?? {} }, celAt: s.celAt ?? [], sky: { ...newSky(), ...s.sky },
+    drawer: (s.drawer ?? []).filter((x) => made[x.design]).map((x) => ({ name: x.name, design: made[x.design] })),
   });
   applyLevels(g);
   g.events = [];

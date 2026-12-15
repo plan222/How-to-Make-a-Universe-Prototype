@@ -7,12 +7,23 @@ import { useLayout, type Layout } from './layout';
 import { Popup } from './Popup';
 import { TreeScreen } from './TreeScreen';
 import { ZoneBar } from './ZoneBar';
-import { DialogBox, ElementsScreen, Ending, SettingsModal, StarModal, Toasts } from './screens';
+import { DialogBox, ElementsScreen, Ending, SettingsModal, SunModal, Toasts } from './screens';
+import { Backdrop, CelCard, CelestialScreen, SkyLayer } from './Celestial';
 import { px } from './px';
 import { DiscoveryCard } from './Discovery';
 
 function onKey(e: KeyboardEvent) {
   const s = store, el = e.target as HTMLElement;
+  // 천체 카드가 떠 있으면 카드만 키를 받는다
+  if (s.celCards.length && !s.dialog && s.screen !== 'ending') {
+    e.preventDefault();
+    if (e.repeat) return;
+    if (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space' || e.key === 'Escape') s.closeCard();
+    else if (e.code === 'KeyJ') s.closeCard(true);
+    return;
+  }
+  // 하늘 보기: H · Esc 로 돌아온다
+  if (s.sky) { if (e.code === 'KeyH' || e.key === 'Escape') { e.preventDefault(); s.sky = false; s.notify(); } return; }
   // 첫 발견 카드가 떠 있으면 카드만 키를 받는다
   if (s.found.length && !s.dialog) {
     e.preventDefault();
@@ -26,8 +37,10 @@ function onKey(e: KeyboardEvent) {
   if (s.locked) return;
   if (el.matches?.('input:not([type=radio]):not([type=checkbox])') || s.dialog || s.screen === 'ending') return;
   const mod = e.metaKey || e.ctrlKey;
-  const toggle = (k: 'tree' | 'elements') => { s.screen = s.screen === k ? null : k; s.notify(); };
+  const toggle = (k: 'tree' | 'elements' | 'cel') => { s.screen = s.screen === k ? null : k; s.celPick = null; s.notify(); };
   if (!mod && !e.altKey && e.code === 'KeyT') return toggle('tree');
+  if (!mod && !e.altKey && e.code === 'KeyJ' && s.has('celestial_assembler')) return toggle('cel');
+  if (!mod && !e.altKey && e.code === 'KeyH' && s.game.celAt.length && !s.screen) { s.sky = true; s.notify(); return; }
   if (!mod && !e.altKey && e.code === 'KeyE' && s.has('manual_quark_generator')) return toggle('elements');
   if (s.screen) return;
   const p = s.place;
@@ -85,7 +98,8 @@ export function App() {
     return () => { removeEventListener('keydown', onKey); removeEventListener('keyup', release); removeEventListener('blur', release); };
   }, []);
   return (
-    <main>
+    <main class={s.sky ? 'sky-view' : ''}>
+      <Backdrop />
       <div key={`z${s.zoom?.n ?? 0}`} class={`field ${s.zoom ? `zoom-${s.zoom.kind}` : ''}`} style={{ ...px({ left: l.x, top: l.y, width: l.span, height: l.span }), ...zoomStyle(s.zoom) }}><BoardView key={`${key}|${size}|${l.cell}`} cell={l.cell} margin={l.margin} onSupply={setPort} /></div>
       {zone && ([[-1, 0, '←', 'A'], [1, 0, '→', 'D'], [0, -1, '↑', 'W'], [0, 1, '↓', 'S']] as const).map(([dx, dy, t, k]) => (
         <button key={k} class="side-nav" data-side={k} disabled={!s.canSide(dx, dy)} title={`옆 구역으로 (${k})`} aria-label={`옆 구역으로 ${t}`} onClick={() => s.side(dx, dy)}
@@ -98,9 +112,12 @@ export function App() {
       {s.screen === 'tree' && <TreeScreen />}
       {s.screen === 'elements' && <ElementsScreen />}
       <Toolbar />
-      {s.screen === 'star' && <StarModal />}
+      {s.screen === 'sun' && <SunModal />}
+      {s.screen === 'cel' && <CelestialScreen />}
       {s.screen === 'settings' && <SettingsModal />}
       {s.screen === 'ending' && <Ending />}
+      <SkyLayer />
+      <CelCard />
       <DiscoveryCard />
       <Toasts />
       <DialogBox />

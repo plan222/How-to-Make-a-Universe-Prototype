@@ -1,9 +1,11 @@
 import { useEffect, useRef } from 'preact/hooks';
 import { BASIC_STORAGE_CAP, GEN_RES, SYMBOL, isManual, isManualGen, type Res } from '../core/data';
-import { RESULT, hasOutput, inPorts, links, midIndex, portSide, supplyId, type Design, type Grid } from '../core/design';
-import { mainProduct, starPercent } from '../core/analysis';
+import { RESULT, anchorOf, hasCel, hasOutput, inPorts, links, midIndex, portSide, supplyId, type Design, type Grid } from '../core/design';
+import { mainProduct } from '../core/analysis';
+import { CELESTIALS, celNeed } from '../core/celestial';
+import { drawCel } from './celIcons';
 import * as E from '../core/edit';
-import { acceptsItem, analysisOf, autoTap, boost, dragItem, dropLoose, envOf, pending, startMaking, storeTotal, surgeOf, type Loose } from '../core/game';
+import { acceptsItem, analysisOf, autoTap, boost, cometMult, dragItem, dropLoose, envOf, pending, startMaking, storeTotal, surgeOf, type Loose } from '../core/game';
 import { fmt } from '../core/format';
 import { EXPAND_SHOW, store } from '../app/store';
 import { RES_COLOR, chipText, deviceLook } from '../render/colors';
@@ -43,7 +45,9 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
   const pk = Math.min(1, 90 / cell);
 
   const pos = (e: PointerEvent | MouseEvent): Pt => { const r = glRef.current!.getBoundingClientRect(); return { x: ((e.clientX - r.left) / r.width) * (size + margin * 2) - margin, y: ((e.clientY - r.top) / r.height) * (size + margin * 2) - margin }; };
-  const cellAt = (p: Pt) => (p.x >= 0 && p.y >= 0 && p.x < size && p.y < size ? Math.floor(p.y) * size + Math.floor(p.x) : -1);
+  /** 누른 칸. 큰 천체 조립기가 덮은 칸이면 그 조립기 칸 */
+  const rawAt = (p: Pt) => (p.x >= 0 && p.y >= 0 && p.x < size && p.y < size ? Math.floor(p.y) * size + Math.floor(p.x) : -1);
+  const cellAt = (p: Pt) => { const i = rawAt(p); return i >= 0 ? anchorOf(grid(), i) : -1; };
   const portAt = (p: Pt): number | null => {
     if (main) return null;
     for (const id of [supplyId(0), supplyId(1), supplyId(2), RESULT]) { const q = borderPort(size, id, 0.42 * pk); if (Math.hypot(p.x - q.x, p.y - q.y) < 0.45 * pk) return id; }
@@ -68,7 +72,7 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
   /** 핵자 조립기는 끌어도 옮겨진다 */
   const isAsm = (i: number) => main && i >= 0 && grid().cells[i]?.kind === 'manual_assembler';
   /** 장치 좌클릭: 고르지 않고 빨리 만들기 · 클릭 가속만 한다. 메뉴는 우클릭 */
-  const press = (i: number) => { store.sel = []; if (main) boost(store.game, i); };
+  const press = (i: number) => { store.sel = []; if (grid().cells[i]?.kind === 'celestial') { store.openCel(); return; } if (main) boost(store.game, i); };
   const make = (i: number) => {
     const g = store.game;
     boost(g, i);
@@ -99,7 +103,7 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
     const d = grid().cells[i];
     if (!d) return -1;
     // 포트를 겨눠 누른 것만 친다. 장치를 아무 데나 누르면 알맞은 입력을 골라 준다
-    return inPorts(d).find((q) => { const c = sidePoint(i, portSide(d, q), size, 0.4); return Math.hypot(p.x - c.x, p.y - c.y) < 0.16; }) ?? -1;
+    return inPorts(d).find((q) => { const c = sidePoint(i, portSide(d, q), size, 0.4, d.span ?? 1); return Math.hypot(p.x - c.x, p.y - c.y) < 0.16; }) ?? -1;
   };
   /** 끌거나 겨눈 만큼의 칸 간격 */
   const offset = (from: number, to: number) => ({ dx: (to % size) - (from % size), dy: Math.floor(to / size) - Math.floor(from / size) });
@@ -239,8 +243,8 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
         if (w) E.disconnect(g, place(), w);
         else if (!region && store.tool === 'select' && store.zoneLevel) {
           // 구역을 누르면 한 단 아래로. 항성 조립기는 상세를 연다
-          if (i >= 0 && grid().cells[i]?.kind === 'star') { store.starCell = i; store.screen = 'star'; } else if (i >= 0) store.enter(i);
-        } else if (!region && store.tool === 'select') { if (i >= 0 && grid().cells[i] && !isGen(i)) press(i); else store.sel = []; }
+          if (i >= 0 && grid().cells[i]?.kind === 'celestial') store.openCel(); else if (i >= 0) store.enter(i);
+        } else if (!region && store.tool === 'select') { if (i >= 0 && grid().cells[i]?.kind === 'celestial') { store.sel = []; store.openCel(); } else if (i >= 0 && grid().cells[i] && !isGen(i)) press(i); else store.sel = []; }
         else store.sel = list.length === 1 && isGen(list[0]) ? [] : list.filter((c) => grid().cells[c]);
       }
     }
@@ -268,7 +272,7 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
     if (!active() || Math.abs(e.deltaY) < 8 || performance.now() - wheelAt.current < 350) return;
     wheelAt.current = performance.now();
     if (e.deltaY > 0) store.up();
-    else if (store.zoneLevel) { const i = cellAt(pos(e)); if (i >= 0 && grid().cells[i]?.kind !== 'star') store.enter(i); }
+    else if (store.zoneLevel) { const i = cellAt(pos(e)); if (i >= 0 && grid().cells[i]?.kind !== 'celestial') store.enter(i); }
   };
 
   useEffect(() => {
@@ -303,10 +307,11 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
     const items = main ? buildItems(g, margin, d?.kind === 'item' && d.moved ? { cell: d.cell, index: d.index } : null) : [];
     const extra: Tile[] = [];
     const labels: { x: number; y: number; text: string; warn?: boolean }[] = [];
+    const spots: number[] = [];
 
     if (on && hover >= 0 && store.mode?.kind === 'zone') {
       // 구역 복사의 그림자와 값 (빈 칸은 가격 합, 찬 칸은 차액)
-      const src = store.mode.src, cost = E.zoneCost(g, p, hover, src), ok = !E.fitFail(g, p, src) && gr.cells[hover]?.kind !== 'star';
+      const src = E.copySource(store.mode.src), cost = E.zoneCost(g, p, hover, src), ok = !E.fitFail(g, p, src) && !hasCel(gr.cells[hover]);
       const look = deviceLook(src, analysisOf(g, src.design!).outRes);
       extra.push({ ...ghostTile(hx + 0.5 + margin, hy + 0.5 + margin, look, portsOf(src), false, ok && cost <= g.energy), kind: 3, fill: fillLevel(src.design!) });
       labels.push({ x: hx + 0.5, y: hy - 0.06, text: cost > 0 ? `비용 ${fmt(cost, store.settings.notation)}` : cost < 0 ? `환불 ${fmt(-cost, store.settings.notation)}` : '무료', warn: cost > g.energy });
@@ -318,7 +323,21 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
       });
       const cost = E.clipCost(store.clip);
       labels.push({ x: hx + store.clip.w / 2, y: hy - 0.12, text: cost ? `비용 ${fmt(cost, store.settings.notation)}` : '무료', warn: cost > g.energy });
-    } else if (on && hover >= 0 && store.tool === 'place' && store.placing && (!gr.cells[hover] || (store.placing.kind === 'star' && !gr.cells[hover]!.design?.cells.some((x) => x)))) {
+    } else if (on && store.tool === 'place' && store.placing?.kind === 'celestial') {
+      // 천체 설계도: 놓을 수 있는 빈자리를 점선으로, 마우스 자리에 크기만큼 그림자 (UI 11.3)
+      const d = store.placing, k = d.span ?? 1, fit = !E.fitFail(g, p, d);
+      // 서로 겹치지 않는 빈자리만 점선으로 (왼쪽 위부터)
+      const taken = new Set<number>();
+      if (fit) for (let i = 0; i < gr.cells.length; i++) {
+        const at = E.roomFor(gr, i, d) ? E.footprint(gr, i, d) : null;
+        if (at && at.every((c) => !taken.has(c))) { spots.push(i); at.forEach((c) => taken.add(c)); }
+      }
+      if (hover >= 0) {
+        const raw = m ? rawAt(m) : hover, rx = raw % size, ry = Math.floor(raw / size);
+        extra.push({ ...ghostTile(rx + k / 2 + margin, ry + k / 2 + margin, deviceLook(d, null), portsOf(d), false, fit && E.roomFor(gr, raw, d)), scale: k });
+        labels.push({ x: rx + k / 2, y: ry - 0.06, text: '무료' });
+      }
+    } else if (on && hover >= 0 && store.tool === 'place' && store.placing && !gr.cells[hover]) {
       const cost = E.placeCost(g, p, store.placing);
       extra.push(ghostTile(hx + 0.5 + margin, hy + 0.5 + margin, deviceLook(store.placing, null), portsOf(store.placing), isManual(store.placing.kind), cost <= g.energy && !E.fitFail(g, p, store.placing)));
       labels.push({ x: hx + 0.5, y: hy - 0.06, text: cost ? `비용 ${fmt(cost, store.settings.notation)}` : '무료', warn: cost > g.energy });
@@ -347,7 +366,7 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
       const c = gr.cells[ghost]!;
       extra.push(ghostTile(hx + 0.5 + margin, hy + 0.5 + margin, deviceLook(c, null), portsOf(c), isManual(c.kind), !gr.cells[hover]));
     }
-    const tileAt = (i: number) => tiles.find((x) => Math.floor(x.x - margin) === i % size && Math.floor(x.y - margin) === Math.floor(i / size));
+    const tileAt = (i: number) => tiles.find((x) => Math.floor(x.x - margin - (x.scale - 1) / 2) === i % size && Math.floor(x.y - margin - (x.scale - 1) / 2) === Math.floor(i / size));
     const glow = 0.5 + 0.5 * Math.sin(now / 160) ** 2;
     if (on && store.mode?.kind === 'link') {
       const from = store.mode.from;
@@ -392,8 +411,17 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
       if (c.kind === 'assembler' && c.recipe) badge(SYMBOL[c.recipe], x + 0.78, y + 0.22, 0.12, RES_COLOR[c.recipe]);
       if (c.kind === 'void_out' && c.res) badge(SYMBOL[c.res], x + 0.78, y + 0.22, 0.12, RES_COLOR[c.res]);
       if (c.kind === 'storage' && o) badge(SYMBOL[o], x + 0.78, y + 0.22, 0.12, RES_COLOR[o]);
-      if (c.kind === 'star' && main) badge(`태양의 ${starPercent(g.rt[i]!.star).toFixed(1)}%`, x + 0.5, y + 0.83, store.zoneLevel ? 0.08 : 0.12, '#ffd98a');
+      if (c.kind === 'celestial') celTile(x, y, c.span ?? 1);
+      // 천체 조립기가 든 구역은 썸네일 모서리에 작은 천체 (UI U5.6)
+      else if (c.kind === 'zone' && hasCel(c) && store.game.cel.k < CELESTIALS.length) drawCel(ctx, store.game.cel.k, x + 0.17, y + 0.17, 0.2, undefined, 1.6);
     });
+    // 설계도를 놓을 수 있는 빈자리
+    if (spots.length) {
+      const k = store.placing?.span ?? 1;
+      ctx.setLineDash([0.08, 0.07]); ctx.strokeStyle = 'rgba(190,215,255,.75)'; ctx.lineWidth = 0.025;
+      for (const i of spots) { ctx.beginPath(); ctx.roundRect((i % size) + 0.06, Math.floor(i / size) + 0.06, k - 0.12, k - 0.12, 0.12); ctx.stroke(); }
+      ctx.setLineDash([]);
+    }
     if (main && on) for (const i of guide(store)?.cells ?? []) {
       const k = (now / 1400) % 1, o = 0.04 + 0.16 * k;
       ctx.strokeStyle = `rgba(190,220,255,${(1 - k) * 0.95})`; ctx.lineWidth = 0.035;
@@ -410,17 +438,18 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
       const want: Res | null | undefined = c.kind === 'assembler' ? c.recipe : c.kind === 'void_out' ? c.res : c.kind === 'zone' ? made ?? st?.out?.res ?? analysisOf(g, c.design!).outRes : GEN_RES[c.kind];
       if (!want || isManual(c.kind)) return;
       // 순수 생성기는 내보내지 못해도 만드는 속도를 그대로 쓴다. 조립기 등은 실제로 내보내는 양
-      const k = main ? surgeOf(g, i) : 1, gen = c.kind.startsWith('gen_');
-      const rate = gen ? (c.kind === 'gen_electron' ? g.stats.electron_production : g.stats.quark_production) * k : made ? res.cellFx[i]?.made[made] ?? 0 : st?.out?.rate ?? 0;
+      // 혜성 가속 중이면 판 전체가 가속된다: 꼬리표 앞에 ×배율, 테두리 금색 (UI 11.8)
+      const comet = cometMult(g), k = main ? surgeOf(g, i) : 1, gen = c.kind.startsWith('gen_');
+      const rate = gen ? (c.kind === 'gen_electron' ? g.stats.electron_production : g.stats.quark_production) * k * comet : made ? res.cellFx[i]?.made[made] ?? 0 : st?.out?.rate ?? 0;
       if (made && !(rate > 1e-12)) return;
       const stop = !(rate > 1e-12);
       const u = 1 / cell, cx = (i % size) + 0.5, cy = Math.floor(i / size) + 0.965;
       // 구역 꼬리표에는 결과물 기호도 쓴다 (`H 3.2e12/초`)
-      const label = stop ? '멈춤' : `${c.kind === 'zone' ? `${SYMBOL[want]} ` : ''}${fmt(rate, store.settings.notation)}/초`, fh = 12 * u;
+      const label = stop ? '멈춤' : `${comet > 1 ? `×${comet} ` : ''}${c.kind === 'zone' ? `${SYMBOL[want]} ` : ''}${fmt(rate, store.settings.notation)}/초`, fh = 12 * u;
       ctx.font = '700 100px "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif';
       const tw = (ctx.measureText(label).width / 100) * fh, dot = 3.5 * u, pad = 7 * u, gap = 5 * u, h = 18 * u;
       const w = pad * 2 + dot * 2 + gap + tw, x0 = cx - w / 2, color = RES_COLOR[want];
-      const hot = k > 1 && !stop;
+      const hot = (k > 1 || comet > 1) && !stop;
       ctx.fillStyle = 'rgba(8,14,30,.94)'; ctx.strokeStyle = stop ? '#ff6b78' : hot ? '#ffc861' : 'rgba(130,160,210,.35)'; ctx.lineWidth = (stop || hot ? 1.5 : 1) * u;
       ctx.beginPath(); ctx.roundRect(x0, cy - h / 2, w, h, h / 2); ctx.fill(); ctx.stroke();
       ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x0 + pad + dot, cy, dot, 0, Math.PI * 2); ctx.fill();
@@ -491,6 +520,30 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
     }
     for (const l of labels) badge(l.text, l.x, Math.max(-margin + 0.16, l.y), store.zoneLevel ? 0.1 : 0.16, l.warn ? '#ff8a94' : '#dbe9ff');
     if (main) expanding(ctx, now);
+  }
+
+  /** 천체 조립기: 실루엣이 가운데, 둘레 점선 원이 가운데부터 차오른다. 꼬리표에 이름과 % (UI 11.3) */
+  function celTile(x: number, y: number, k: number) {
+    const ctx = txRef.current!.getContext('2d')!, g = store.game, ck = g.cel.k;
+    if (!CELESTIALS[ck]) return;
+    const need = celNeed(ck), total = Object.values(need).reduce((a, b) => a + b, 0);
+    const frac = Object.entries(need).reduce((a, [r, n]) => a + Math.min(n, g.cel.got[r as Res] ?? 0), 0) / total;
+    const cx = x + k / 2, cy = y + k / 2 - 0.04 * k, R = 0.3 * k;
+    ctx.save();
+    ctx.fillStyle = 'rgba(159,184,216,.16)'; ctx.beginPath(); ctx.arc(cx, cy, R * Math.sqrt(frac), 0, 7); ctx.fill();
+    ctx.setLineDash([0.05 * k, 0.04 * k]); ctx.strokeStyle = 'rgba(159,184,216,.6)'; ctx.lineWidth = 0.012 * k;
+    ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+    if (frac > 0) { ctx.strokeStyle = '#cfe0ff'; ctx.lineWidth = 0.02 * k; ctx.beginPath(); ctx.arc(cx, cy, R, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2); ctx.stroke(); }
+    const flash = performance.now() - store.celFlash;
+    if (flash < 3000) { const a = 1 - flash / 3000; ctx.strokeStyle = `rgba(200,225,255,${a})`; ctx.lineWidth = 0.04; ctx.beginPath(); ctx.roundRect(x - 0.1, y - 0.1, k + 0.2, k + 0.2, 0.2); ctx.stroke(); }
+    ctx.restore();
+    drawCel(ctx, ck, cx, cy, R * 1.25, undefined, 1.3);
+    const u = 1 / cell, label = `${CELESTIALS[ck].name} ${Math.floor(frac * 1000) / 10}%`;
+    ctx.font = '700 100px "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif';
+    const fh = 13 * u, tw = (ctx.measureText(label).width / 100) * fh, h = 20 * u, w = tw + 16 * u, ly = y + k - 0.035 - h / 2;
+    ctx.fillStyle = 'rgba(8,14,30,.94)'; ctx.strokeStyle = 'rgba(159,184,216,.7)'; ctx.lineWidth = u;
+    ctx.beginPath(); ctx.roundRect(cx - w / 2, ly - h / 2, w, h, h / 2); ctx.fill(); ctx.stroke();
+    ctx.save(); ctx.translate(cx, ly); ctx.scale(fh / 100, fh / 100); ctx.fillStyle = '#dbe9ff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(label, 0, 4); ctx.restore();
   }
 
   /** 확장 연출 (UI U5.7): 옛 판 자리가 판을 꽉 채운 데서 시작해 새 판까지 물러난다.

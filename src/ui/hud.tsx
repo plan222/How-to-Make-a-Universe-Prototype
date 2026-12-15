@@ -4,7 +4,9 @@ import { starPercent } from '../core/analysis';
 import { price, type Device } from '../core/design';
 import * as E from '../core/edit';
 import { fmtTime } from '../core/format';
-import { bestStar, discardVoid, have, income, madeRate, nextGoal, voidTotal, type Game } from '../core/game';
+import { celEta, celGauges, cometMult, discardVoid, findCel, have, income, madeRate, nextGoal, owned, voidTotal, type Game } from '../core/game';
+import { CELESTIALS, CEL_COUNT, SUN, sizeText } from '../core/celestial';
+import { CelIcon, goCel, placeHint } from './Celestial';
 import { NODE, kindUnlocked, levelOf, nextCost } from '../core/tree';
 import { useStore, type Store, type Tool } from '../app/store';
 import { guide } from './guide';
@@ -20,21 +22,39 @@ export function GuideBar() {
 }
 export const pulse = (s: Store, key: string) => (guide(s)?.ui?.includes(key) ? 'pulse' : '');
 
+/** 다음 목표가 지금 천체일 때 (UI 11.2): 아이콘 · 이름 · 재료마다 막대와 % · 남은 시간 */
+function CelGoal({ g }: { g: Game }) {
+  const k = g.cel.k, placed = !!findCel(g), eta = celEta(g);
+  return (
+    <>
+      <CelIcon k={k} size={30} />
+      <b>{CELESTIALS[k].name}</b>
+      <span class="mats">{celGauges(g).map((x) => <span key={x.res} title={RES_NAME[x.res]}><ResIcon res={x.res} size={14} /><i class="mini"><i style={{ width: `${Math.min(100, (x.got / x.need) * 100)}%` }} /></i>{Math.floor((x.got / x.need) * 100)}%</span>)}</span>
+      <span class="wait">{!placed ? '설계도를 놓으세요' : eta === 0 ? '곧 완성' : Number.isFinite(eta) ? `남은 약 ${fmtTime(eta)}` : '재료가 들어오지 않는다'}</span>
+    </>
+  );
+}
 export function TopBar() {
-  const s = useStore(), g = s.game, goal = nextGoal(g), star = bestStar(g);
+  const s = useStore(), g = s.game, goal = nextGoal(g);
   const cost = goal ? nextCost(g.levels, NODE[goal]) : null;
   const rate = income(g), needE = cost?.find((c) => c.res === 'energy')?.amount ?? 0;
   const wait = needE <= g.energy ? 0 : rate > 0 ? (needE - g.energy) / rate : Infinity;
+  // 천체 조립기를 산 뒤에는 지금 천체가 다음 목표다. 트리에서 노드를 고정하면 그 노드가 먼저 (UI 11.2)
+  const cel = s.has('celestial_assembler') && !g.pinned && g.cel.k < CEL_COUNT;
+  const boost = g.sky.boost > 0, suns = owned(g, 'sun');
   return (
     <header class="top panel">
       <div class="stat energy" data-testid="energy"><ResIcon res="energy" size={30} /><div><b>{num(g.energy)}</b><small>+{num(rate)}/초</small></div></div>
       {s.has('auto_generators') && <Reveal from="top" class="stat"><ResIcon res="hydrogen" size={30} /><div><b>{num(madeRate(g, 'hydrogen'))}/초</b><small>수소</small></div></Reveal>}
       {s.stage >= 2 && <Reveal from="top" class="stat where"><Where /></Reveal>}
-      <button class={`goal ${cost?.every((c) => have(g, c.res) >= c.amount) && goal ? 'ready' : ''}`} onClick={() => { s.screen = 'tree'; s.notify(); }}>
+      <button class={`goal ${cel ? 'cel' : ''} ${!cel && cost?.every((c) => have(g, c.res) >= c.amount) && goal ? 'ready' : ''}`} data-testid="goal" onClick={() => { s.screen = cel ? 'cel' : 'tree'; s.celPick = null; s.notify(); }}>
         <small>{g.pinned ? '고정한 목표' : '다음 목표'}</small>
-        {goal && cost ? <><b>{NODE[goal].name}{NODE[goal].maxLevel > 1 ? ` Lv.${levelOf(g.levels, goal) + 1}` : ''}</b><Cost list={cost.map((c) => ({ ...c, have: have(g, c.res) }))} /><span class="wait">{wait === 0 ? (cost.every((c) => have(g, c.res) >= c.amount) ? '지금 살 수 있음' : '재료가 모자람') : Number.isFinite(wait) ? `약 ${fmtTime(wait)}` : ''}</span></> : <b>모두 해금했다</b>}
+        {cel ? <CelGoal g={g} /> : goal && cost ? <><b>{NODE[goal].name}{NODE[goal].maxLevel > 1 ? ` Lv.${levelOf(g.levels, goal) + 1}` : ''}</b><Cost list={cost.map((c) => ({ ...c, have: have(g, c.res) }))} /><span class="wait">{wait === 0 ? (cost.every((c) => have(g, c.res) >= c.amount) ? '지금 살 수 있음' : '재료가 모자람') : Number.isFinite(wait) ? `약 ${fmtTime(wait)}` : ''}</span></> : <b>모두 해금했다</b>}
+        {boost && <span class="comet-pill" data-testid="comet-boost">혜성 가속 ×{cometMult(g)} · {Math.ceil(g.sky.boost)}초 남음<i style={{ width: `${(g.sky.boost / g.stats.comet_time) * 100}%` }} /></span>}
       </button>
-      {star && <Reveal from="top" class="stat sun"><button onClick={() => { s.starCell = star.cell; s.screen = 'star'; s.notify(); }}><i class="sun-dot" /><div><b>태양의 {starPercent(star.amount).toFixed(1)}%</b><small>항성 조립기</small></div></button></Reveal>}
+      {g.cel.k === SUN && findCel(g) && <Reveal from="top" class="stat sun"><button onClick={() => { s.screen = 'sun'; s.notify(); }}><i class="sun-dot" /><div><b>태양의 {starPercent(g.cel.got.hydrogen ?? 0).toFixed(1)}%</b><small>태양 설계도</small></div></button></Reveal>}
+      {g.stats.sun_recipe > 0 && <Reveal from="top" class="stat sun"><i class="sun-dot" /><div><b>태양 {num(suns)}</b><small>만든 태양</small></div></Reveal>}
+      {g.celAt.length > 0 && <button class="sky-btn" title="하늘 보기 (H)" aria-label="하늘 보기" data-act="sky" onClick={() => { s.sky = true; s.notify(); }}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><ellipse cx="12" cy="13" rx="9.5" ry="4" /><circle cx="12" cy="13" r="2.4" /><circle cx="19" cy="6" r="1.2" /></svg></button>}
       <button class="gear" title="설정" aria-label="설정" onClick={() => { s.screen = s.screen === 'settings' ? null : 'settings'; s.notify(); }}>
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3.2" /><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1" stroke-linecap="round" /></svg>
       </button>
@@ -60,7 +80,7 @@ function Where() {
 const CARDS: { id: string; kinds: BasicKind[] }[] = [
   { id: 'up', kinds: ['gen_up', 'manual_up'] }, { id: 'down', kinds: ['gen_down', 'manual_down'] }, { id: 'electron', kinds: ['gen_electron', 'manual_electron'] },
   { id: 'asm', kinds: ['assembler', 'manual_assembler'] }, { id: 'manual_storage', kinds: ['manual_storage'] }, { id: 'void_in', kinds: ['void_in'] },
-  { id: 'void_out', kinds: ['void_out'] }, { id: 'storage', kinds: ['storage'] }, { id: 'star', kinds: ['star'] },
+  { id: 'void_out', kinds: ['void_out'] }, { id: 'storage', kinds: ['storage'] },
 ];
 export interface CardView { id: string; options: Device[]; cur: Device }
 /** 지금 보이는 카드. 기본은 자동(해금했으면) */
@@ -98,6 +118,7 @@ export function Palette() {
   return (
     <>
     <Reveal class="palette panel">
+      {s.has('celestial_assembler') && g.cel.k < CEL_COUNT && <Blueprint />}
       <h3>기본 장치</h3>
       <div class="basics">
         {cards(s).map((c, i) => {
@@ -126,9 +147,10 @@ export function Palette() {
         })}
       </div>
       {s.zoneLevel && <small class="zone-note">구역 화면에서는 구역을 우클릭해 복사 · 판 전체 복사를 한다. 구역을 누르면 안으로 들어간다</small>}
+      {g.stats.drawer > 0 && <DrawerList />}
       {s.has('void_pouch') && (
         <Reveal class="void">
-          <h3>공허주머니 <small>{num(voidTotal(g))} / {num(g.stats.void_capacity)}</small></h3>
+          <h3>공허주머니 <small>{num(voidTotal(g))}{g.stats.void_free ? ' · 상한 없음' : ` / ${num(g.stats.void_capacity)}`}</small></h3>
           <div class="void-list">
             {stored.length ? stored.map(([r, v]) => <span key={r} title={RES_NAME[r]}><ResIcon res={r} size={18} />{num(v)}<button title={`${RES_NAME[r]} 버리기`} aria-label={`${RES_NAME[r]} 버리기`} onClick={() => { discardVoid(g, r); s.notify(); }}>×</button></span>) : <small>비어 있다</small>}
           </div>
@@ -171,6 +193,7 @@ export function Toolbar() {
       <div class="views panel">
         {s.showPalette && <button class={s.showWires ? 'on' : ''} onClick={() => { s.showWires = !s.showWires; s.notify(); }}>선 보기<kbd>L</kbd></button>}
         <button class={s.screen === 'tree' ? 'on' : pulse(s, 'tree')} data-open="tree" onClick={() => { s.screen = s.screen === 'tree' ? null : 'tree'; s.notify(); }}>해금 트리<kbd>T</kbd></button>
+        {s.has('celestial_assembler') && <Reveal from="bottom"><button class={s.screen === 'cel' ? 'on' : ''} data-open="cel" onClick={() => { s.screen = s.screen === 'cel' ? null : 'cel'; s.celPick = null; s.notify(); }}>천체<kbd>J</kbd></button></Reveal>}
         {s.has('manual_quark_generator') && <Reveal from="bottom"><button class={s.screen === 'elements' ? 'on' : ''} data-open="elements" onClick={() => { s.screen = s.screen === 'elements' ? null : 'elements'; s.notify(); }}>도감<kbd>E</kbd></button></Reveal>}
       </div>
     </footer>
@@ -180,3 +203,38 @@ const TIPS = {
   select: '우클릭 장치 메뉴 · 수동 생성기 · 핵자 조립기는 클릭하면 만든다 · R 회전 · Esc 닫기', place: '누르면 하나 놓고 끝 · Space 를 누른 채 누르거나 끌면 이어서 놓는다 · R 회전 · Esc 그만',
   wire: '장치에서 끌어 잇기 · 선을 누르면 끊기 · 여럿을 골라 끌면 한꺼번에', demolish: '누르거나 끌어서 철거 · 전액 환불', paste: '누른 자리에 붙여넣기 · Esc 그만',
 };
+
+/** 팔레트 맨 위 천체 설계도 카드 (UI 11.2). 판에 놓였으면 흐리게 `놓임` */
+function Blueprint() {
+  const s = useStore(), g = s.game, k = g.cel.k, placed = !!findCel(g), d = E.celDevice(g);
+  const holding = s.tool === 'place' && s.placing?.kind === 'celestial', fits = !!d && !E.fitFail(g, s.place, d);
+  return (
+    <Reveal class="blueprint-wrap">
+      <button class={`blueprint ${holding ? 'on' : ''} ${placed ? 'placed' : ''} ${fits ? '' : 'off'}`} data-card="celestial" onClick={() => (placed ? goCel(s) : d && (fits ? s.pick(d) : s.toast(placeHint(g), 'warn')))}>
+        <span class="slot"><CelIcon k={k} size={36} /></span>
+        <span><small>천체 설계도 · {k + 1} / {CEL_COUNT}</small><b>{CELESTIALS[k].name}</b><em>크기 {sizeText(k)} · 무료</em></span>
+        {holding ? <i class="badge">드는 중</i> : placed && <i class="badge">놓임</i>}
+      </button>
+    </Reveal>
+  );
+}
+/** 설계 서랍 (우주 먼지 보상): 넣어 둔 구역 설계를 같은 단의 구역 칸에 붙인다 */
+function DrawerList() {
+  const s = useStore(), g = s.game, tier = E.tierAt(g, s.place) - 1;
+  return (
+    <div class="drawer">
+      <h3>설계 서랍 <small>{g.drawer.length}</small></h3>
+      {g.drawer.length ? g.drawer.map((x, i) => {
+        const ok = s.zoneLevel && x.design.tier === tier;
+        return (
+          <div key={i} class="drawer-row">
+            <button disabled={!ok} title={ok ? '눌러서 구역 칸에 붙이기' : `${x.design.tier + 1}단 화면에서 붙인다`} onClick={() => s.setMode({ kind: 'zone', src: { kind: 'zone', rot: 0, design: x.design, name: x.name }, from: -1 })}>
+              <b>{x.name}</b><small>{x.design.tier}단 · {num(price({ kind: 'zone', rot: 0, design: x.design }))}</small>
+            </button>
+            <button class="x" aria-label={`${x.name} 서랍에서 빼기`} title="서랍에서 빼기" onClick={() => { g.drawer = g.drawer.filter((_, j) => j !== i); s.notify(); }}>×</button>
+          </div>
+        );
+      }) : <small>구역 팝업의 `서랍에 넣기` 로 설계를 넣는다</small>}
+    </div>
+  );
+}

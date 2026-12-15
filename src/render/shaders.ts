@@ -30,7 +30,8 @@ uniform float uTime;
 out vec4 outColor;
 
 float sdRoundBox(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
-float fillAA(float d) { float w = fwidth(d); return clamp(0.5 - d / w, 0.0, 1.0); }
+// 거리가 일정하면(fwidth 0) 0 으로 나누지 않는다. GPU 에 따라 NaN 이 되어 사각형 전체가 칠해진다
+float fillAA(float d) { return clamp(0.5 - d / max(fwidth(d), 1e-6), 0.0, 1.0); }
 float sdSeg(vec2 p, vec2 a, vec2 b) { vec2 pa = p - a, ba = b - a; return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)); }
 mat2 rot(float a) { float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
 float sdBody(vec2 p) { return sdRoundBox(p, vec2(0.74), 0.16); }
@@ -45,7 +46,7 @@ vec4 sphere(vec2 p, vec2 c, float r, vec3 base) {
 }
 vec4 over(vec4 a, vec4 b) { return vec4(mix(a.rgb, b.rgb, b.a), max(a.a, b.a)); }
 float ring(vec2 q, vec2 ab) { float k0 = length(q / ab), k1 = length(q / (ab * ab)); return abs(k0 * (k0 - 1.0) / max(k1, 1e-4)); }
-float lineAA(float d, float w) { return clamp(0.5 - (d - w) / fwidth(d), 0.0, 1.0); }
+float lineAA(float d, float w) { return clamp(0.5 - (d - w) / max(fwidth(d), 1e-6), 0.0, 1.0); }
 
 // 아이콘은 반지름 0.3 안에 그린다. 장치와 낱개가 같은 함수를 쓴다 (UI U7.2)
 vec4 icon(int id, vec2 p, vec3 c, float act, float t) {

@@ -1,6 +1,6 @@
 // 패널에 쓰는 아이콘도 판과 같은 셰이더로 한 번 그려 이미지로 쓴다. 같은 자원은 어디서나 같은 모양이다.
 import type { Res } from '../core/data';
-import { hasOutput, inPorts, outSide, portSide, type Device } from '../core/design';
+import { inPorts, outSides, portSide, type Device } from '../core/design';
 import { Renderer, type Tile } from './renderer';
 import { RES_COLOR, deviceLook, resIcon, rgb } from './colors';
 
@@ -20,7 +20,7 @@ export const resImage = (r: Res) => shot(r, { scale: 1, icon: resIcon(r), color:
 export function portsOf(d: Device): [number, number, number, number] {
   const p: [number, number, number, number] = [0, 0, 0, 0];
   for (const q of inPorts(d)) p[portSide(d, q)] = 1;
-  if (hasOutput(d)) p[outSide(d)] = 2;
+  for (const k of outSides(d)) p[k] = 2;
   return p;
 }
 export function deviceImage(d: Device, out: Res | null = null): string {

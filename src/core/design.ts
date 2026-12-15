@@ -14,8 +14,16 @@ export interface Device {
   readonly design?: Design;
   /** 구역에 붙인 이름. 없으면 결과물로 짓는다 */
   readonly name?: string;
+  /** 칸 크기 천체 조립기의 한 변. 이 칸이 왼쪽 위이고 나머지 칸은 덮인다 (PRD 11.4) */
+  readonly span?: number;
+  /** 보관함 · 기초 보관함의 네 변 포트 (북 · 동 · 남 · 서): 입력 · 출력 · 없음 (PRD 5.7). 없으면 서 입력 · 동 출력 */
+  readonly io?: readonly Io[];
+  /** 출력 포트마다 내보낼 자원. 없으면 들어온 것 */
+  readonly outs?: readonly (Res | null)[];
 }
-export interface Wire { readonly from: number; readonly to: number; readonly port: number }
+export type Io = 'in' | 'out' | null;
+/** out 은 출력이 여럿인 장치(보관함)에서 선이 나가는 변 */
+export interface Wire { readonly from: number; readonly to: number; readonly port: number; readonly out?: number }
 export interface Grid {
   readonly size: number;
   readonly cells: readonly (Device | null)[];
@@ -33,18 +41,27 @@ export const supplyPort = (from: number) => -from - 2;
 
 /** 입력 포트 0 · 1 · 2 = 12시 · 6시 · 9시 */
 const PORT_SIDE = [0, 2, 3];
-export const portSide = (d: Device, port: number) => ((PORT_SIDE[port] + d.rot) % 4) as Side;
-export const outSide = (d: Device) => ((1 + d.rot) % 4) as Side;
+/** 네 변 포트를 고르는 장치. 입력 포트 번호가 곧 변이다 */
+export const isStore = (d: Device | null | undefined) => d?.kind === 'storage' || d?.kind === 'manual_storage';
+export const DEFAULT_IO: readonly Io[] = [null, 'out', null, 'in'];
+export const ioOf = (d: Device): readonly Io[] => d.io ?? DEFAULT_IO;
+export const portSide = (d: Device, port: number) => (isStore(d) ? port : (PORT_SIDE[port] + d.rot) % 4) as Side;
+/** 출력 변들. 보관함은 여럿일 수 있다 */
+export const outSides = (d: Device): Side[] => (isStore(d) ? ([0, 1, 2, 3] as Side[]).filter((k) => ioOf(d)[k] === 'out') : hasOutput(d) ? [((1 + d.rot) % 4) as Side] : []);
+export const outSide = (d: Device, out?: number) => (isStore(d) ? ((out ?? outSides(d)[0] ?? 1) as Side) : ((1 + d.rot) % 4) as Side);
+/** 보관함 출력 변이 내보내는 자원. 고르지 않았으면 null (들어온 것) */
+export const outPick = (d: Device, out?: number): Res | null => (isStore(d) && out !== undefined ? d.outs?.[out] ?? null : null);
 
 export function inPorts(d: Device): number[] {
   switch (d.kind) {
-    case 'manual_assembler': case 'assembler': return [0, 1, 2];
-    case 'void_in': case 'storage': case 'manual_storage': case 'star': return [2];
+    case 'manual_assembler': case 'assembler': case 'celestial': return [0, 1, 2];
+    case 'void_in': return [2];
+    case 'storage': case 'manual_storage': return [0, 1, 2, 3].filter((k) => ioOf(d)[k] === 'in');
     case 'zone': return [0, 1, 2].filter((p) => d.design!.supply[p]);
     default: return [];
   }
 }
-export const hasOutput = (d: Device) => d.kind !== 'void_in' && d.kind !== 'star';
+export const hasOutput = (d: Device): boolean => (isStore(d) ? ioOf(d).includes('out') : d.kind !== 'void_in' && d.kind !== 'celestial');
 
 // ── 같은 설계는 같은 객체로 ─────────────────────────
 const pool = new Map<string, Design>();
@@ -55,7 +72,7 @@ export const designId = (d: Design) => ids.get(d)!;
 export function intern(d: Design): Design {
   if (ids.has(d)) return d;
   const key = JSON.stringify([d.tier, d.size, d.supply, d.wires.map((w) => [w.from, w.to, w.port]),
-    d.cells.map((c) => c && [c.kind, c.rot, c.recipe ?? 0, c.res ?? 0, c.name ?? 0, c.design ? designId(intern(c.design)) : 0])]);
+    d.wires.map((w) => w.out ?? -9), d.cells.map((c) => c && [c.kind, c.rot, c.recipe ?? 0, c.res ?? 0, c.name ?? 0, c.span ?? 0, c.io ?? 0, c.outs ?? 0, c.design ? designId(intern(c.design)) : 0])]);
   const hit = pool.get(key);
   if (hit) return hit;
   const made: Design = { tier: d.tier, size: d.size, supply: d.supply, wires: d.wires, cells: d.cells.map((c) => (c?.design ? { ...c, design: intern(c.design) } : c)) };
@@ -101,9 +118,35 @@ const containsIn = (kind: Kind) => {
   return f;
 };
 const storageIn = containsIn('storage');
-const starIn = containsIn('star');
+const celIn = containsIn('celestial');
 export const hasStorage = (d: Device) => d.kind === 'storage' || d.kind === 'manual_storage' || (!!d.design && storageIn(d.design));
-export const hasStar = (d: Device) => d.kind === 'star' || (!!d.design && starIn(d.design));
+/** 천체 조립기가 들어 있는가 (판에 하나뿐이다, PRD 11.3) */
+export const hasCel = (d: Device | null | undefined) => !!d && (d.kind === 'celestial' || (!!d.design && celIn(d.design)));
+/** 천체 조립기를 뺀 설계. 복사 · 서랍에 넣을 때 그 자리는 빈칸이 된다 */
+export const stripCel: (d: Design) => Design = memoDesign((d) => {
+  if (!celIn(d)) return d;
+  const gone = new Set<number>();
+  const cells = d.cells.map((c, i) => { if (c?.kind === 'celestial') { gone.add(i); return null; } return c?.design && celIn(c.design) ? { ...c, design: stripCel(c.design) } : c; });
+  return intern({ ...d, cells, wires: d.wires.filter((w) => !gone.has(w.from) && !gone.has(w.to)) });
+});
+const coverCache = new WeakMap<Grid, Map<number, number>>();
+/** 칸 크기 천체 조립기가 덮은 칸 → 그 조립기의 칸 (왼쪽 위) */
+export function coverOf(g: Grid): Map<number, number> {
+  let m = coverCache.get(g);
+  if (!m) {
+    m = new Map();
+    g.cells.forEach((c, i) => {
+      const k = c?.span ?? 1;
+      if (k > 1) for (let y = 0; y < k; y++) for (let x = 0; x < k; x++) if (x || y) m!.set(i + y * g.size + x, i);
+    });
+    coverCache.set(g, m);
+  }
+  return m;
+}
+/** 그 칸을 차지한 장치의 칸. 덮인 칸이면 조립기 칸 */
+export const anchorOf = (g: Grid, i: number) => coverOf(g).get(i) ?? i;
+/** 빈 칸인가 (덮인 칸은 빈 칸이 아니다) */
+export const isFreeCell = (g: Grid, i: number) => !g.cells[i] && !coverOf(g).has(i);
 
 
 // ── 연결 ──────────────────────────────────────────
@@ -130,7 +173,9 @@ export function links(g: Grid): Link[] {
     const a = w.from >= 0 ? g.cells[w.from] : g.supply?.[supplyPort(w.from)];
     const b = w.to >= 0 ? g.cells[w.to] : w.to === RESULT && g.tier !== undefined;
     if (!a || !b || (w.to >= 0 && !inPorts(g.cells[w.to]!).includes(w.port))) continue;
-    made.set(`${w.from},${w.to},${w.port}`, w);
+    // 보관함은 고른 출력 변에서만 나간다
+    if (typeof a === 'object' && isStore(a) && (w.out === undefined || ioOf(a)[w.out] !== 'out')) continue;
+    made.set(`${w.from},${w.to},${w.port},${w.out ?? ''}`, w);
   }
   const all = [...made.values()];
   linkCache.set(g, all);

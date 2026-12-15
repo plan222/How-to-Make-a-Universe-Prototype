@@ -1,9 +1,11 @@
 import {
-  ASSEMBLER_STOCK, BASIC_STORAGE_CAP, CLICK_INTERVAL, START_SIZE, stageSize, energyOf, WAVES, MANUAL_TIME, RECIPES, RECIPE_IDS, STAR_GOAL, GEN_RES, isManual, isManualGen, isQuark,
+  ASSEMBLER_STOCK, BASIC_STORAGE_CAP, CLICK_INTERVAL, START_SIZE, stageSize, energyOf, WAVES, MANUAL_TIME, RECIPES, RECIPE_IDS, GEN_RES, isManual, isManualGen, isQuark,
   type Amounts, type CostRes, type Kind, type Res, type Stats,
 } from './data';
 import { addAmounts, analyze, evaluate, type Env, type GridResult } from './analysis';
-import { emptyGrid, hasStar, hasStorage, intern, midIndex, type Design, type Device, type Grid } from './design';
+import { anchorOf, coverOf, emptyGrid, hasCel, hasStorage, intern, isStore, midIndex, outPick, type Design, type Device, type Grid } from './design';
+import { CEL_COUNT, SUN, celNeed, celWants } from './celestial';
+import { BIG } from './solver';
 import { NODE, computeStats, levelOf, nextCost, recipeUnlocked, requirementsMet, stageOf, NODES, type Levels } from './tree';
 
 /** 메인 판에 놓인 장치 하나의 살아 있는 상태 */
@@ -29,8 +31,6 @@ export interface Runtime {
   buf: Record<string, number>;
   /** 보관함 내용물. 구역은 안에 든 보관함 전체의 합 (ROADMAP A5) */
   store: Amounts;
-  /** 항성 조립기에 든 수소 */
-  star: number;
   wait: number;
   turn: number;
   /** 자동 장치 클릭 가속이 남은 초. 그동안 생산량이 배율만큼 늘어난다 */
@@ -48,7 +48,29 @@ export type GameEvent =
   | { type: 'surge'; cell: number; seconds: number; mult: number }
   | { type: 'voidFull' }
   | { type: 'expand'; stage: number }
+  /** k 번째 천체를 완성했다 */
+  | { type: 'celestial'; k: number }
   | { type: 'ending' };
+
+/** 지나가는 천체 하나 (PRD 11.8). x · y 는 화면 비율, 그림은 화면이 맡는다 */
+export interface SkyObj { id: number; kind: 'star' | 'comet'; age: number; life: number; x: number; y: number }
+export interface Sky {
+  /** 무작위 상태. 코어는 난수를 직접 부르지 않고 이 수로 다음 값을 만든다 */
+  seed: number;
+  /** 다음 별똥별 · 혜성까지 남은 초 */
+  star: number; comet: number;
+  /** 혜성 가속이 남은 초 */
+  boost: number;
+  /** 유성우로 남은 별똥별 수와 다음까지 남은 초 */
+  shower: number; showerWait: number;
+  objs: SkyObj[];
+  next: number;
+}
+export const newSky = (seed = 1): Sky => ({ seed, star: 30, comet: 76, boost: 0, shower: 0, showerWait: 0, objs: [], next: 1 });
+/** 천체 사슬의 진행: k 번째 천체를 만드는 중이고 재료가 got 만큼 들어왔다. k = CEL_COUNT 면 모두 만들었다 */
+export interface CelState { k: number; got: Amounts }
+/** 설계 서랍에 넣은 구역 설계 (PRD 11.7) */
+export interface Drawer { name: string; design: Design }
 
 export interface Game {
   energy: number;
@@ -70,6 +92,11 @@ export interface Game {
   pinned: string | null;
   time: number;
   endedAt: number | null;
+  cel: CelState;
+  /** 천체를 완성한 시각 (하늘에 걸린 순서) */
+  celAt: number[];
+  sky: Sky;
+  drawer: Drawer[];
   // 아래는 저장하지 않는다
   stats: Stats;
   voidFull: boolean;
@@ -82,7 +109,7 @@ export interface Game {
 }
 
 export const newRuntime = (free = false): Runtime => ({
-  free, queue: [], making: -1, orders: 0, crafting: null, slots: [], stock: [], lock: {}, part: {}, buf: {}, store: {}, star: 0, wait: 0, turn: 0, surge: 0,
+  free, queue: [], making: -1, orders: 0, crafting: null, slots: [], stock: [], lock: {}, part: {}, buf: {}, store: {}, wait: 0, turn: 0, surge: 0,
 });
 
 /** 시작 조립기 자리 (5 × 5 판 가운데) */
@@ -113,17 +140,143 @@ export function makeGame(p: Partial<Game>): Game {
   const main = p.main ?? emptyGrid(stageSize(stage));
   const g: Game = {
     energy: 0, levels: {}, main, rt: main.cells.map((c) => (c ? newRuntime() : null)), flights: [], loose: [], wave: WAVES.length, void: {},
-    seen: [], registered: [], pinned: null, time: 0, endedAt: null,
+    seen: [], registered: [], pinned: null, time: 0, endedAt: null, cel: { k: 0, got: {} }, celAt: [], sky: newSky(), drawer: [],
     voidFull: false, last: null as unknown as GridResult, handIncome: 0, clickWait: 0, events: [], ...p,
     built: [...new Set([...(p.built ?? []), ...main.cells.flatMap((c) => (c ? [c.kind] : []))])],
     stage,
-    // 다른 게임을 펼쳐 넣어도 수치는 늘 레벨에서 나온다
-    stats: computeStats(p.levels ?? {}),
+    // 다른 게임을 펼쳐 넣어도 수치는 늘 레벨과 천체에서 나온다
+    stats: statsOf(p.levels ?? {}, p.cel?.k ?? 0),
   };
   refresh(g);
   return g;
 }
-export const envOf = (g: Game): Env => ({ ...g.stats, voidFull: g.voidFull });
+/** 혜성 가속 중이면 판 전체 생산이 클릭 가속 배율만큼 (PRD 11.8) */
+export const cometMult = (g: Game) => (g.sky.boost > 0 ? g.stats.auto_click_mult : 1);
+export function envOf(g: Game): Env {
+  const k = cometMult(g);
+  return { ...g.stats, quark_production: g.stats.quark_production * k, electron_production: g.stats.electron_production * k, voidFull: g.voidFull, celWants: celWants(g.cel.k, g.cel.got) };
+}
+
+// ── 천체 (PRD 11장) ─────────────────────────────────
+const ELEMENT_ENERGY: Record<number, Res[]> = {
+  4: ['helium', 'lithium', 'beryllium', 'boron', 'carbon'], 5: ['nitrogen', 'oxygen', 'neon'], 6: ['magnesium', 'silicon'],
+  7: ['sulfur', 'argon'], 10: ['calcium', 'titanium', 'chromium', 'iron'],
+};
+/** 해금 트리의 수치 위에 천체 보상을 얹는다. done = 만든 천체 수 */
+export function statsOf(lv: Levels, done: number): Stats {
+  const s = computeStats(lv), at = (n: number) => done >= n;
+  if (at(1)) s.manual_free = 2;
+  if (at(2)) s.auto_click_auto = 1;
+  if (at(3)) s.assembly_ratio *= 2;
+  if (at(4)) s.drawer = 1;
+  if (at(5)) s.special_zone = 1;
+  if (at(6)) s.starfall = 1;
+  if (at(7)) s.assembly_ratio *= 2;
+  // 벽에서 해방: 공허주머니에 상한이 없다
+  if (at(8)) { s.void_free = 1; s.void_io_speed = BIG; s.void_capacity = 1e300; }
+  if (at(9)) s.comet = 1;
+  if (at(11)) s.auto_click *= 2;
+  if (at(12)) s.meteor = 1;
+  if (at(13)) s.comet_time = 20;
+  if (at(14)) s.sun_recipe = 1;
+  for (const [n, list] of Object.entries(ELEMENT_ENERGY)) if (at(Number(n))) for (const r of list) (s as Record<string, number>)[`energy_${r}`] += 4;
+  return s;
+}
+/** 조합법을 걸 수 있는가. 태양 조합법은 첫 태양을 만들면 열린다 */
+export const canRecipe = (g: Game, r: Res) => (r === 'sun' ? g.stats.sun_recipe > 0 : recipeUnlocked(g.levels, r));
+/** 판 어딘가에 놓인 천체 조립기: 경로(구역 칸들)와 그 격자의 칸 */
+export function findCel(g: Game): { path: number[]; cell: number } | null {
+  const path: number[] = [];
+  let cur: Grid = g.main;
+  for (;;) {
+    const i = cur.cells.findIndex((c) => hasCel(c));
+    if (i < 0) return null;
+    const c = cur.cells[i]!;
+    if (c.kind === 'celestial') return { path, cell: i };
+    path.push(i); cur = c.design!;
+  }
+}
+/** 천체 조립기를 판에서 뺀다. 이어진 선도 끊긴다 */
+function dropCel(g: Game) {
+  const at = findCel(g);
+  if (!at) return;
+  const strip = (grid: Grid, depth: number): Grid => {
+    const cells = grid.cells.slice();
+    let wires = grid.wires;
+    if (depth === at.path.length) { cells[at.cell] = null; wires = wires.filter((w) => w.from !== at.cell && w.to !== at.cell); }
+    else { const k = at.path[depth], c = cells[k]!; cells[k] = { ...c, design: strip(c.design!, depth + 1) as Design }; }
+    const next = { ...grid, cells, wires };
+    return depth === 0 ? next : intern(next as Design);
+  };
+  g.main = strip(g.main, 0);
+  if (!at.path.length) { g.rt[at.cell] = null; g.flights = g.flights.filter((f) => f.to !== at.cell); }
+}
+/** 재료가 다 찼으면 천체를 완성한다: 조립기가 판을 떠나고 보상이 붙고 다음 설계도가 열린다 */
+function checkCel(g: Game) {
+  if (g.cel.k >= CEL_COUNT || celWants(g.cel.k, g.cel.got).length) return;
+  const k = g.cel.k;
+  dropCel(g);
+  g.cel = { k: k + 1, got: {} };
+  g.celAt = [...g.celAt, g.time];
+  g.stats = statsOf(g.levels, g.cel.k);
+  g.events.push({ type: 'celestial', k });
+  if (k === SUN && g.endedAt === null) { g.endedAt = g.time; g.events.push({ type: 'ending' }); }
+  refresh(g);
+}
+/** 천체 조립기에 재료를 넣는다. 다 찬 재료는 넘치지 않는다 */
+function feedCel(g: Game, add: Amounts, k = 1) {
+  if (g.cel.k >= CEL_COUNT) return;
+  const need = celNeed(g.cel.k);
+  for (const r in add) {
+    const n = need[r as Res];
+    if (n === undefined) continue;
+    g.cel.got[r as Res] = Math.min(n, (g.cel.got[r as Res] ?? 0) + add[r as Res]! * k);
+  }
+}
+
+// ── 지나가는 천체 (PRD 11.8) ─────────────────────────
+/** 0 ~ 1 무작위. 상태는 게임에 있어 저장 · 불러오기에도 같은 흐름이다 */
+function rand(sky: Sky) { sky.seed = (Math.imul(sky.seed, 1664525) + 1013904223) >>> 0; return sky.seed / 4294967296; }
+const STAR_LIFE = 6, COMET_LIFE = 8, SHOWER = 5, SHOWER_GAP = 0.4;
+function spawn(sky: Sky, kind: SkyObj['kind']) {
+  sky.objs.push({ id: sky.next++, kind, age: 0, life: kind === 'star' ? STAR_LIFE : COMET_LIFE, x: kind === 'star' ? 0.5 + rand(sky) * 0.42 : 0.72 + rand(sky) * 0.2, y: kind === 'star' ? 0.2 + rand(sky) * 0.62 : 0.12 + rand(sky) * 0.15 });
+}
+function tickSky(g: Game, dt: number) {
+  const sky = g.sky, s = g.stats;
+  sky.boost = Math.max(0, sky.boost - dt);
+  for (const o of sky.objs) o.age += dt;
+  sky.objs = sky.objs.filter((o) => o.age < o.life);
+  if (s.starfall > 0 && (sky.star -= dt) <= 0) { spawn(sky, 'star'); sky.star = 20 + rand(sky) * 20; }
+  // 76초는 끝까지 바뀌지 않는다. 지구를 만들었으면 혜성이 지나간 직후 유성우 (누르지 않아도 온다)
+  if (s.comet > 0 && (sky.comet -= dt) <= 0) { spawn(sky, 'comet'); sky.comet += 76; if (s.meteor > 0) { sky.shower = SHOWER; sky.showerWait = COMET_LIFE; } }
+  if (sky.shower > 0 && (sky.showerWait -= dt) <= 0) { spawn(sky, 'star'); sky.shower--; sky.showerWait = SHOWER_GAP; }
+}
+/** 지나가는 천체를 눌렀다. 별똥별은 판 전체 생산 10초치, 혜성은 판 전체 가속. 받은 것을 돌려준다 */
+export function catchSky(g: Game, id: number): { kind: SkyObj['kind']; energy: number; made: Amounts; cel: boolean } | null {
+  const o = g.sky.objs.find((x) => x.id === id);
+  if (!o) return null;
+  g.sky.objs = g.sky.objs.filter((x) => x !== o);
+  if (o.kind === 'comet') { g.sky.boost = g.stats.comet_time; refresh(g); return { kind: 'comet', energy: 0, made: {}, cel: false }; }
+  return { kind: 'star', ...windfall(g, 10) };
+}
+/** 판 전체 생산 sec 초치를 바로 받는다. 혜성 가속 중이어도 가속 전 생산량으로 센다 */
+export function windfall(g: Game, sec: number): { energy: number; made: Amounts; cel: boolean } {
+  const fx = g.last.fx, k = sec / cometMult(g), made: Amounts = {};
+  g.energy += fx.energy * k;
+  addAmounts(made, fx.made, k);
+  g.main.cells.forEach((d, i) => {
+    const c = d && g.last.cellFx[i];
+    if (!c) return;
+    const rt = g.rt[i]!;
+    for (const r in c.stored) { const v = (rt.store[r as Res] ?? 0) + c.stored[r as Res]! * k; if (v > 1e-9) rt.store[r as Res] = v; else delete rt.store[r as Res]; }
+  });
+  let room = Math.max(0, g.stats.void_capacity - voidTotal(g));
+  for (const r in fx.voidIn) { const x = Math.min(room, Math.max(0, (fx.voidIn[r as Res]! - (fx.voidOut[r as Res] ?? 0)) * k)); if (x > 0) { g.void[r as Res] = (g.void[r as Res] ?? 0) + x; room -= x; } }
+  const cel = Object.values(fx.cel).some((x) => x > 0);
+  feedCel(g, fx.cel, k);
+  checkCel(g);
+  return { energy: fx.energy * k, made, cel };
+}
 export const voidTotal = (g: Game) => Object.values(g.void).reduce((s, x) => s + x, 0);
 
 /** 공허주머니 + 모든 보관함 (PRD 9.3) */
@@ -205,7 +358,10 @@ export function acceptsItem(g: Game, cell: number, res: Res): boolean {
     case 'void_in': return voidTotal(g) + g.flights.length + 1 <= g.stats.void_capacity;
     case 'storage': return true;
     case 'manual_storage': return storeTotal(rt) + coming.length + 1 <= BASIC_STORAGE_CAP;
-    case 'star': return res === 'hydrogen';
+    case 'celestial': {
+      const n = g.cel.k < CEL_COUNT ? celNeed(g.cel.k)[res] : undefined;
+      return n !== undefined && (g.cel.got[res] ?? 0) + coming.filter((f) => f.res === res).length + 1 <= n + 1e-9;
+    }
     default: return false;
   }
 }
@@ -216,7 +372,7 @@ export function giveItem(g: Game, cell: number, res: Res) {
   else if (d.kind === 'assembler') inc(rt.buf, res);
   else if (d.kind === 'void_in') addAmounts(g.void, { [res]: 1 }, 1);
   else if (d.kind === 'storage' || d.kind === 'manual_storage') addAmounts(rt.store, { [res]: 1 }, 1);
-  else if (d.kind === 'star') rt.star += 1;
+  else if (d.kind === 'celestial') { feedCel(g, { [res]: 1 }); checkCel(g); }
 }
 /** 쿼크를 예약한다. 한 번에 대기열 끝까지 채운다 */
 export function startMaking(g: Game, cell: number): boolean {
@@ -267,7 +423,7 @@ export function autoTap(g: Game, cell: number): boolean {
   return made || sped;
 }
 /** 가속 중인 칸의 생산 배율 */
-export const surgeOf = (g: Game, cell: number) => ((g.rt[cell]?.surge ?? 0) > 0 ? g.stats.auto_click_mult : 1);
+export const surgeOf = (g: Game, cell: number) => ((g.rt[cell]?.surge ?? 0) > 0 && g.sky.boost <= 0 ? g.stats.auto_click_mult : 1);
 /** 쌓인 낱개를 손으로 옮긴다 */
 export function dragItem(g: Game, from: number, index: number, to: number): boolean {
   const q = g.rt[from]?.queue;
@@ -278,7 +434,7 @@ export function dragItem(g: Game, from: number, index: number, to: number): bool
 /** 떠다니는 쿼크를 놓는다. 받는 장치 위가 아니면 놓은 자리에서 다시 떠다닌다 */
 export function dropLoose(g: Game, l: Loose, x: number, y: number): boolean {
   l.held = false;
-  const n = g.main.size, inside = x >= 0 && y >= 0 && x < n && y < n, cell = inside ? Math.floor(y) * n + Math.floor(x) : -1;
+  const n = g.main.size, inside = x >= 0 && y >= 0 && x < n && y < n, cell = inside ? anchorOf(g.main, Math.floor(y) * n + Math.floor(x)) : -1;
   if (cell >= 0 && g.main.cells[cell]) {
     if (!acceptsItem(g, cell, l.res)) return false;
     g.loose = g.loose.filter((o) => o !== l);
@@ -293,7 +449,8 @@ function tickLoose(g: Game, dt: number) {
   // 앞 묶음을 모두 조립하면 다음 묶음이 나타난다
   if (g.wave < WAVES.length && !g.loose.length && g.rt.every((x) => !x || (x.making < 0 && !x.slots.length && !x.stock.length))) nextWave(g);
   const n = g.main.size, r = 0.18;
-  const solid = (x: number, y: number) => x < r || y < r || x > n - r || y > n - r || !!g.main.cells[Math.floor(y) * n + Math.floor(x)];
+  const cover = coverOf(g.main);
+  const solid = (x: number, y: number) => { const i = Math.floor(y) * n + Math.floor(x); return x < r || y < r || x > n - r || y > n - r || !!g.main.cells[i] || cover.has(i); };
   for (const l of g.loose) {
     l.age += dt;
     if (l.held) continue;
@@ -357,12 +514,13 @@ function tickManual(g: Game, dt: number): number {
     const out = g.last.links.filter((l) => l.from === i && !l.bad);
     for (let k = 0; k < out.length; k++) {
       const l = out[(rt.turn + k) % out.length];
-      const one = oneKind(g.main.cells[l.to]), kind = one ? portKind(g, l.to, l.port) : null;
+      // 기초 보관함은 출력 변마다 고른 자원만 내보낸다 (고르지 않았으면 받는 쪽이 필요한 것)
+      const one = oneKind(g.main.cells[l.to]), kind = outPick(d, l.out) ?? (one ? portKind(g, l.to, l.port) : null);
       const can = items.filter((r) => (!kind || r === kind) && acceptsItem(g, l.to, r));
       // 아직 정해지지 않은 입력은 다른 입력이 맡지 않은 종류부터 맡는다
       const res = (one && !kind && can.find((r) => ![0, 1, 2].some((p) => portKind(g, l.to, p) === r))) || can[0];
       if (!res) continue;
-      if (one && !kind) g.rt[l.to]!.lock[l.port] = res;
+      if (one && !portKind(g, l.to, l.port)) g.rt[l.to]!.lock[l.port] = res;
       takeItem(rt, res);
       g.flights.push({ from: i, to: l.to, port: l.port, res, t: 0 });
       rt.turn = (rt.turn + k + 1) % out.length;
@@ -413,6 +571,9 @@ export function refresh(g: Game, dt = 0.05) {
 export function tick(g: Game, dt: number) {
   g.time += dt;
   g.clickWait = Math.max(0, g.clickWait - dt);
+  const boosted = g.sky.boost > 0;
+  tickSky(g, dt);
+  if (boosted !== g.sky.boost > 0) refresh(g);
   for (const rt of g.rt) if (rt && rt.surge > 0) rt.surge = Math.max(0, rt.surge - dt);
   tickLoose(g, dt);
   const hand = tickManual(g, dt);
@@ -438,27 +599,30 @@ export function tick(g: Game, dt: number) {
       const v = (rt.store[r as Res] ?? 0) + fx.stored[r as Res]! * dt;
       if (v > 1e-9) rt.store[r as Res] = v; else delete rt.store[r as Res];
     }
-    if (fx.star > 0) rt.star += fx.star * dt;
     if (d.kind === 'manual_assembler') {
       for (const x of res.cells[i]!.ins) rt.part[x.res] = Math.min(1, (rt.part[x.res] ?? 0) + x.rate * dt);
       // 다 모인 것은 흐름이 멎어 있어도 자리가 나면 들어간다
       for (const r of Object.keys(rt.part) as Res[]) if (rt.part[r]! >= 1 - 1e-9 && acceptsItem(g, i, r)) { delete rt.part[r]; giveItem(g, i, r); }
     }
-    // 끝까지 부어도 반올림 오차로 딱 닿지 않을 수 있다
-    if (g.endedAt === null && rt.star >= STAR_GOAL * (1 - 1e-12)) { g.endedAt = g.time; g.events.push({ type: 'ending' }); }
   });
+  feedCel(g, res.fx.cel, dt);
+  checkCel(g);
 }
 
 export const income = (g: Game) => g.last.fx.energy + g.handIncome;
 /** 초당 생산량 (원소 화면 · 상단 바) */
 export const madeRate = (g: Game, r: Res) => g.last.fx.made[r] ?? 0;
-/** 가장 많이 찬 항성 조립기 */
-export function bestStar(g: Game): { cell: number; amount: number; rate: number } | null {
-  let best: { cell: number; amount: number; rate: number } | null = null;
-  g.main.cells.forEach((d, i) => {
-    if (d && hasStar(d) && (!best || g.rt[i]!.star > best.amount)) best = { cell: i, amount: g.rt[i]!.star, rate: g.last.cellFx[i]?.star ?? 0 };
-  });
-  return best;
+/** 지금 천체의 재료마다: 들어온 양 · 필요한 양 · 초당 유입 */
+export function celGauges(g: Game): { res: Res; got: number; need: number; rate: number }[] {
+  if (g.cel.k >= CEL_COUNT) return [];
+  const need = celNeed(g.cel.k);
+  return (Object.keys(need) as Res[]).map((r) => ({ res: r, got: g.cel.got[r] ?? 0, need: need[r]!, rate: g.last.fx.cel[r] ?? 0 }));
+}
+/** 지금 속도로 다 차기까지 남은 초. 들어오지 않는 재료가 있으면 Infinity */
+export function celEta(g: Game): number {
+  let t = 0;
+  for (const x of celGauges(g)) { if (x.got >= x.need * (1 - 1e-9)) continue; if (!(x.rate > 0)) return Infinity; t = Math.max(t, (x.need - x.got) / x.rate); }
+  return t;
 }
 
 // ── 해금 트리 ──────────────────────────────────────
@@ -512,7 +676,7 @@ export function buyNode(g: Game, id: string): boolean {
   return true;
 }
 export function applyLevels(g: Game) {
-  g.stats = computeStats(g.levels);
+  g.stats = statsOf(g.levels, g.cel.k);
   while (g.stage < stageOf(g.levels)) expand(g);
   refresh(g);
 }
@@ -535,7 +699,7 @@ export function expand(g: Game) {
     const cells: (Device | null)[] = Array(n * n).fill(null), rt: (Runtime | null)[] = Array(n * n).fill(null);
     cells[center] = { kind: 'zone', rot: 0, design };
     const r = newRuntime();
-    for (const x of g.rt) if (x) { addAmounts(r.store, x.store, 1); r.star += x.star; }
+    for (const x of g.rt) if (x) addAmounts(r.store, x.store, 1);
     rt[center] = r;
     g.main = { size: n, cells, wires: [] };
     g.rt = rt;
@@ -565,4 +729,7 @@ export const storeBlocked = (g: Game, cell: number) => {
   const d = g.main.cells[cell];
   return !!d && hasStorage(d) && Object.values(g.rt[cell]!.store).some((x) => x > 0);
 };
+/** 천체 조립기에 재료가 들어 있어 철거할 수 없는가 */
+export const celBlocked = (g: Game) => Object.values(g.cel.got).some((x) => x > 0);
+export { isStore };
 export const analysisOf = (g: Game, d: Design) => analyze(d, envOf(g));

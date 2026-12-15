@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { ELEMENTS, MAKE_ENERGY, RECIPES, energyOf, RES_NAME, STAR_GOAL, SYMBOL, chainEnergy, type Element, type Res } from '../core/data';
 import { starPercent } from '../core/analysis';
+import { SUN } from '../core/celestial';
 import { fmtTime, type Notation } from '../core/format';
 import { madeRate, owned } from '../core/game';
 import { NODES, levelOf, recipeUnlocked } from '../core/tree';
@@ -66,12 +67,17 @@ export function ElementsScreen() {
         <div class="detail" style={{ '--c': RES_COLOR[hover] }}>
           <h2>{SYMBOL[hover]} <span>{RES_NAME[hover]}</span></h2>
           <p class="energy"><ResIcon res="energy" size={18} />{raw ? <>만들 때 에너지가 생기지 않는다 — 조립되어야 에너지가 된다</> : <>만들 때 <b>+{num(made)}</b>{boost > 1 && <> (×{num(boost)})</>}{chain > made && <> · 쿼크 · 전자부터 모두 <b>+{num(chain)}</b></>}</>}</p>
-          {!raw && <p>조합법 <b>{recipeText(hover)}</b>{!recipeUnlocked(g.levels, hover) && ' (미해금)'}</p>}
+          {!raw && <p>조합법 <b>{recipeText(hover)}</b>{!(hover === 'sun' ? g.stats.sun_recipe > 0 : recipeUnlocked(g.levels, hover)) && ' (미해금)'}</p>}
           <p>보유 <b>{num(owned(g, hover))}</b> · 생산 <b>{num(madeRate(g, hover))}/초</b></p>
           <p>{use ? <>다음 쓰임 <b>{use.name}</b> — {num(use.amount)}개 필요</> : hover === 'hydrogen' ? <>쓰임 <b>태양</b> — {num(STAR_GOAL)}개</> : '남은 업그레이드 비용에는 쓰이지 않는다'}</p>
           {uses.length > 0 && <p>재료로 쓰는 것 <b>{uses.map((r) => SYMBOL[r]).join(' · ')}</b></p>}
           {hover === 'nitrogen' && <p>탄소에서 갈라진 곁가지. 사다리를 오르는 데는 쓰이지 않는다</p>}
         </div>
+        {(g.stats.sun_recipe > 0 || owned(g, 'sun') > 0) && (
+          <button data-particle="sun" class={`el known ${hover === 'sun' ? 'on' : ''}`} style={{ gridColumn: 18, gridRow: PART_ROW, '--c': RES_COLOR.sun }} onPointerEnter={() => setHover('sun')} onFocus={() => setHover('sun')}>
+            <b>☉</b><small>태양</small><span>{num(owned(g, 'sun'))}</span>
+          </button>
+        )}
         {PARTICLES.map((r, i) => (
           <button key={r} data-particle={r} class={`el known ${hover === r ? 'on' : ''}`} style={{ gridColumn: i + 1, gridRow: PART_ROW, '--c': RES_COLOR[r] }} onPointerEnter={() => setHover(r)} onFocus={() => setHover(r)} onClick={() => replay(r)}>
             <b>{SYMBOL[r]}</b><small>{RES_NAME[r]}</small><Energy r={r} />
@@ -120,18 +126,18 @@ function Sun({ size, fill }: { size: number; fill: () => number }) {
   }, [size]);
   return <canvas ref={ref} style={px({ width: size, height: size })} />;
 }
-export function StarModal() {
-  const s = useStore(), g = s.game, rt = g.rt[s.starCell], rate = g.last.cellFx[s.starCell]?.star ?? 0;
+/** 태양 설계도 상세 (UI 11.5). 들어오는 만큼 가운데부터 차오른다 */
+export function SunModal() {
+  const s = useStore(), g = s.game, h = g.cel.k === SUN ? g.cel.got.hydrogen ?? 0 : STAR_GOAL, rate = g.last.fx.cel.hydrogen ?? 0;
   const close = () => { s.screen = null; s.notify(); };
-  if (!rt) return null;
   return (
     <div class="shade" onPointerDown={(e) => { if (e.target === e.currentTarget) close(); }}>
       <div class="modal panel star" data-testid="star">
         <button class="x" aria-label="닫기" onClick={close}>×</button>
-        <Sun size={420} fill={() => (store.game.rt[store.starCell]?.star ?? 0) / STAR_GOAL} />
-        <h2>태양의 {starPercent(rt.star).toFixed(1)}%</h2>
-        <p>들어온 수소 {num(rt.star)} / {num(STAR_GOAL)}</p>
-        <p>초당 {num(rate)} · {rt.star >= STAR_GOAL * (1 - 1e-12) ? '완성' : rate > 0 ? `남은 시간 ${fmtTime((STAR_GOAL - rt.star) / rate)}` : '들어오는 수소가 없다'}</p>
+        <Sun size={420} fill={() => (store.game.cel.k === SUN ? store.game.cel.got.hydrogen ?? 0 : STAR_GOAL) / STAR_GOAL} />
+        <h2>태양의 {starPercent(h).toFixed(1)}%</h2>
+        <p>들어온 수소 {num(h)} / {num(STAR_GOAL)}</p>
+        <p>초당 {num(rate)} · {h >= STAR_GOAL * (1 - 1e-12) ? '완성' : rate > 0 ? `남은 시간 ${fmtTime((STAR_GOAL - h) / rate)}` : '들어오는 수소가 없다'}</p>
       </div>
     </div>
   );
@@ -145,7 +151,7 @@ export function Ending() {
       <h1>우주를 만드는 법</h1>
       <p>수소 10<sup>57</sup> 개. 태양 하나가 빛나기 시작했다.</p>
       <p class="time">플레이 시간 {h > 0 ? `${h}시간 ` : ''}{m}분 {Math.floor(t % 60)}초</p>
-      <div class="acts"><button class="primary" onClick={() => { s.screen = null; s.notify(); }}>계속 보기</button><button onClick={askReset}>처음부터</button></div>
+      <div class="acts"><button class="primary" onClick={() => { s.screen = null; s.toast('태양 조합법이 열렸다 — 조립기에 걸어 태양을 만든다'); s.notify(); }}>계속 보기</button><button onClick={askReset}>처음부터</button></div>
     </div>
   );
 }

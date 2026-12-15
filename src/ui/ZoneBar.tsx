@@ -8,6 +8,11 @@ import { ResIcon, num } from './bits';
 import { ZONE_BAR, type Layout } from './layout';
 import { px } from './px';
 
+/** 특화 구역: 생성기 한 종류만 두고 조립기 · 천체 조립기가 없는 1단 구역 (PRD 11.7) */
+const special = (on: number, d: Design) => {
+  const gens = new Set(d.cells.filter((c) => c?.kind.startsWith('gen_')).map((c) => c!.kind));
+  return on > 0 && d.tier === 1 && gens.size === 1 && !d.cells.some((c) => c?.kind === 'assembler' || c?.kind === 'celestial');
+};
 /** 놓는 즉시 바뀌는 경고 (UI 6장) */
 function warnings(d: Design, a: Analysis): string[] {
   const out: string[] = [], idle = new Map<string, number[]>();
@@ -41,7 +46,7 @@ export function ZoneBar({ l, port, setPort }: { l: Layout; port: number | null; 
     <>
       <div class="zone-bar panel" data-testid="zone-bar" style={px({ left: l.x, top: l.y + l.span + 6, width: l.span, height: ZONE_BAR - 12 })}>
         <div class="sum">
-          <b>{here ? E.zoneName(g, here) : '빈 구역'}<small>{d.tier}단 구역</small></b>
+          <b>{here ? E.zoneName(g, here) : '빈 구역'}<small>{d.tier}단 구역</small>{special(g.stats.special_zone, d) && <em class="special" title="생성기 한 종류만 둔 1단 구역: 생성기 생산량 ×2 (눈송이)">특화 구역 ×2</em>}</b>
           {ins.length ? ins.map((i) => <span key={i.port}><ResIcon res={i.res} size={18} />{i.rate > 1e60 ? '들어오는 만큼' : `${num(i.rate)}/초`}</span>) : <span>입력 없음</span>}
           <i>→</i>
           {a.outRes ? <span><ResIcon res={a.outRes} size={18} />{num(out)}/초</span> : <span>출력 없음</span>}

@@ -278,15 +278,74 @@ test('구간 5: 6단 판에서 트리 · 원소 · 공간 확장', async ({ page
   await expect(page.locator('[data-element=hydrogen]')).toHaveClass(/known/);
 });
 
-test('구간 6: 태양이 완성되고 엔딩이 나온다', async ({ page }) => {
+test('구간 6: 태양이 완성되고 엔딩이 나온다. 그 뒤 태양 조합법이 열린다', async ({ page }) => {
   await open(page, 'star');
-  await menu(page, 8.5, 9.5);
-  await page.getByRole('button', { name: '상세 보기' }).click();
+  await click(page, 8.5, 9.5);
   await expect(page.getByTestId('star')).toContainText(/태양의 (3[7-9]|4\d)\.\d%/);
   await open(page, 'ending');
   await expect(page.getByTestId('ending')).toBeVisible({ timeout: 20_000 });
   await page.getByRole('button', { name: '계속 보기' }).click();
   await expect(page.getByTestId('ending')).toHaveCount(0);
+  await expect(page.locator('.toast')).toContainText('태양 조합법');
+  expect(await game(page, (g) => [g.cel.k, g.stats.sun_recipe])).toEqual([14, 1]);
+});
+
+test('천체: 빅뱅 3분에 낱개를 끌어 넣고, 완성하면 카드 · 보상 · 다음 설계도', async ({ page }) => {
+  await open(page, 'bigbang');
+  await expect(page.getByTestId('goal')).toContainText('빅뱅 3분');
+  // 선을 떼어 두고 손으로 끌어 넣는다 (이어져 있으면 저절로 날아간다)
+  await page.evaluate(() => { const g = (window as any).store.game; g.main = { ...g.main, wires: g.main.wires.filter((w: any) => w.to !== 18) }; });
+  await page.waitForTimeout(150);
+  await page.evaluate(() => { (window as any).store.game.rt[12].queue = ['proton']; });
+  const before = await game(page, (g) => g.cel.got.proton);
+  await drag(page, [2.284, 2.7], [3.5, 3.5]);
+  expect(await game(page, (g) => g.cel.got.proton)).toBe(before + 1);
+  await page.evaluate(() => { (window as any).store.game.cel.got = { proton: 70, neutron: 9 }; (window as any).store.game.rt[12].queue = ['neutron']; });
+  await drag(page, [2.284, 2.7], [3.5, 3.5]);
+  const card = page.getByTestId('cel-card');
+  await expect(card).toContainText('빅뱅 3분');
+  await expect(card).toContainText('수동 쿼크 생성기 종류마다 2대까지 무료');
+  await page.waitForTimeout(700);
+  await page.keyboard.press('Enter');
+  await expect(card).toHaveCount(0);
+  await expect(page.locator('[data-card=celestial]')).toContainText('첫 빛');
+  await expect(page.locator('[data-card=up]')).toContainText('무료');
+  await page.keyboard.press('j');
+  await expect(page.getByTestId('celestials')).toContainText('1 / 14 완성');
+  await expect(page.getByTestId('cel-detail')).toContainText('첫 빛');
+  await page.locator('[data-act=cel-go]').click();
+  await click(page, 0.5, 4.5);
+  expect(await game(page, (g) => g.main.cells[20]?.kind)).toBe('celestial');
+});
+
+test('천체: 보관함 네 변 포트와 칸 크기 조립기', async ({ page }) => {
+  await open(page, 'storage');
+  await menu(page, 2.5, 2.5);
+  const ports = page.getByTestId('store-ports');
+  await expect(ports).toContainText('입력 1 · 출력 3');
+  await expect(ports.locator('[data-side="1"] button', { hasText: '입력' })).toBeDisabled(); // 선이 이어진 포트
+  await ports.locator('[data-side="0"] button', { hasText: '없음' }).click();
+  await expect(ports).toContainText('입력 0 · 출력 3');
+  // 4 × 4 조립기의 덮인 칸을 눌러도 천체 목록이 열린다
+  await page.keyboard.press('Escape');
+  await click(page, 7.5, 4.5);
+  await expect(page.getByTestId('celestials')).toContainText('1m 바위');
+});
+
+test('지나가는 천체: 별똥별을 누르면 판 전체 10초치, 하늘 보기에서도 지나간다', async ({ page }) => {
+  await open(page, 'sky');
+  const star = page.locator('[data-sky=star] .head');
+  await star.waitFor({ state: 'attached', timeout: 6000 });
+  await page.waitForTimeout(800);
+  const e = await game(page, (g) => g.energy);
+  await star.click({ force: true });
+  await expect(page.locator('.caught')).toContainText('판 전체 10초치');
+  expect(await game(page, (g) => g.energy)).toBeGreaterThan(e);
+  await page.keyboard.press('h');
+  await expect(page.locator('main')).toHaveClass(/sky-view/);
+  await expect(page.locator('.sky-back')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('main')).not.toHaveClass(/sky-view/);
 });
 
 test('설정: 표기 변경과 처음부터, 망가진 저장에서도 시작된다', async ({ page }) => {

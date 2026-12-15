@@ -58,7 +58,8 @@ export function longPace(opt: { start: number; startIncome: number }) {
   let t = opt.start, energy = 0, star = 0, hasStar = false;
   const log: { t: number; what: string; income: number }[] = [];
   const stage = () => { let s = 0; while (s < MAX_STAGE && levelOf(lv, `expand_${s + 1}`)) s++; return s; };
-  const ratio = () => (levelOf(lv, 'assembly_ratio_2') ? 4 : levelOf(lv, 'assembly_ratio_1') ? 2 : 1);
+  // 조립 비율 I · II 는 가스 구름 · 1m 바위의 보상이다. 봇은 천체를 따로 세지 않고 그 무렵(공간 확장 3 · 7)에 받는다고 본다 (NUMBERS 11.2)
+  const ratio = () => (stage() >= 7 ? 4 : stage() >= 3 ? 2 : 1);
   const mult = () => 10 ** Math.min(levelOf(lv, 'quark_production'), levelOf(lv, 'electron_production'));
   const hRate = () => zones(stage()) * lines(ratio()) * mult();
   const income = () => Math.max(opt.startIncome, hRate() * hEnergy(lv));
@@ -72,13 +73,6 @@ export function longPace(opt: { start: number; startIncome: number }) {
       const id = `expand_${s + 1}`, more = zones(s + 1) - zones(s);
       out.push({ what: NODE[id].name, cost: stepCost(lv, id) + more * zonePrice(r), gain: more * lines(r) * m, apply: () => { lv = buyChain(lv, id); } });
     }
-    // 조립 비율: 구역마다 줄이 는다. 모든 구역을 다시 까는 차액까지
-    const better = (id: string, next: number) => {
-      if (levelOf(lv, id) >= NODE[id].maxLevel) return;
-      const n = zones(s);
-      out.push({ what: NODE[id].name, cost: stepCost(lv, id) + n * Math.max(0, zonePrice(next) - zonePrice(r)), gain: n * (lines(next) - lines(r)) * m, apply: () => { lv = buyChain(lv, id); } });
-    };
-    if (r === 1) better('assembly_ratio_1', 2); else if (r === 2) better('assembly_ratio_2', 4);
     // 생산량: 쿼크 · 전자를 한 레벨씩 같이 (둘 다 올라야 수소가 는다)
     const q = levelOf(lv, 'quark_production');
     if (q < NODE.quark_production.maxLevel) {
@@ -97,7 +91,8 @@ export function longPace(opt: { start: number; startIncome: number }) {
     }
     // 항성 조립기: 공간 확장 9 + 철 조합법 뒤. 사면 수소를 붓기 시작한다
     if (!hasStar && levelOf(lv, 'expand_9')) {
-      out.push({ what: '항성 조립기', cost: chainCost(lv, 'star_assembler') + PRICE.star, gain: 0, must: true, apply: () => { lv = buyChain(lv, 'star_assembler'); hasStar = true; } });
+      // 태양은 천체 사슬의 마지막이다. 봇은 사슬(앞 천체 13개)을 따로 세지 않고 확장 9 뒤 바로 태양 설계도를 놓는다 (PRD 11.5)
+      out.push({ what: '태양 설계도', cost: 0, gain: 0, must: true, apply: () => { hasStar = true; } });
     }
     return out;
   };

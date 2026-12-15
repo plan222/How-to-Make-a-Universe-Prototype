@@ -28,7 +28,7 @@ export function validateTree(d: TreeData): string[] {
   }
   // 코드가 id 로 찾는 노드
   const wanted = ['click_boost', 'quark_queue', ...Object.values(KIND_NODE), ...Array.from({ length: MAX_STAGE }, (_, i) => `expand_${i + 1}`),
-    ...RECIPE_IDS.filter((r) => r !== 'proton' && r !== 'neutron').map((r) => `recipe_${r}`)];
+    ...RECIPE_IDS.filter((r) => r !== 'proton' && r !== 'neutron' && r !== 'sun').map((r) => `recipe_${r}`)];
   for (const id of wanted) if (!ids.has(id)) errors.push(`코드가 쓰는 노드가 없다: ${id}`);
   return errors;
 }

@@ -11,19 +11,16 @@ const COL = 206, ROW = 112, W = 176, H = 92, PAD = 28;
 const POS: Record<string, [number, number]> = {
   manual_quark_generator: [-3, 3], basic_storage: [-2, 3], click_boost: [-1, 3], quark_queue: [0, 3], quark_queue_v2: [1, 2], quark_production_v1: [2, 2], recipe_hydrogen: [1, 3],
   auto_generators: [2, 3], auto_click: [3, 2], auto_click_mult: [3, 1], void_pouch: [2, 5], assembler: [3, 3], void_io_speed: [3, 6], void_capacity: [3, 7], storage: [4, 5],
-  assembly_ratio_1: [4, 4], expand_1: [2, 4], recipe_helium: [4, 3], recipe_nitrogen: [9, 4], assembly_ratio_2: [9, 5],
+  celestial_assembler: [-1, 4], expand_1: [2, 4], recipe_helium: [4, 3], recipe_nitrogen: [9, 4],
   quark_production: [5, 6], electron_production: [5, 7],
 };
 // 공간 확장 줄: 확장 2 부터 맨 위로 뻗는다
 for (let t = 2; t <= 9; t++) POS[`expand_${t}`] = [2 + t, 1];
 ['lithium', 'beryllium', 'boron', 'carbon', 'oxygen', 'neon', 'magnesium', 'silicon', 'sulfur', 'argon', 'calcium', 'titanium', 'chromium', 'iron']
   .forEach((r, i) => { POS[`recipe_${r}`] = [5 + i, 3]; });
-POS.star_assembler = [19, 2];
-// 에너지 증가: 원소는 그 조합법 바로 위(질소는 곁가지라 오른쪽), 수소 · 핵자는 아래
-['helium', 'lithium', 'beryllium', 'boron', 'carbon', 'oxygen', 'neon', 'magnesium', 'silicon', 'sulfur', 'argon', 'calcium', 'titanium', 'chromium', 'iron']
-  .forEach((r) => { POS[`energy_${r}`] = [POS[`recipe_${r}`][0], 2]; });
-POS.energy_nitrogen = [10, 4]; POS.energy_hydrogen = [1, 4]; POS.energy_nucleon = [-2, 4];
-POS.click_boost_auto = [-1, 2]; POS.auto_click_auto = [2, 1];
+// 에너지 증가: 수소 · 핵자만 트리에 남는다 (헬륨 ~ 철은 천체 보상)
+POS.energy_hydrogen = [1, 4]; POS.energy_nucleon = [-2, 4];
+POS.click_boost_auto = [-1, 2];
 // 데이터에 새 노드가 생겨도 화면에서 빠지지 않게 맨 아래에 둔다
 NODES.filter((n) => !POS[n.id]).forEach((n, i) => { POS[n.id] = [6 + i, 7]; });
 
@@ -75,12 +72,12 @@ export function TreeScreen() {
         {NODES.map((n) => {
           const p = xy(n.id), st = nodeState(g, n.id), cost = nextCost(g.levels, n), lv = levelOf(g.levels, n.id);
           return (
-            <button key={n.id} data-node={n.id} class={`node ${st} ${path?.has(n.id) ? 'hot' : ''} ${pulse(s, n.id)} ${n.id === 'star_assembler' ? 'final' : ''}`} style={px({ left: p.x, top: p.y, width: W, height: H })}
+            <button key={n.id} data-node={n.id} class={`node ${st} ${path?.has(n.id) ? 'hot' : ''} ${pulse(s, n.id)} ${n.id === 'celestial_assembler' ? 'final' : ''}`} style={px({ left: p.x, top: p.y, width: W, height: H })}
               title={describe(n)} onPointerEnter={() => setHover(n.id)} onPointerLeave={() => setHover(null)}
               onClick={(e) => buy(n.id, e.shiftKey && n.maxLevel > 1)} onContextMenu={(e) => { e.preventDefault(); if (cost) { g.pinned = g.pinned === n.id ? null : n.id; s.notify(); } }}>
               <b>{n.name}{n.maxLevel > 1 && <em>Lv.{lv}</em>}{g.pinned === n.id && <i>고정</i>}</b>
               <small>{describe(n)}</small>
-              {cost ? <Cost list={cost.map((c) => ({ ...c, have: st === 'locked' ? undefined : have(g, c.res) }))} /> : <span class="cost done">{n.maxLevel > 1 ? '최대 레벨' : '해금함'}</span>}
+              {g.stats.void_free > 0 && (n.id === 'void_io_speed' || n.id === 'void_capacity') ? <span class="cost done">상한 없음 (베누)</span> : cost ? <Cost list={cost.map((c) => ({ ...c, have: st === 'locked' ? undefined : have(g, c.res) }))} /> : <span class="cost done">{n.maxLevel > 1 ? '최대 레벨' : '해금함'}</span>}
             </button>
           );
         })}

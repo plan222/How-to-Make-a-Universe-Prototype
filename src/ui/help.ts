@@ -22,9 +22,9 @@ export function deviceHelp(g: Game, k: BasicKind): string[] {
     case 'gen_down': return [`다운쿼크를 초당 ${num(st.quark_production)}개 저절로 만든다.`, '누르지 않아도 돈다. 출력을 조립기에 잇는다.'];
     case 'gen_electron': return [`전자를 초당 ${num(st.electron_production)}개 저절로 만든다.`, '수소 같은 원자를 만들 때 쓴다.'];
     case 'assembler': return ['만들 것을 고르면 재료가 들어오는 만큼 계속 조립한다.', '입력 셋, 출력 하나. 만드는 순간 에너지가 생긴다.'];
-    case 'void_in': return ['들어온 것을 공허주머니에 넣는다.', `속도 상한 초당 ${num(st.void_io_speed)}개 · 주머니 크기 ${num(st.void_capacity)}.`];
-    case 'void_out': return ['공허주머니에서 고른 자원을 꺼낸다.', `속도 상한 초당 ${num(st.void_io_speed)}개.`];
-    case 'storage': return ['들어온 것을 담고, 출력을 이으면 내보낸다.', '속도와 개수 제한이 없다. 안에 재료가 있으면 철거할 수 없다.'];
-    case 'star': return ['수소를 부어 태양을 피운다.', '수소 10^57개가 차면 태양이 완성된다.'];
+    case 'void_in': return ['들어온 것을 공허주머니에 넣는다.', st.void_free ? '속도 · 크기 상한 없음 (소행성 베누).' : `속도 상한 초당 ${num(st.void_io_speed)}개 · 주머니 크기 ${num(st.void_capacity)}.`];
+    case 'void_out': return ['공허주머니에서 고른 자원을 꺼낸다.', st.void_free ? '속도 상한 없음 (소행성 베누).' : `속도 상한 초당 ${num(st.void_io_speed)}개.`];
+    case 'storage': return ['들어온 것을 담고, 출력을 이으면 내보낸다.', '네 변 포트마다 입력 · 출력을 고르고, 출력마다 내보낼 자원을 고른다.', '속도와 개수 제한이 없다. 안에 재료가 있으면 철거할 수 없다.'];
+    case 'celestial': return ['지금 목표 천체의 설계도. 놓는 데 에너지가 들지 않는다.', '입력 셋에 재료를 섞어 받는다. 다 차면 천체가 완성된다.'];
   }
 }

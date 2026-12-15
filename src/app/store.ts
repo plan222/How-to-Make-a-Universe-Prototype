@@ -1,16 +1,17 @@
 import { useEffect, useReducer } from 'preact/hooks';
-import { KIND_NAME, isManualGen, type BasicKind, type Made, type Res } from '../core/data';
+import { KIND_NAME, RES_NAME, isManualGen, type BasicKind, type Made, type Res } from '../core/data';
 import { isMade } from '../core/discoveries';
 import type { Device } from '../core/design';
 import * as E from '../core/edit';
 import { fmt, type Notation } from '../core/format';
-import { newGame, tick, type Game } from '../core/game';
+import { catchSky, newGame, tick, type Game } from '../core/game';
+import { SUN } from '../core/celestial';
 import { deserialize, serialize } from '../core/save';
 import { NODE, canDemolish, levelOf } from '../core/tree';
 import { SCENARIOS } from './scenarios';
 
 export type Tool = 'select' | 'place' | 'wire' | 'demolish';
-export type Screen = null | 'tree' | 'elements' | 'settings' | 'star' | 'ending';
+export type Screen = null | 'tree' | 'elements' | 'settings' | 'sun' | 'ending' | 'cel';
 export interface Dialog {
   title: string; body?: string; input?: string;
   ok: string; cancel?: string; danger?: boolean;
@@ -64,8 +65,17 @@ export class Store {
   cardPick: Record<string, string> = {};
   showWires = this.settings.showWires;
   screen: Screen = null;
-  /** 항성 상세를 연 칸 */
-  starCell = 0;
+  /** 천체 목록에서 고른 천체. null 이면 지금 목표 (UI 11.1) */
+  celPick: number | null = null;
+  /** 천체 카드 줄. 맨 앞이 지금 보이는 카드 (UI 11.9) */
+  celCards: number[] = [];
+  celCardAt = 0;
+  /** 하늘 보기: 인터페이스와 판을 걷고 배경만 (UI 11.9) */
+  sky = false;
+  /** 지나가는 천체를 눌러 받은 것. 잠깐 떠 있다 사라진다 (UI 11.8) */
+  caught: { id: number; x: number; y: number; kind: 'star' | 'comet'; lines: string[]; born: number }[] = [];
+  /** 판에서 조립기를 강조하는 시각 (천체 목록의 `판에서 조립기 보기`) */
+  celFlash = -1e9;
   dialog: Dialog | null = null;
   toasts: Toast[] = [];
   /** 첫 발견 카드 줄. 맨 앞이 지금 보이는 카드 (UI 8.1) */
@@ -144,7 +154,9 @@ export class Store {
       else if (e.type === 'surge') this.floats.push({ cell: e.cell, text: `×${e.mult} · ${e.seconds}초`, born: performance.now(), color: '#ffc861' });
       else if (e.type === 'voidFull') this.toast('공허주머니가 가득 찼다', 'warn');
       else if (e.type === 'expand') this.expanded(e.stage);
-      else if (e.type === 'ending') { this.screen = 'ending'; this.save(); }
+      // 태양은 엔딩이 카드를 대신한다
+      else if (e.type === 'celestial') { if (e.k !== SUN) { if (!this.celCards.length) this.celCardAt = performance.now(); this.celCards = [...this.celCards, e.k]; } this.save(); }
+      else if (e.type === 'ending') { this.screen = 'ending'; this.sky = false; this.save(); }
     }
   }
 
@@ -204,7 +216,7 @@ export class Store {
   /** 구역을 눌러 한 단 아래로 */
   enter(i: number) {
     const c = E.gridAt(this.game, this.place).cells[i];
-    if (!this.zoneLevel || c?.kind === 'star') return;
+    if (!this.zoneLevel || c?.kind === 'celestial') { if (c?.kind === 'celestial') this.openCel(); return; }
     this.go([...this.view, i], { kind: 'in', ...this.cellFrac(this.view.length, i), n: 0 });
   }
   /** 경로의 그 깊이로 올라간다. 0 이면 판 전체 */
@@ -216,12 +228,16 @@ export class Store {
     const n = E.gridAt(this.game, this.place, depth).size;
     return { x: ((i % n) + 0.5) / n, y: (Math.floor(i / n) + 0.5) / n };
   }
+  /** 천체 조립기를 누르면: 태양은 태양 상세, 나머지는 천체 목록 */
+  openCel() { this.screen = this.game.cel.k === SUN ? 'sun' : 'cel'; this.celPick = null; this.notify(); }
+  /** 천체 조립기가 놓인 단으로 가서 그 칸을 강조한다 */
+  showCel(path: number[]) { this.screen = null; this.go(path); this.celFlash = performance.now(); }
   /** 그쪽에 옆 구역이 있는가 */
   canSide(dx: number, dy: number) {
     if (!this.view.length) return false;
     const parent = E.gridAt(this.game, this.place, this.view.length - 1), n = parent.size, i = this.view[this.view.length - 1];
     const x = (i % n) + dx, y = Math.floor(i / n) + dy;
-    return x >= 0 && y >= 0 && x < n && y < n && parent.cells[y * n + x]?.kind !== 'star';
+    return x >= 0 && y >= 0 && x < n && y < n && parent.cells[y * n + x]?.kind !== 'celestial';
   }
   /** 같은 단의 옆 구역으로 (W A S D) */
   side(dx: number, dy: number) {
@@ -239,7 +255,26 @@ export class Store {
     const n = this.settings.notation;
     return cost > 0 ? `에너지 ${fmt(cost, n)} 을 냅니다` : cost < 0 ? `에너지 ${fmt(-cost, n)} 을 돌려받습니다` : '에너지가 들지 않습니다';
   }
+  /** 천체 카드를 닫는다. 뜬 뒤 0.6초는 받지 않는다 */
+  closeCard(list = false) {
+    if (!this.celCards.length || performance.now() - this.celCardAt < FOUND_LOCK) return;
+    this.celCards = this.celCards.slice(1); this.celCardAt = performance.now();
+    if (list) { this.screen = 'cel'; this.celPick = null; }
+    this.notify();
+  }
+  /** 지나가는 천체를 눌렀다. 받은 것을 그 자리에 잠깐 띄운다 */
+  catchSky(id: number, x: number, y: number) {
+    const r = catchSky(this.game, id), n = this.settings.notation;
+    if (!r) return;
+    const lines = r.kind === 'comet'
+      ? ['핼리 혜성 — 눌렀다', `${this.game.stats.comet_time}초 동안 판 전체 ×${this.game.stats.auto_click_mult} (클릭 가속 배율)`, '다음 통과까지 76초']
+      : ['+ 판 전체 10초치', `에너지 +${fmt(r.energy, n)}`, (Object.entries(r.made) as [Res, number][]).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, v]) => `${RES_NAME[k]} +${fmt(v, n)}`).join(' · ') || '만드는 것이 없다', ...(r.cel ? ['천체 조립기에도 10초치'] : [])];
+    this.caught = [...this.caught.filter((c) => performance.now() - c.born < 2400), { id, x, y, kind: r.kind, lines, born: performance.now() }];
+    setTimeout(() => this.notify(), 2500);
+    this.notify();
+  }
   escape() {
+    if (this.sky) { this.sky = false; this.notify(); return; }
     if (this.dialog) this.dialog = null;
     else if (this.screen) { if (this.screen !== 'ending') this.screen = null; }
     else if (this.mode) this.mode = null;

@@ -4,7 +4,8 @@ export const ELEMENTS = [
   'hydrogen', 'helium', 'lithium', 'beryllium', 'boron', 'carbon', 'nitrogen', 'oxygen', 'neon',
   'magnesium', 'silicon', 'sulfur', 'argon', 'calcium', 'titanium', 'chromium', 'iron',
 ] as const;
-export const RESOURCES = ['up_quark', 'down_quark', 'electron', 'proton', 'neutron', ...ELEMENTS] as const;
+/** 태양은 첫 태양을 천체로 완성한 뒤 태양 조합법으로 만드는 자원이다 (PRD 11.6) */
+export const RESOURCES = ['up_quark', 'down_quark', 'electron', 'proton', 'neutron', ...ELEMENTS, 'sun'] as const;
 export type Element = (typeof ELEMENTS)[number];
 export type Res = (typeof RESOURCES)[number];
 export type Amounts = Partial<Record<Res, number>>;
@@ -13,13 +14,13 @@ export const RES_NAME: Record<Res, string> = {
   up_quark: '업쿼크', down_quark: '다운쿼크', electron: '전자', proton: '양성자', neutron: '중성자',
   hydrogen: '수소', helium: '헬륨', lithium: '리튬', beryllium: '베릴륨', boron: '붕소', carbon: '탄소',
   nitrogen: '질소', oxygen: '산소', neon: '네온', magnesium: '마그네슘', silicon: '규소', sulfur: '황',
-  argon: '아르곤', calcium: '칼슘', titanium: '타이타늄', chromium: '크로뮴', iron: '철',
+  argon: '아르곤', calcium: '칼슘', titanium: '타이타늄', chromium: '크로뮴', iron: '철', sun: '태양',
 };
 export const SYMBOL: Record<Res, string> = {
   up_quark: 'u', down_quark: 'd', electron: 'e', proton: 'p', neutron: 'n',
   hydrogen: 'H', helium: 'He', lithium: 'Li', beryllium: 'Be', boron: 'B', carbon: 'C', nitrogen: 'N',
   oxygen: 'O', neon: 'Ne', magnesium: 'Mg', silicon: 'Si', sulfur: 'S', argon: 'Ar', calcium: 'Ca',
-  titanium: 'Ti', chromium: 'Cr', iron: 'Fe',
+  titanium: 'Ti', chromium: 'Cr', iron: 'Fe', sun: '☉',
 };
 
 /** 조합법: 결과물 → 재료 (PRD 8.2) */
@@ -43,6 +44,7 @@ export const RECIPES: Partial<Record<Res, Amounts>> = {
   titanium: { calcium: 1, helium: 1 },
   chromium: { titanium: 1, helium: 1 },
   iron: { chromium: 1, helium: 1 },
+  sun: { hydrogen: 1e57 },
 };
 export const RECIPE_IDS = Object.keys(RECIPES) as Res[];
 
@@ -60,7 +62,7 @@ export function chainEnergy(r: Res, s?: Stats): number {
 
 export const BASIC_KINDS = [
   'manual_up', 'manual_down', 'manual_electron', 'manual_assembler', 'manual_storage',
-  'gen_up', 'gen_down', 'gen_electron', 'assembler', 'void_in', 'void_out', 'storage', 'star',
+  'gen_up', 'gen_down', 'gen_electron', 'assembler', 'void_in', 'void_out', 'storage', 'celestial',
 ] as const;
 export type BasicKind = (typeof BASIC_KINDS)[number];
 /** zone = 구역. 판을 넓힐 때 생기고 밖에서 보면 장치 하나와 같다 (PRD 6장) */
@@ -70,11 +72,11 @@ export const KIND_NAME: Record<Kind, string> = {
   manual_up: '업쿼크 수동 생성기', manual_down: '다운쿼크 수동 생성기', manual_electron: '전자 수동 생성기',
   manual_assembler: '핵자 조립기', manual_storage: '기초 보관함', gen_up: '업쿼크 생성기', gen_down: '다운쿼크 생성기',
   gen_electron: '전자 생성기', assembler: '조립기', void_in: '공허주머니 입구', void_out: '공허주머니 출구',
-  storage: '보관함', star: '항성 조립기', zone: '구역',
+  storage: '보관함', celestial: '천체 조립기', zone: '구역',
 };
 export const PRICE: Record<BasicKind, number> = {
   manual_up: 20, manual_down: 20, manual_electron: 20, manual_assembler: 30, manual_storage: 30,
-  gen_up: 50, gen_down: 50, gen_electron: 50, assembler: 80, void_in: 100, void_out: 100, storage: 100, star: 1000,
+  gen_up: 50, gen_down: 50, gen_electron: 50, assembler: 80, void_in: 100, void_out: 100, storage: 100, celestial: 0,
 };
 
 /** 해당 장치를 여는 노드. 없으면 시작부터 열려 있다 */
@@ -82,7 +84,7 @@ export const KIND_NODE: Partial<Record<BasicKind, string>> = {
   manual_up: 'manual_quark_generator', manual_down: 'manual_quark_generator', manual_assembler: 'manual_quark_generator',
   manual_storage: 'basic_storage', manual_electron: 'recipe_hydrogen', gen_up: 'auto_generators', gen_down: 'auto_generators',
   gen_electron: 'auto_generators', assembler: 'assembler', void_in: 'void_pouch', void_out: 'void_pouch',
-  storage: 'storage', star: 'star_assembler',
+  storage: 'storage', celestial: 'celestial_assembler',
 };
 export const GEN_RES: Partial<Record<Kind, Res>> = {
   manual_up: 'up_quark', manual_down: 'down_quark', manual_electron: 'electron',
@@ -122,6 +124,9 @@ const ENERGY_STATS = Object.fromEntries(MADE.map((r) => [`energy_${r}`, 1])) as 
 export const BASE_STATS = {
   quark_production: 1, electron_production: 1, assembly_ratio: 1, carry_rate: 1, output_queue: 20, click_boost: 0, make_queue: 1, manual_quark_time: 1, auto_click: 0, auto_click_mult: 2, click_boost_auto: 0, auto_click_auto: 0,
   void_io_speed: 2, void_capacity: 1000, ...ENERGY_STATS,
+  // 천체 보상 (PRD 11.7). 트리 노드가 아니라 만든 천체 수에서 나온다
+  /** 종류마다 무료로 놓는 업 · 다운쿼크 수동 생성기 수 */
+  manual_free: 1, drawer: 0, special_zone: 0, starfall: 0, void_free: 0, comet: 0, meteor: 0, comet_time: 10, sun_recipe: 0,
 };
 export type Stats = typeof BASE_STATS;
 /** 에너지 증가 노드까지 곱한, 하나 만들 때 생기는 에너지 */

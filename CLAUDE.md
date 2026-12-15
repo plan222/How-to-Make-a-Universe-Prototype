@@ -12,7 +12,6 @@ PC 브라우저, 1920 × 1080 기준, 마우스 + 키보드.
 | `Docs/NUMBERS.md` | 수치와 공식 | 수치가 필요할 때 |
 | `Docs/UI.md` | 화면, 조작, 아트 | 화면을 만들 때 |
 | `Docs/Design/` | 셰이더 기준 구현(`preview.html`)과 시안 | 판을 그릴 때 |
-| `Docs/CELESTIAL/` | 천체 화면 시안 (M12 가 끝나면 지운다) | 천체 화면을 만들 때 |
 | `Data/upgrade-tree.json` | 해금 트리 노드 | 비용 · 선행 · 효과의 원본 |
 
 - PRD · NUMBERS · UI 는 절 번호를 공유한다. 구현할 절은 세 문서에서 모두 찾아 읽는다

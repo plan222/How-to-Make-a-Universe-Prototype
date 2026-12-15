@@ -1,7 +1,7 @@
 // 게임 상태 → 그릴 것. 상태를 바꾸지 않는다.
 import { analyze, type Analysis, type GridResult, type LinkStatus } from '../core/analysis';
 import { BASIC_STORAGE_CAP, isManual, type Res } from '../core/data';
-import { RESULT, deviceCount, isEmptyZone, links, outSide, portPoint, portSide, supplyPort, zoneCells, type Design, type Grid } from '../core/design';
+import { RESULT, coverOf, deviceCount, isEmptyZone, links, outSide, portPoint, portSide, supplyPort, zoneCells, type Design, type Grid } from '../core/design';
 import { envOf, makeTime, storeTotal, type Game, type Loose } from '../core/game';
 import { RES_COLOR, deviceLook, resIcon, rgb } from '../render/colors';
 import { portsOf } from '../render/icons';
@@ -66,11 +66,13 @@ export function buildTiles(g: Game, grid: Grid, r: GridResult, main: boolean, ma
     const look = deviceLook(d, s?.out?.res ?? null);
     const manual = isManual(d.kind);
     const making = rt && rt.making >= 0;
+    // 칸 크기 천체 조립기는 차지한 칸 전체에 걸쳐 크게 그린다
+    const k = d.span ?? 1;
     tiles.push({
-      x: (i % grid.size) + 0.5 + margin, y: Math.floor(i / grid.size) + 0.5 + margin, scale: 1, icon: look.icon, color: rgb(look.color),
+      x: (i % grid.size) + k / 2 + margin, y: Math.floor(i / grid.size) + k / 2 + margin, scale: k, icon: look.icon, color: rgb(look.color),
       act: manual ? (making ? 1 : 0.25) : Math.min(1, Math.max(s?.reason === 'ok' ? 0.5 : 0, (s?.act ?? 0) ** 0.5)),
       selected: sel.has(i) ? 1 : 0, kind: manual ? 1 : 0, phase: (i * 1.7) % 6.28, ports: portsOf(d),
-      progress: making ? Math.min(1, rt.making / makeTime(g, d.kind)) : d.kind === 'star' && rt ? Math.min(1, rt.star / 1e57) : 0,
+      progress: making ? Math.min(1, rt.making / makeTime(g, d.kind)) : 0,
       surge: rt && rt.surge > 0 && g.stats.auto_click > 0 ? Math.min(1, rt.surge / g.stats.auto_click) : 0,
       blocked: isBlocked(g, r, grid, i, main) && !sel.has(i) ? 1 : 0, dim: s?.reason === 'short' ? 1 : 0,
     });
@@ -105,9 +107,10 @@ export function buildItems(g: Game, margin: number, hide: { cell: number; index:
   return out;
 }
 
-export const sidePoint = (i: number, side: number, size: number, r: number): Pt => ({ x: (i % size) + 0.5 + DIR[side][0] * r, y: Math.floor(i / size) + 0.5 + DIR[side][1] * r });
-const center = (g: Grid, i: number): Pt => ({ x: (i % g.size) + 0.5, y: Math.floor(i / g.size) + 0.5 });
-const at = (g: Grid, i: number, side: number, r: number) => sidePoint(i, side, g.size, r);
+/** 장치 가운데에서 side 쪽으로 r. k 칸짜리 장치는 테두리가 그만큼 바깥이다 */
+export const sidePoint = (i: number, side: number, size: number, r: number, k = 1): Pt => ({ x: (i % size) + k / 2 + DIR[side][0] * (r + (k - 1) / 2), y: Math.floor(i / size) + k / 2 + DIR[side][1] * (r + (k - 1) / 2) });
+const center = (g: Grid, i: number): Pt => { const k = g.cells[i]?.span ?? 1; return { x: (i % g.size) + k / 2, y: Math.floor(i / g.size) + k / 2 }; };
+const at = (g: Grid, i: number, side: number, r: number) => sidePoint(i, side, g.size, r, g.cells[i]?.span ?? 1);
 /** 테두리 포트 자리 (변의 정가운데)에서 바깥으로 off 만큼. 공급 0 · 1 · 2 = 위 · 아래 · 왼쪽, 결과 = 오른쪽 */
 export function borderPort(size: number, id: number, off = 0): Pt {
   const q = portPoint(size, id);
@@ -116,13 +119,14 @@ export function borderPort(size: number, id: number, off = 0): Pt {
   return p === 0 ? { x: q.x, y: -off } : p === 1 ? { x: q.x, y: size + off } : { x: -off, y: q.y };
 }
 
-/** 선이 나가는 자리 */
-export const outPoint = (g: Grid, from: number): Pt => (from >= 0 ? at(g, from, outSide(g.cells[from]!), 0.45) : borderPort(g.size, from, 0.12));
+/** 선이 나가는 자리. out 은 보관함의 출력 변 */
+export const outPoint = (g: Grid, from: number, out?: number): Pt => (from >= 0 ? at(g, from, outSide(g.cells[from]!, out), 0.45) : borderPort(g.size, from, 0.12));
 
 const routes = new WeakMap<Grid, Map<string, Pt[]>>();
-const keyOf = (l: { from: number; to: number; port: number }) => `${l.from},${l.to},${l.port}`;
+type WireKey = { from: number; to: number; port: number; out?: number };
+const keyOf = (l: WireKey) => `${l.from},${l.to},${l.port},${l.out ?? ''}`;
 /** 칸 사이 골목만 지나는 직각 경로. 판이 바뀌면 판의 선을 한꺼번에 다시 그어 같은 골목을 쓰는 선끼리 비켜 세운다 */
-export function route(g: Grid, l: { from: number; to: number; port: number }): Pt[] {
+export function route(g: Grid, l: WireKey): Pt[] {
   let seen = routes.get(g);
   if (!seen) routes.set(g, (seen = layWires(g)));
   let path = seen.get(keyOf(l));
@@ -157,13 +161,21 @@ function layWires(g: Grid): Map<string, Pt[]> {
   return out;
 }
 const STEP = 10, BEND = 12;
-function findRoute(g: Grid, l: { from: number; to: number; port: number }): Pt[] {
-  const leave = l.from >= 0 ? outSide(g.cells[l.from]!) : [2, 0, 1][supplyPort(l.from)];
+function findRoute(g: Grid, l: WireKey): Pt[] {
+  const leave = l.from >= 0 ? outSide(g.cells[l.from]!, l.out) : [2, 0, 1][supplyPort(l.from)];
   const side = l.to >= 0 ? portSide(g.cells[l.to]!, l.port) : 3, enter = (side + 2) % 4;
   const a = l.from >= 0 ? at(g, l.from, leave, 0.5) : borderPort(g.size, l.from);
   const b = l.to >= 0 ? at(g, l.to, side, 0.5) : borderPort(g.size, RESULT);
   // 반 칸 간격의 점 위에서 가장 싼 길을 찾는다. 짝수 줄이 칸 사이 골목이고, 홀수 줄(칸 가운데)로는 다니지 않는다
   const n = g.size * 2 + 1, id = (p: Pt) => Math.round(p.y * 2) * n + Math.round(p.x * 2), goal = id(b);
+  // 큰 장치(칸 크기 천체 조립기) 밑의 골목으로는 다니지 않는다
+  const inside = new Uint8Array(n * n);
+  if (coverOf(g).size) g.cells.forEach((c, i) => {
+    const k = c?.span ?? 1;
+    if (k < 2) return;
+    const x0 = (i % g.size) * 2, y0 = Math.floor(i / g.size) * 2;
+    for (let y = y0 + 1; y < y0 + k * 2; y++) for (let x = x0 + 1; x < x0 + k * 2; x++) inside[y * n + x] = 1;
+  });
   const cost = new Float64Array(n * n * 4).fill(Infinity), prev = new Int32Array(n * n * 4).fill(-1);
   const buckets: number[][] = [];
   const reach = (s: number, c: number, from: number) => { if (c < cost[s]) { cost[s] = c; prev[s] = from; (buckets[c] ??= []).push(s); } };
@@ -175,14 +187,14 @@ function findRoute(g: Grid, l: { from: number; to: number; port: number }): Pt[]
     if (p === goal && dir === enter) { end = s; break; }
     for (const turn of [1, 3]) reach(p * 4 + ((dir + turn) % 4), c + BEND, s);
     const nx = x + DIR[dir][0], ny = y + DIR[dir][1];
-    if (nx < 0 || ny < 0 || nx >= n || ny >= n || (dir % 2 ? y : x) % 2 === 1) continue;
+    if (nx < 0 || ny < 0 || nx >= n || ny >= n || (dir % 2 ? y : x) % 2 === 1 || inside[ny * n + nx]) continue;
     reach((ny * n + nx) * 4 + dir, c + STEP, s);
   }
   const mid: Pt[] = [];
   for (let s = end; s >= 0; s = prev[s]) { const p = s >> 2; mid.unshift({ x: (p % n) / 2, y: Math.floor(p / n) / 2 }); }
   const same = (p: number, q: number) => Math.abs(p - q) < 1e-6;
   // 꺾을 때 같은 점이 거듭 나온다. 겹친 점을 빼고 꺾이는 점만 남긴다
-  const all = [outPoint(g, l.from), ...mid, l.to >= 0 ? at(g, l.to, side, 0.4) : borderPort(g.size, RESULT, 0.12)]
+  const all = [outPoint(g, l.from, l.out), ...mid, l.to >= 0 ? at(g, l.to, side, 0.4) : borderPort(g.size, RESULT, 0.12)]
     .filter((p, i, list) => !i || !same(p.x, list[i - 1].x) || !same(p.y, list[i - 1].y));
   return all.filter((p, i) => {
     const q = all[i - 1], r = all[i + 1];

@@ -1,5 +1,5 @@
 import { BASIC_STORAGE_CAP, GEN_RES, MADE, RECIPES, energyOf, STAR_GOAL, isManual, type Amounts, type Res, type Stats } from './data';
-import { RESULT, links, supplyId, supplyPort, type Design, type Grid, type Link } from './design';
+import { RESULT, isStore, links, outPick, supplyId, supplyPort, type Design, type Grid, type Link } from './design';
 import { BIG, solve, type Edge, type Unit } from './solver';
 
 /** 장치가 초당 일으키는 일 */
@@ -9,18 +9,17 @@ export interface Effects {
   voidIn: Amounts;
   voidOut: Amounts;
   stored: Amounts;
-  /** 안에 든 항성 조립기 중 가장 빨리 차는 한 대의 초당 유입 */
-  star: number;
+  /** 천체 조립기로 들어가는 초당 재료. 판에 하나뿐이라 그냥 더한다 */
+  cel: Amounts;
 }
-export const noEffects = (): Effects => ({ energy: 0, made: {}, voidIn: {}, voidOut: {}, stored: {}, star: 0 });
+export const noEffects = (): Effects => ({ energy: 0, made: {}, voidIn: {}, voidOut: {}, stored: {}, cel: {} });
 export function addAmounts(to: Amounts, from: Amounts, k: number) {
   for (const r in from) { const v = from[r as Res]! * k; if (v !== 0) to[r as Res] = (to[r as Res] ?? 0) + v; }
 }
-export function addEffects(to: Effects, f: Effects, k: number, sumStar = false) {
+export function addEffects(to: Effects, f: Effects, k: number) {
   to.energy += f.energy * k;
   addAmounts(to.made, f.made, k); addAmounts(to.voidIn, f.voidIn, k);
-  addAmounts(to.voidOut, f.voidOut, k); addAmounts(to.stored, f.stored, k);
-  to.star = sumStar ? to.star + f.star * k : Math.max(to.star, f.star * k);
+  addAmounts(to.voidOut, f.voidOut, k); addAmounts(to.stored, f.stored, k); addAmounts(to.cel, f.cel, k);
 }
 
 export interface Mode { needs: { port: number; res: Res; rate: number }[]; out: number; fx: Effects }
@@ -48,7 +47,8 @@ export interface GridResult {
   bufUse: Map<number, Record<string, number>>;
 }
 
-export interface Env extends Stats { voidFull: boolean }
+/** celWants: 천체 조립기가 아직 받는 재료 (다 찬 재료는 막힌다, PRD 11.3) */
+export interface Env extends Stats { voidFull: boolean; celWants: readonly Res[] }
 /** 메인 판에서만 있는 것 */
 export interface MainInput {
   dt: number;
@@ -70,7 +70,7 @@ const UNBOUNDED = 1e70;
 let caches = new Map<string, WeakMap<Design, Analysis>>();
 /** closed 면 결과구로 아무것도 나가지 못한다 (바깥에서 결과를 이어 받지 않은 구역). 결과로만 가던 장치만 멈추고 나머지는 돈다 */
 export function analyze(d: Design, env: Env, closed = false): Analysis {
-  const key = `${closed},${env.quark_production},${env.electron_production},${env.assembly_ratio},${env.void_io_speed},${env.voidFull},${MADE.map((r) => env[`energy_${r}`]).join()}`;
+  const key = `${closed},${env.quark_production},${env.electron_production},${env.assembly_ratio},${env.void_io_speed},${env.voidFull},${env.special_zone},${env.celWants.join()},${MADE.map((r) => env[`energy_${r}`]).join()}`;
   let cache = caches.get(key);
   if (!cache) {
     if (caches.size > 8) caches = new Map();
@@ -97,8 +97,8 @@ function compute(d: Design, env: Env, closed: boolean): Analysis {
   for (const p of open) {
     const g = evaluate(d, env, all.map((x, q) => (open.includes(q) && q !== p ? 0 : x)), undefined, closed);
     const fx = noEffects();
-    addEffects(fx, g.fx, 1, true);
-    addEffects(fx, base.fx, -1, true);
+    addEffects(fx, g.fx, 1);
+    addEffects(fx, base.fx, -1);
     modes.push({ needs: [{ port: p, res: d.supply[p]!, rate: g.supply[p] }], out: Math.max(0, (g.out?.rate ?? 0) - (base.out?.rate ?? 0)), fx });
   }
   return { outRes, modes, grid: base };
@@ -151,6 +151,19 @@ export function evaluate(g: Grid, env: Env, supply: number[] = [0, 0, 0], main?:
     return units.length - 1;
   };
   const resAt = g.cells.map((_, i) => outResAt(g, i, env, main?.store));
+  // 특화 구역: 생성기 한 종류만 둔 1단 구역은 생성기 생산량이 두 배 (PRD 11.7)
+  const gens = new Set(g.cells.filter((c) => c && GEN_RES[c.kind] && !isManual(c.kind)).map((c) => c!.kind));
+  const special = env.special_zone > 0 && g.tier === 1 && gens.size === 1 && !g.cells.some((c) => c?.kind === 'assembler' || c?.kind === 'celestial') ? 2 : 1;
+  // 보관함은 자원마다 유닛 하나: 들어온 것 + 담긴 것을 그 자원을 고른 출력으로 내보낸다
+  const storeUnits = new Map<string, number>();
+  const storeUnit = (i: number, r: Res) => {
+    let u = storeUnits.get(`${i},${r}`);
+    if (u === undefined) {
+      u = add(i, { needs: [BIG], out: 0, max: 1, store: { stock: main ? main.store(i)[r] ?? 0 : 0 } }, { needs: [{ port: -1, res: r }] });
+      storeUnits.set(`${i},${r}`, u);
+    }
+    return u;
+  };
   // 결과를 이어 받는 곳이 없는 구역은 결과구를 막은 채로 본다
   const sends = new Set(links(g).filter((l) => l.to !== RESULT || !closed).map((l) => l.from));
   const zoneOf = (i: number) => analyze(g.cells[i]!.design!, env, !sends.has(i));
@@ -175,7 +188,7 @@ export function evaluate(g: Grid, env: Env, supply: number[] = [0, 0, 0], main?:
     const fx = noEffects();
     switch (d.kind) {
       case 'gen_up': case 'gen_down': case 'gen_electron':
-        add(i, { needs: [], out: d.kind === 'gen_electron' ? env.electron_production : env.quark_production, max: 1 }, { fx });
+        add(i, { needs: [], out: (d.kind === 'gen_electron' ? env.electron_production : env.quark_production) * special, max: 1 }, { fx });
         break;
       case 'assembler': {
         if (!d.recipe) break;
@@ -192,17 +205,13 @@ export function evaluate(g: Grid, env: Env, supply: number[] = [0, 0, 0], main?:
         add(i, { needs: [], out: env.void_io_speed, max: drawLimit(fx.voidOut) }, { fx });
         break;
       case 'void_in': add(i, { needs: [env.void_io_speed], out: 0, max: pourLimit }); break;
-      case 'storage': {
-        const r = resAt[i];
-        add(i, { needs: [BIG], out: 0, max: 1, store: { stock: main && r ? main.store(i)[r] ?? 0 : 0 } });
-        break;
-      }
+      case 'storage': if (resAt[i]) storeUnit(i, resAt[i]!); break;
       case 'manual_storage': {
         const room = main ? BASIC_STORAGE_CAP - Object.values(main.store(i)).reduce((s, x) => s + x, 0) : 0;
         add(i, { needs: [Math.max(1e-9, room / (main?.dt ?? 1))], out: 0, max: room > 1e-6 ? 1 : 0 });
         break;
       }
-      case 'star': add(i, { needs: [BIG], out: 0, max: 1 }); break;
+      case 'celestial': for (const r of env.celWants) add(i, { needs: [BIG], out: 0, max: 1 }, { needs: [{ port: -1, res: r }] }); break;
       case 'manual_assembler': {
         const w = main?.manualWants(i) ?? {};
         for (const r in w) if (w[r as Res]! > 0) add(i, { needs: [w[r as Res]!], out: 0, max: 1 }, { needs: [{ port: -1, res: r as Res }] });
@@ -210,7 +219,7 @@ export function evaluate(g: Grid, env: Env, supply: number[] = [0, 0, 0], main?:
       }
       case 'zone':
         for (const m of zoneOf(i).modes) {
-          if (!m.out && !m.needs.length && !m.fx.energy && !m.fx.star && !Object.keys(m.fx.stored).length && !Object.keys(m.fx.voidIn).length) continue;
+          if (!m.out && !m.needs.length && !m.fx.energy && !Object.keys(m.fx.cel).length && !Object.keys(m.fx.stored).length && !Object.keys(m.fx.voidIn).length) continue;
           add(i, { needs: m.needs.map((x) => x.rate), out: m.out, max: drawLimit(m.fx.voidOut) }, { fx: m.fx, needs: m.needs });
         }
         break;
@@ -223,8 +232,8 @@ export function evaluate(g: Grid, env: Env, supply: number[] = [0, 0, 0], main?:
   const target = (to: number, port: number, res: Res): [number, number] | null => {
     if (to === RESULT) return [resultUnit, 0];
     const d = g.cells[to]!;
-    if (d.kind === 'void_in' || d.kind === 'storage' || d.kind === 'manual_storage') return [unitsOf[to][0], 0];
-    if (d.kind === 'star') return res === 'hydrogen' ? [unitsOf[to][0], 0] : null;
+    if (d.kind === 'void_in' || d.kind === 'manual_storage') return [unitsOf[to][0], 0];
+    if (d.kind === 'storage') return [storeUnit(to, res), 0];
     for (const u of unitsOf[to]) {
       const k = meta[u].needs?.findIndex((n) => n.res === res && (d.kind !== 'zone' || n.port === port)) ?? -1;
       if (k >= 0) return [u, k];
@@ -233,16 +242,18 @@ export function evaluate(g: Grid, env: Env, supply: number[] = [0, 0, 0], main?:
   };
 
   // 입력 하나에는 한 종류만. 먼저 이은 쪽이 차지한다.
-  // 공허주머니 입구만 예외 (PRD 5.4)
+  // 공허주머니 입구 · 보관함 · 천체 조립기는 예외 (PRD 5.4)
   const portRes = new Map<string, Res>();
-  const ls: LinkStatus[] = links(g).map((l) => ({ ...l, res: resAt[l.from] ?? outResAt(g, l.from, env), flow: 0, bad: null }));
+  const linkRes = (l: Link) => (l.from >= 0 ? outPick(g.cells[l.from]!, l.out) : null) ?? resAt[l.from] ?? outResAt(g, l.from, env);
+  const ls: LinkStatus[] = links(g).map((l) => ({ ...l, res: linkRes(l), flow: 0, bad: null }));
+  const mixes = (k: string | undefined) => k === 'void_in' || k === 'manual_storage' || k === 'storage' || k === 'celestial';
   const order = ls.map((_, i) => i);
   for (const li of order) {
     const s = ls[li], res = s.res;
     if (!res) continue;
     const dst = s.to >= 0 ? g.cells[s.to]! : null;
     const key = `${s.to},${s.port}`;
-    if (dst?.kind !== 'void_in' && dst?.kind !== 'manual_storage' && (portRes.get(key) ?? res) !== res) { s.bad = 'mixed'; continue; }
+    if (!mixes(dst?.kind) && (portRes.get(key) ?? res) !== res) { s.bad = 'mixed'; continue; }
     // 낱개는 tickManual 이 나른다. 입력을 차지하는 것은 같다
     if (s.from >= 0 && isManual(g.cells[s.from]!.kind)) { portRes.set(key, res); continue; }
     const t = target(s.to, s.port, res);
@@ -251,7 +262,7 @@ export function evaluate(g: Grid, env: Env, supply: number[] = [0, 0, 0], main?:
       continue;
     }
     portRes.set(key, res);
-    const froms = s.from >= 0 ? unitsOf[s.from] : [supplyUnit[supplyPort(s.from)]].filter((u) => u >= 0);
+    const froms = s.from >= 0 ? (g.cells[s.from]!.kind === 'storage' ? [storeUnit(s.from, res)] : unitsOf[s.from]) : [supplyUnit[supplyPort(s.from)]].filter((u) => u >= 0);
     for (const u of froms) { edges.push({ from: u, to: t[0], need: t[1] }); edgeLink.push(li); }
   }
 
@@ -276,6 +287,7 @@ export function evaluate(g: Grid, env: Env, supply: number[] = [0, 0, 0], main?:
   // resultUnit 처럼 칸이 없는 유닛은 음수 칸을 쓴다
   const cellIn: Amounts[] = g.cells.map(() => ({}));
   const cellOut = g.cells.map(() => 0);
+  const cellOutRes: Amounts[] = g.cells.map(() => ({}));
   const couldIn = units.map((u) => u.needs.map(() => 0));
   edges.forEach((e, k) => {
     const li = edgeLink[k], x = f.flow[k];
@@ -292,7 +304,7 @@ export function evaluate(g: Grid, env: Env, supply: number[] = [0, 0, 0], main?:
       l.flow += x;
       if (toCell >= 0) addAmounts(cellIn[toCell], { [l.res!]: x }, 1);
       else if (x > 0 || !result.out) result.out = { res: l.res!, rate: (result.out?.rate ?? 0) + x };
-      if (l.from >= 0) cellOut[l.from] += x;
+      if (l.from >= 0) { cellOut[l.from] += x; addAmounts(cellOutRes[l.from], { [l.res!]: x }, 1); }
       else result.supply[supplyPort(l.from)] += x;
     }
   });
@@ -302,13 +314,13 @@ export function evaluate(g: Grid, env: Env, supply: number[] = [0, 0, 0], main?:
     if (!d) return;
     const fx = noEffects();
     const us = unitsOf[i];
-    for (const u of us) if (meta[u].fx) addEffects(fx, meta[u].fx!, f.act[u], true);
+    for (const u of us) if (meta[u].fx) addEffects(fx, meta[u].fx!, f.act[u]);
     if (d.kind === 'void_in') addAmounts(fx.voidIn, cellIn[i], 1);
     if (d.kind === 'manual_storage') addAmounts(fx.stored, cellIn[i], 1);
-    if (d.kind === 'star') fx.star = cellIn[i].hydrogen ?? 0;
+    if (d.kind === 'celestial') addAmounts(fx.cel, cellIn[i], 1);
     if (d.kind === 'storage') {
       addAmounts(fx.stored, cellIn[i], 1);
-      if (resAt[i] && cellOut[i] > 0) addAmounts(fx.stored, { [resAt[i]!]: -cellOut[i] }, 1);
+      addAmounts(fx.stored, cellOutRes[i], -1);
       // 들어온 만큼 그대로 나간 것은 반올림 오차만 남는다
       for (const r in fx.stored) if (!main && fx.stored[r as Res]! < 1e-9 * (cellIn[i][r as Res] ?? 0)) delete fx.stored[r as Res];
     }
@@ -326,7 +338,7 @@ export function evaluate(g: Grid, env: Env, supply: number[] = [0, 0, 0], main?:
     if (d.kind === 'assembler' && !d.recipe) st.reason = 'noRecipe';
     else if (d.kind === 'void_out' && !d.res) st.reason = 'noRes';
     else if (d.kind === 'zone' && !us.length) st.reason = 'empty';
-    else if (d.kind === 'void_in' || d.kind === 'star') {
+    else if (d.kind === 'void_in' || d.kind === 'celestial') {
       if (d.kind === 'void_in' && pourLimit < 0.01) st.reason = 'voidFull';
       else if (!st.ins.length) st.reason = 'noInput';
       st.act = st.ins.length ? 1 : 0;
@@ -352,6 +364,7 @@ export const REASON_TEXT: Record<Exclude<Reason, 'ok' | 'short'>, string> = {
   empty: '안이 비어 있음', noInput: '들어오는 것이 없음',
 };
 export const starPercent = (h: number) => Math.min(100, (h / STAR_GOAL) * 100);
+export { isStore };
 
 /** 구역이 주로 만드는 것: 결과물, 없으면 가장 뒤 단계의 생산물 (이름 · 꼬리표) */
 export function mainProduct(d: Design, env: Env): Res | null {

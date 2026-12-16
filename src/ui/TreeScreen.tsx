@@ -38,14 +38,31 @@ function ancestors(id: string, out = new Set<string>()): Set<string> {
   return out;
 }
 
+/** 마지막 스크롤 위치와 그때 살 수 있던 노드. 다시 열면 그 자리로 돌아간다 */
+let last: { l: number; t: number; open: Set<string> } | null = null;
+
 export function TreeScreen() {
   const s = useStore(), g = s.game, [hover, setHover] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null), grab = useRef<{ x: number; y: number; l: number; t: number } | null>(null);
   const path = hover ? ancestors(hover) : null;
   useEffect(() => {
-    // 지금 살 수 있는 쪽이 보이게 연다
-    const open = NODES.filter((n) => ['ready', 'poor'].includes(nodeState(g, n.id))).map((n) => xy(n.id).x);
-    if (open.length) box.current!.scrollLeft = Math.min(...open.filter((x) => x >= Math.max(...open) - 900)) - 300;
+    const ready = () => NODES.filter((n) => ['ready', 'poor'].includes(nodeState(g, n.id))).map((n) => n.id);
+    const el = box.current!, ids = ready();
+    // 처음에는 지금 살 수 있는 쪽이 보이게 연다
+    const fit = (list: string[]) => { const xs = list.map((id) => xy(id).x); if (xs.length) el.scrollLeft = Math.min(...xs.filter((x) => x >= Math.max(...xs) - 900)) - 300; };
+    if (!last) fit(ids);
+    else {
+      el.scrollLeft = last.l; el.scrollTop = last.t;
+      // 새로 살 수 있게 된 노드가 화면 밖에 있을 때만 다시 맞춘다
+      const fresh = ids.filter((id) => !last!.open.has(id));
+      const seen = (id: string) => { const p = xy(id); return p.x >= el.scrollLeft && p.x + W <= el.scrollLeft + el.clientWidth && p.y >= el.scrollTop && p.y + H <= el.scrollTop + el.clientHeight; };
+      if (fresh.length && !fresh.some(seen)) fit(fresh);
+    }
+    let at = { l: el.scrollLeft, t: el.scrollTop };
+    const keep = () => { at = { l: el.scrollLeft, t: el.scrollTop }; };
+    el.addEventListener('scroll', keep);
+    // 닫을 때 그때 살 수 있던 노드까지 적어 둔다. 열어 둔 채 산 노드의 다음 노드는 이미 본 것이다
+    return () => { el.removeEventListener('scroll', keep); last = { ...at, open: new Set(ready()) }; };
   }, []);
   const buy = (id: string, many: boolean) => {
     let n = 0;

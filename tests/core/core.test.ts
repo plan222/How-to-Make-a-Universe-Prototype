@@ -7,11 +7,11 @@ import { DISCOVERIES, discoveryLines, recipeLine } from '../../src/core/discover
 import { RESULT, ioOf, links, midIndex, portPoint, price, supplyId, type Design, type Device } from '../../src/core/design';
 import { CELESTIALS, celNeed } from '../../src/core/celestial';
 import { fmt } from '../../src/core/format';
-import { START_CELL, acceptsItem, autoTap, boost, buyNode, canRecipe, catchSky, findCel, giveItem, makeTime, pending, dropLoose, emptyStore, makeGame, newGame, nodeState, refresh, startMaking, statsOf, storeTotal, surgeOf, tick, type Game } from '../../src/core/game';
+import { START_CELL, acceptsItem, autoTap, boost, buyNode, canRecipe, catchSky, findCel, giveItem, have, nextGoal, makeTime, pending, dropLoose, emptyStore, makeGame, newGame, nodeState, refresh, startMaking, statsOf, storeTotal, surgeOf, tick, type Game } from '../../src/core/game';
 import * as E from '../../src/core/edit';
 import { deserialize, serialize } from '../../src/core/save';
 import { share } from '../../src/core/solver';
-import { NODE, NODES, computeStats, validateTree, type TreeData } from '../../src/core/tree';
+import { NODE, NODES, computeStats, nextCost, validateTree, type TreeData } from '../../src/core/tree';
 import { route } from '../../src/ui/scene';
 import { guide } from '../../src/ui/guide';
 import type { Store } from '../../src/app/store';
@@ -930,5 +930,27 @@ describe('천체 (PRD 11장)', () => {
     E.remove(g, main, [3], true);
     expect(E.place(g, main, 3, d)).toBeNull();
     expect(findCel(g)).toEqual({ path: [], cell: 3 });
+  });
+});
+
+describe('다음 목표', () => {
+  it('재료가 모자라고 들어오지도 않는 노드에 묶이지 않는다 (depth9 · depth6)', () => {
+    for (const k of ['depth9', 'depth6']) {
+      const g = SCENARIOS[k].make();
+      g.levels.celestial_assembler = 1;
+      tick(g, 1);
+      const id = nextGoal(g)!;
+      expect(id).toBeTruthy();
+      const fx = g.last.fx;
+      for (const c of nextCost(g.levels, NODE[id])!) {
+        if (c.res === 'energy' || c.res === 'any_nucleon') continue;
+        expect(have(g, c.res) >= c.amount || (fx.stored[c.res] ?? 0) + (fx.voidIn[c.res] ?? 0) > 0).toBe(true);
+      }
+      expect(id).not.toBe('energy_nucleon');
+    }
+  });
+  it('조건에 맞는 노드가 없으면 가장 싼 노드로 돌아간다', () => {
+    const g = newGame();
+    expect(nextGoal(g)).toBe('manual_quark_generator');
   });
 });

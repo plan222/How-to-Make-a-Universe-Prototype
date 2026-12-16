@@ -3,7 +3,7 @@ import { KIND_NAME, PRICE, RES_NAME, type BasicKind, type Res } from '../core/da
 import { starPercent } from '../core/analysis';
 import { price, type Device } from '../core/design';
 import * as E from '../core/edit';
-import { fmtTime } from '../core/format';
+import { fmtPct, fmtTime } from '../core/format';
 import { celEta, celGauges, cometMult, discardVoid, findCel, have, income, madeRate, nextGoal, owned, voidTotal, type Game } from '../core/game';
 import { CELESTIALS, CEL_COUNT, SUN, sizeText } from '../core/celestial';
 import { CelIcon, goCel, placeHint } from './Celestial';
@@ -29,7 +29,7 @@ function CelGoal({ g }: { g: Game }) {
     <>
       <CelIcon k={k} size={30} />
       <b>{CELESTIALS[k].name}</b>
-      <span class="mats">{celGauges(g).map((x) => <span key={x.res} title={RES_NAME[x.res]}><ResIcon res={x.res} size={14} /><i class="mini"><i style={{ width: `${Math.min(100, (x.got / x.need) * 100)}%` }} /></i>{Math.floor((x.got / x.need) * 100)}%</span>)}</span>
+      <span class="mats">{celGauges(g).map((x) => <span key={x.res} title={RES_NAME[x.res]}><ResIcon res={x.res} size={14} /><i class="mini"><i style={{ width: `${Math.min(100, (x.got / x.need) * 100)}%` }} /></i>{fmtPct(x.got / x.need)}</span>)}</span>
       <span class="wait">{!placed ? '설계도를 놓으세요' : eta === 0 ? '곧 완성' : Number.isFinite(eta) ? `남은 약 ${fmtTime(eta)}` : '재료가 들어오지 않는다'}</span>
     </>
   );
@@ -39,6 +39,9 @@ export function TopBar() {
   const cost = goal ? nextCost(g.levels, NODE[goal]) : null;
   const rate = income(g), needE = cost?.find((c) => c.res === 'energy')?.amount ?? 0;
   const wait = needE <= g.energy ? 0 : rate > 0 ? (needE - g.energy) / rate : Infinity;
+  // 수입이 0 으로 보이면 시간을 감춘다. 손으로 모으는 구간은 클릭을 멈추면 평균이 0 에 가까워져 1시간이 넘는 값이 나오므로 그것도 감춘다
+  const manual = !s.has('auto_generators'), idle = num(rate) === '0' || !Number.isFinite(wait) || (manual && wait > 3600);
+  const waitText = wait === 0 ? (cost?.every((c) => have(g, c.res) >= c.amount) ? '지금 살 수 있음' : '재료가 모자람') : idle ? (!manual ? '수입 없음' : s.has('manual_quark_generator') ? '생성기를 눌러 모으기' : '쿼크를 조립해 모으기') : `약 ${fmtTime(wait)}`;
   // 천체 조립기를 산 뒤에는 지금 천체가 다음 목표다. 트리에서 노드를 고정하면 그 노드가 먼저 (UI 11.2)
   const cel = s.has('celestial_assembler') && !g.pinned && g.cel.k < CEL_COUNT;
   const boost = g.sky.boost > 0, suns = owned(g, 'sun');
@@ -49,10 +52,10 @@ export function TopBar() {
       {s.stage >= 2 && <Reveal from="top" class="stat where"><Where /></Reveal>}
       <button class={`goal ${cel ? 'cel' : ''} ${!cel && cost?.every((c) => have(g, c.res) >= c.amount) && goal ? 'ready' : ''}`} data-testid="goal" onClick={() => { s.screen = cel ? 'cel' : 'tree'; s.celPick = null; s.notify(); }}>
         <small>{g.pinned ? '고정한 목표' : '다음 목표'}</small>
-        {cel ? <CelGoal g={g} /> : goal && cost ? <><b>{NODE[goal].name}{NODE[goal].maxLevel > 1 ? ` Lv.${levelOf(g.levels, goal) + 1}` : ''}</b><Cost list={cost.map((c) => ({ ...c, have: have(g, c.res) }))} /><span class="wait">{wait === 0 ? (cost.every((c) => have(g, c.res) >= c.amount) ? '지금 살 수 있음' : '재료가 모자람') : Number.isFinite(wait) ? `약 ${fmtTime(wait)}` : ''}</span></> : <b>모두 해금했다</b>}
+        {cel ? <CelGoal g={g} /> : goal && cost ? <><b>{NODE[goal].name}{NODE[goal].maxLevel > 1 ? ` Lv.${levelOf(g.levels, goal) + 1}` : ''}</b><Cost list={cost.map((c) => ({ ...c, have: have(g, c.res) }))} /><span class="wait">{waitText}</span></> : <b>모두 해금했다</b>}
         {boost && <span class="comet-pill" data-testid="comet-boost">혜성 가속 ×{cometMult(g)} · {Math.ceil(g.sky.boost)}초 남음<i style={{ width: `${(g.sky.boost / g.stats.comet_time) * 100}%` }} /></span>}
       </button>
-      {g.cel.k === SUN && findCel(g) && <Reveal from="top" class="stat sun"><button onClick={() => { s.screen = 'sun'; s.notify(); }}><i class="sun-dot" /><div><b>태양의 {starPercent(g.cel.got.hydrogen ?? 0).toFixed(1)}%</b><small>태양 설계도</small></div></button></Reveal>}
+      {g.cel.k === SUN && findCel(g) && <Reveal from="top" class="stat sun"><button onClick={() => { s.screen = 'sun'; s.notify(); }}><i class="sun-dot" /><div><b>태양의 {fmtPct(starPercent(g.cel.got.hydrogen ?? 0) / 100)}</b><small>태양 설계도</small></div></button></Reveal>}
       {g.stats.sun_recipe > 0 && <Reveal from="top" class="stat sun"><i class="sun-dot" /><div><b>태양 {num(suns)}</b><small>만든 태양</small></div></Reveal>}
       {g.celAt.length > 0 && <button class="sky-btn" title="하늘 보기 (H)" aria-label="하늘 보기" data-act="sky" onClick={() => { s.sky = true; s.notify(); }}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><ellipse cx="12" cy="13" rx="9.5" ry="4" /><circle cx="12" cy="13" r="2.4" /><circle cx="19" cy="6" r="1.2" /></svg></button>}
       <button class="gear" title="설정" aria-label="설정" onClick={() => { s.screen = s.screen === 'settings' ? null : 'settings'; s.notify(); }}>
@@ -187,7 +190,7 @@ export function Toolbar() {
           {tool('place', '배치', 'B', () => { const d = s.placing ?? firstCard(s); if (d) s.pick(d); })}
           {tool('wire', '연결', 'C')}
           {s.canDemolish && tool('demolish', '철거', 'X')}
-          <span class="tip">{TIPS[s.pasting ? 'paste' : s.tool]}</span>
+          <span class="tip">{s.pasting ? TIPS.paste : s.tool === 'select' && s.zoneLevel ? TIPS.zone : TIPS[s.tool]}</span>
         </Reveal>
       )}
       <div class="views panel">
@@ -201,6 +204,7 @@ export function Toolbar() {
 }
 const TIPS = {
   select: '우클릭 장치 메뉴 · 수동 생성기 · 핵자 조립기는 클릭하면 만든다 · R 회전 · Esc 닫기', place: '누르면 하나 놓고 끝 · Space 를 누른 채 누르거나 끌면 이어서 놓는다 · R 회전 · Esc 그만',
+  zone: '우클릭 구역 메뉴 · 구역을 누르면 들어간다 · R 회전 · Esc 닫기',
   wire: '장치에서 끌어 잇기 · 선을 누르면 끊기 · 여럿을 골라 끌면 한꺼번에', demolish: '누르거나 끌어서 철거 · 전액 환불', paste: '누른 자리에 붙여넣기 · Esc 그만',
 };
 

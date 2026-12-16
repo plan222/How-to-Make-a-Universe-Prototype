@@ -56,7 +56,6 @@ export function guide(s: Store): Guide | null {
   const box = cellsOf(g, 'manual_storage');
   if (!has('quark_queue')) {
     if (fresh('manual_storage')) return { text: s.placing?.kind === 'manual_storage' ? '판의 빈 칸을 눌러 놓기' : '왼쪽에서 기초 보관함을 골라 판에 놓기 (첫 1대 무료)', ui: s.placing?.kind === 'manual_storage' ? [] : ['manual_storage'] };
-    if (box.length && gens.length && !gens.some((i) => to(i, 'manual_storage'))) return link(gens, box, '쿼크 생성기', '기초 보관함');
     if (box.length && asm.length && !asm.some((i) => to(i, 'manual_storage'))) return link(asm, box, '핵자 조립기', '기초 보관함');
     const id = has('click_boost') ? 'quark_queue' : 'click_boost';
     if (g.energy >= energy(id)) return buy(id);

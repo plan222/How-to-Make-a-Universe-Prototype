@@ -119,7 +119,6 @@ test('초반 시나리오: 새 게임을 안내대로 끝까지 따라간다', a
   await expect(guide).toContainText('‘기초 보관함’ 해금하기');
   await page.keyboard.press('t'); await page.locator('[data-node=basic_storage]').click(); await page.keyboard.press('t');
   await page.locator('[data-kind=manual_storage]').click(); await click(page, 4.5, 4.5); await page.keyboard.press('Escape');
-  await menu(page, 1.5, 1.5); await popup.getByRole('button', { name: '출력 연결하기' }).click(); await click(page, 4.5, 4.5);
   await expect(guide).toContainText('핵자 조립기를 우클릭해');
   await menu(page, 3.9, 2.1); await popup.getByRole('button', { name: '출력 연결하기' }).click(); await click(page, 4.5, 4.5);
   await game(page, (g) => { g.rt[13].queue.push('proton', 'proton'); });
@@ -139,7 +138,21 @@ test('초반 시나리오: 새 게임을 안내대로 끝까지 따라간다', a
 
   await page.reload();
   await expect(page.locator('.palette')).toBeVisible();
-  expect(await game(page, (g) => g.main.wires.length)).toBe(4);
+  expect(await game(page, (g) => g.main.wires.length)).toBe(3);
+});
+
+test('떠 있는 쿼크는 반 칸 안을 눌러도 잡히고, 놓친 끌기는 영역 선택이 되지 않는다', async ({ page }) => {
+  await open(page);
+  // 쿼크 하나를 빈 칸 가운데에 세워 둔다
+  await game(page, (g) => { const l = g.loose[0]; l.x = 0.7; l.y = 0.7; l.vx = 0; l.vy = 0; g.loose = [l]; });
+  await drag(page, [1.1, 0.75], [2.5, 2.5]);
+  await expect.poll(() => game(page, (g) => g.loose.length)).toBe(0);
+  expect(await game(page, (g) => g.rt[12].slots.length)).toBe(1);
+  // 쿼크가 떠 있는 동안 빈 곳에서 조립기까지 끌어도 아무것도 고르지 않는다
+  await game(page, (g) => { g.loose = [{ res: 'up_quark', x: 4.5, y: 4.5, vx: 0, vy: 0, age: 0 }]; });
+  await drag(page, [0.3, 4.3], [2.5, 2.5]);
+  expect(await page.evaluate(() => (window as any).store.sel.length)).toBe(0);
+  await expect(page.getByTestId('popup')).toHaveCount(0);
 });
 
 test('구간 2: 팝업에서 잇고 끊고, 트리에서 고정한다', async ({ page }) => {

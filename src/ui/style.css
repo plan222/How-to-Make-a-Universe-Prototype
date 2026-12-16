@@ -153,7 +153,9 @@ small { color: var(--dim); }
 .full { position: absolute; z-index: 28; inset: 68px 0 58px; background: rgba(5, 10, 26, .985); border-block: 1px solid var(--line); overflow: auto; animation: fade .15s; }
 @keyframes fade { from { opacity: 0; } }
 .legend { position: fixed; z-index: 31; right: 16px; bottom: 66px; color: var(--dim); font-size: 12.5px; background: rgba(5, 10, 26, .85); padding: 3px 8px; border-radius: 6px; pointer-events: none; }
-.tree { cursor: grab; }
+.tree { cursor: grab; bottom: 92px; }
+/* 트리 아래 안내 줄은 트리 영역 바깥 띠에 둔다. 작은 창에서 노드를 가리지 않게 */
+.tree .legend { left: 0; right: 0; bottom: 58px; height: 34px; display: flex; align-items: center; justify-content: flex-end; padding: 0 16px; border-radius: 0; background: rgba(5, 10, 26, .985); border-top: 1px solid var(--line); }
 .sheet { position: relative; }
 .sheet > svg { position: absolute; inset: 0; pointer-events: none; }
 .sheet > svg path { fill: none; stroke: rgba(90, 125, 190, .35); stroke-width: 2; }

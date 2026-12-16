@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { ELEMENTS, MAKE_ENERGY, RECIPES, energyOf, RES_NAME, STAR_GOAL, SYMBOL, chainEnergy, type Element, type Res } from '../core/data';
 import { starPercent } from '../core/analysis';
 import { SUN } from '../core/celestial';
-import { fmtTime, type Notation } from '../core/format';
+import { fmtPct, fmtTime, type Notation } from '../core/format';
 import { madeRate, owned } from '../core/game';
 import { NODES, levelOf, recipeUnlocked } from '../core/tree';
 import { store, useStore } from '../app/store';
@@ -135,7 +135,7 @@ export function SunModal() {
       <div class="modal panel star" data-testid="star">
         <button class="x" aria-label="닫기" onClick={close}>×</button>
         <Sun size={420} fill={() => (store.game.cel.k === SUN ? store.game.cel.got.hydrogen ?? 0 : STAR_GOAL) / STAR_GOAL} />
-        <h2>태양의 {starPercent(h).toFixed(1)}%</h2>
+        <h2>태양의 {fmtPct(starPercent(h) / 100)}</h2>
         <p>들어온 수소 {num(h)} / {num(STAR_GOAL)}</p>
         <p>초당 {num(rate)} · {h >= STAR_GOAL * (1 - 1e-12) ? '완성' : rate > 0 ? `남은 시간 ${fmtTime((STAR_GOAL - h) / rate)}` : '들어오는 수소가 없다'}</p>
       </div>

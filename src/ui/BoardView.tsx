@@ -6,7 +6,7 @@ import { CELESTIALS, celNeed } from '../core/celestial';
 import { drawCel } from './celIcons';
 import * as E from '../core/edit';
 import { acceptsItem, analysisOf, autoTap, boost, cometMult, dragItem, dropLoose, envOf, pending, startMaking, storeTotal, surgeOf, type Loose } from '../core/game';
-import { fmt } from '../core/format';
+import { fmt, fmtPct } from '../core/format';
 import { EXPAND_SHOW, store } from '../app/store';
 import { RES_COLOR, chipText, deviceLook } from '../render/colors';
 import { portsOf, resImage } from '../render/icons';
@@ -24,6 +24,8 @@ interface Drag {
   placed?: number;
   /** 여럿을 고른 채 그중 하나를 끌면 함께 옮긴다 */
   group?: number[];
+  /** 떠 있는 쿼크가 있는 동안은 영역 선택을 하지 않는다. 놓친 끌기가 조립기를 고르지 않게 */
+  noArea?: boolean;
 }
 const images = new Map<string, HTMLImageElement>();
 function image(url: string) {
@@ -81,7 +83,8 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
     store.notify();
   };
   const looseAt = (p: Pt) => {
-    let best: Loose | null = null, near = 0.32;
+    // 움직이는 대상이라 넉넉하게: 누른 곳에서 반 칸 안이면 잡는다
+    let best: Loose | null = null, near = 0.5;
     if (main) for (const l of store.game.loose) { const d = Math.hypot(p.x - l.x, p.y - l.y); if (d < near) { near = d; best = l; } }
     return best;
   };
@@ -182,7 +185,7 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
       if (group) drag.current = { ...base, kind: 'move', group };
       else if (!l && isGen(i)) { make(i); drag.current = base; }
       else if (l) { l.held = true; drag.current = { ...base, kind: 'loose', loose: l }; }
-      else drag.current = it ? { ...base, kind: 'item', ...it } : movable ? { ...base, kind: 'move' } : base;
+      else drag.current = it ? { ...base, kind: 'item', ...it } : movable ? { ...base, kind: 'move' } : { ...base, noArea: store.game.loose.length > 0 };
     }
   };
   const move = (e: PointerEvent) => {
@@ -234,6 +237,8 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
           if (err) store.toast(err, 'warn');
         }
       }
+    } else if (d.kind === 'area' && d.noArea && d.moved) {
+      store.sel = [];
     } else if (d.kind === 'area') {
       const region = d.moved;
       const list = region ? areaOf(d) : i >= 0 ? [i] : [];
@@ -478,7 +483,7 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
       stockKinds(g.rt[i]!.stock).forEach(([, n], k) => { const q = stockPos(k); text(String(n), (i % size) + q.x + 0.085, Math.floor(i / size) + q.y, 0.1, '#e8f2ff'); });
     });
     for (const it of items) { const s = chipText(it.res); if (s) text(s, it.tile.x - margin, it.tile.y - margin, it.tile.scale * 0.42, '#fff'); }
-    if (d && d.kind === 'area' && d.moved) {
+    if (d && d.kind === 'area' && d.moved && !d.noArea) {
       const list = areaOf(d), x0 = list[0] % size, y0 = Math.floor(list[0] / size), last = list[list.length - 1], bad = store.tool === 'demolish';
       ctx.strokeStyle = bad ? '#ff6b78' : '#cfe3ff'; ctx.fillStyle = bad ? 'rgba(255,70,90,.14)' : 'rgba(140,190,255,.13)'; ctx.lineWidth = 0.025;
       const w = (last % size) - x0 + 1, h = Math.floor(last / size) - y0 + 1;
@@ -504,17 +509,18 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
       // 자동 장치는 1초마다 그 1초 동안 낸 에너지(= 초당 에너지)를 띄운다. 손으로 만든 것은 만들 때마다 뜬다
       if (now - energyAt.current >= 1000) {
         energyAt.current = now;
-        g.main.cells.forEach((c, i) => {
-          const e = c && !isManual(c.kind) ? g.last.cellFx[i]?.energy ?? 0 : 0;
-          if (e > 1e-9) store.floats.push({ cell: i, text: `+${fmt(e, store.settings.notation)}`, born: now, color: '#ffd84a' });
-        });
+        // 구역 화면은 같은 값이 칸마다 떠서 이름표를 가린다. 판 전체 합계 하나만 판 위쪽 가운데에 띄운다
+        const each = g.main.cells.map((c, i) => (c && !isManual(c.kind) ? g.last.cellFx[i]?.energy ?? 0 : 0));
+        if (store.zoneLevel) { const e = each.reduce((a, b) => a + b, 0); if (e > 1e-9) store.floats.push({ cell: -1, text: `+${fmt(e, store.settings.notation)}/초`, born: now, color: '#ffd84a' }); }
+        else each.forEach((e, i) => { if (e > 1e-9) store.floats.push({ cell: i, text: `+${fmt(e, store.settings.notation)}`, born: now, color: '#ffd84a' }); });
       }
       store.floats = store.floats.filter((f) => now - f.born < 900);
       for (const f of store.floats) {
         const t = Math.max(0, (now - f.born) / 900);
         ctx.globalAlpha = 1 - t * t;
         // 칸 크기와 상관없이 같은 픽셀 크기 (구역 화면은 칸이 크다)
-        text(f.text, (f.cell % size) + 0.5, Math.floor(f.cell / size) + 0.32 - t * 0.35, Math.min(0.24, 22 / cell), f.color);
+        if (f.cell < 0) text(f.text, size / 2, -Math.min(margin, 34 / cell) / 2, 20 / cell, f.color); // 판 테두리 바로 위라 떠오르지 않고 흐려지기만 한다
+        else text(f.text, (f.cell % size) + 0.5, Math.floor(f.cell / size) + 0.32 - t * 0.35, Math.min(0.24, 22 / cell), f.color);
         ctx.globalAlpha = 1;
       }
     }
@@ -538,7 +544,7 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
     if (flash < 3000) { const a = 1 - flash / 3000; ctx.strokeStyle = `rgba(200,225,255,${a})`; ctx.lineWidth = 0.04; ctx.beginPath(); ctx.roundRect(x - 0.1, y - 0.1, k + 0.2, k + 0.2, 0.2); ctx.stroke(); }
     ctx.restore();
     drawCel(ctx, ck, cx, cy, R * 1.25, undefined, 1.3);
-    const u = 1 / cell, label = `${CELESTIALS[ck].name} ${Math.floor(frac * 1000) / 10}%`;
+    const u = 1 / cell, label = `${CELESTIALS[ck].name} ${fmtPct(frac)}`;
     ctx.font = '700 100px "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif';
     const fh = 13 * u, tw = (ctx.measureText(label).width / 100) * fh, h = 20 * u, w = tw + 16 * u, ly = y + k - 0.035 - h / 2;
     ctx.fillStyle = 'rgba(8,14,30,.94)'; ctx.strokeStyle = 'rgba(159,184,216,.7)'; ctx.lineWidth = u;

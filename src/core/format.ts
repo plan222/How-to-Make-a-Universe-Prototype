@@ -29,6 +29,11 @@ export function fmt(x: number, n: Notation = 'sci'): string {
 /** 구매 가격처럼 내림하면 안 되는 작은 정수 · 수량 */
 export const fmtRate = (x: number, n: Notation) => `${fmt(x, n)}/초`;
 
+/** 진행률 (0 ~ 1) → 소수 한 자리에서 내린 %. 100% 는 다 찼을 때만 쓴다 */
+export function fmtPct(frac: number): string {
+  if (frac >= 1 - 1e-12) return '100%';
+  return `${Math.min(99.9, Math.floor(Math.max(0, frac) * 1000 + 1e-6) / 10).toFixed(1)}%`;
+}
 export function fmtTime(sec: number): string {
   if (!Number.isFinite(sec) || sec > 3600 * 24 * 365) return '아주 오래';
   if (sec < 60) return `${Math.max(1, Math.ceil(sec))}초`;

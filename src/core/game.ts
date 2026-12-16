@@ -709,17 +709,23 @@ export function expand(g: Game) {
   g.stage = s;
   g.events.push({ type: 'expand', stage: s });
 }
-/** 고정한 노드, 없으면 아직 안 산 것 중 에너지가 가장 싼 것 (UI U3.1) */
+/** 고정한 노드, 없으면 아직 안 산 것 중 에너지가 가장 싼 것 (UI U3.1).
+ *  에너지 말고 다른 재료가 드는 노드는 그 재료를 이미 가졌거나 판이 모으고 있을 때만 앞에 둔다. 그런 노드가 없으면 가장 싼 것 */
 export function nextGoal(g: Game): string | null {
   if (g.pinned) return g.pinned;
-  let best: string | null = null, low = Infinity;
+  // 판이 만들어 보관함 · 공허주머니에 쌓는 것만 센다. 다음 단계 재료로 바로 쓰이는 것은 모이지 않는다
+  const fx = g.last.fx, kept = (r: Res) => (fx.stored[r] ?? 0) + (fx.voidIn[r] ?? 0) - (fx.voidOut[r] ?? 0) > 0;
+  const coming = (r: CostRes, amount: number) => have(g, r) >= amount
+    || (r === 'any_nucleon' ? kept('proton') || kept('neutron') : r !== 'energy' && kept(r));
+  let best: string | null = null, low = Infinity, any: string | null = null, anyLow = Infinity;
   for (const n of NODES) {
     const c = nextCost(g.levels, n);
     if (!c || !requirementsMet(g.levels, n)) continue;
     const e = c.find((x) => x.res === 'energy')?.amount ?? 0;
-    if (e < low) { low = e; best = n.id; }
+    if (e < anyLow) { anyLow = e; any = n.id; }
+    if (e < low && c.every((x) => x.res === 'energy' || coming(x.res, x.amount))) { low = e; best = n.id; }
   }
-  return best;
+  return best ?? any;
 }
 
 /** 보관함을 비운다. 다 쓸 수 없는 재료 때문에 철거하지 못하는 일을 막는다 */

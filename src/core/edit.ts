@@ -1,5 +1,5 @@
 // 판과 구역 안을 고치는 모든 동작. 놓으면 바로 내고 빼면 바로 돌려받는다 (ROADMAP 결정 4).
-import { GEN_RES, RECIPES, RES_NAME, isManual, type BasicKind, type Res } from './data';
+import { GEN_RES, RECIPES, RES_NAME, START_LIMIT, isLimited, isManual, type BasicKind, type Res } from './data';
 import { mainProduct, outResAt } from './analysis';
 import {
   RESULT, anchorOf, coverOf, emptyDesign, emptyZone, hasCel, hasOutput, hasStorage, inPorts, intern, ioOf, isEmptyZone, isFreeCell, isStore, links, outSide, outSides, portPoint, portSide, price, stripCel, supplyId, supplyPort,
@@ -55,9 +55,9 @@ export const isFree = (g: Game, p: Place, d: Device) =>
   && g.main.cells.filter((c) => c?.kind === d.kind).length < (d.kind === 'manual_up' || d.kind === 'manual_down' ? g.stats.manual_free : 1);
 export const placeCost = (g: Game, p: Place, d: Device) => (isFree(g, p, d) ? 0 : price(d));
 
-export type Fail = 'energy' | 'tier' | 'manual' | 'occupied' | 'locked' | 'stored' | 'cel' | 'one';
+export type Fail = 'energy' | 'tier' | 'manual' | 'occupied' | 'locked' | 'stored' | 'cel' | 'one' | 'limit';
 export const FAIL_TEXT: Record<Fail, string> = {
-  energy: '에너지가 모자란다', tier: '이 화면에는 놓을 수 없다', occupied: '빈 칸이 아니다',
+  energy: '에너지가 모자란다', limit: '장치 한도가 찼다 (생성기 · 조립기)', tier: '이 화면에는 놓을 수 없다', occupied: '빈 칸이 아니다',
   cel: '천체 조립기에 재료가 들어 있어 철거할 수 없다', one: '천체 조립기는 판에 하나뿐이다',
   manual: '수동 장치는 판이 구역이 되기 전(공간 확장 2 전)에만 쓴다',
   locked: '아직 해금하지 않았다', stored: '보관함에 재료가 남아 있다',
@@ -74,6 +74,17 @@ export function fitFail(g: Game, p: Place, d: Device): Fail | null {
   }
   return d.kind === 'zone' && d.design!.tier === t - 1 ? null : 'tier';
 }
+// ── 장치 한도 (PRD 4.1) ─────────────────────────────
+/** 이 화면(칸 화면)의 장치 한도. 시작 판은 12, 1단 구역은 해금 트리의 장치 한도. 구역 화면에는 한도가 없다 */
+export function deviceLimit(g: Game, p: Place): number {
+  const t = tierAt(g, p);
+  return t <= 0 ? START_LIMIT : t === 1 ? g.stats.device_limit : Infinity;
+}
+/** 격자에 놓인, 한도에 세는 장치 수 */
+export const limitedCount = (grid: Grid) => grid.cells.reduce((n, c) => n + (c && isLimited(c.kind) ? 1 : 0), 0);
+/** 이 화면에 한도에 세는 장치를 몇 대 더 놓을 수 있는가 */
+export const limitLeft = (g: Game, p: Place) => deviceLimit(g, p) - limitedCount(gridAt(g, p));
+
 /** 칸 i 에 놓으면 차지하는 칸들. 판을 벗어나면 null */
 export function footprint(grid: Grid, i: number, d: Device): number[] | null {
   const k = d.span ?? 1, n = grid.size, x = i % n, y = Math.floor(i / n);
@@ -101,6 +112,7 @@ export function place(g: Game, p: Place, i: number, d: Device): Fail | null {
   if (!roomFor(grid, i, d)) return 'occupied';
   const bad = fitFail(g, p, d);
   if (bad) return bad;
+  if (isLimited(d.kind) && limitLeft(g, p) < 1) return 'limit';
   const free = isFree(g, p, d), cost = placeCost(g, p, d);
   if (g.energy < cost) return 'energy';
   g.energy -= cost;
@@ -319,12 +331,15 @@ export function copy(grid: Grid, list: number[]): Clip | null {
 export const clipCells = (c: Clip, size: number, x: number, y: number) =>
   c.cells.map((k) => (k.x + x < size && k.y + y < size ? (k.y + y) * size + k.x + x : -1));
 export const clipCost = (c: Clip) => c.cells.reduce((s, k) => s + price(k.d), 0);
+/** 붙여넣으면 한도를 몇 대 넘는가. 0 이면 들어간다 */
+export const clipOver = (g: Game, p: Place, c: Clip) => Math.max(0, c.cells.filter((k) => isLimited(k.d.kind)).length - limitLeft(g, p));
 export function paste(g: Game, p: Place, c: Clip, x: number, y: number): Fail | null {
   const grid = gridAt(g, p), at = clipCells(c, grid.size, x, y);
   if (at.some((i) => i < 0 || !isFreeCell(grid, i))) return 'occupied';
   if (c.cells.some((k) => !canUse(g, k.d))) return 'locked';
   const bad = c.cells.map((k) => fitFail(g, p, k.d)).find((f) => f);
   if (bad) return bad;
+  if (clipOver(g, p, c)) return 'limit';
   const cost = clipCost(c);
   if (g.energy < cost) return 'energy';
   g.energy -= cost;

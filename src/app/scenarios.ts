@@ -31,6 +31,8 @@ export class Builder {
   grid(): Grid { return { size: this.size, cells: this.cells, wires: this.wires }; }
   design(): Design { return intern({ size: this.size, tier: this.tier!, cells: this.cells, wires: this.wires, supply: this.supply }); }
 }
+/** 판 한 변 n 에서 (x, y) 칸 번호 */
+const xy = (n: number, x: number, y: number) => y * n + x;
 export const zone = (design: Design, name?: string): Device => ({ kind: 'zone', rot: 0, design, ...(name ? { name } : {}) });
 
 /** 1단 수소 구역. lines 는 초당 수소(줄 수), asms 는 양성자 · 수소 조립기 쌍.
@@ -73,9 +75,9 @@ export function levelsFor(...ids: string[]): Levels {
 const GUIDE_DONE = 'quark_queue:1';
 const BASE = ['void_io_speed', 'void_capacity', 'storage', GUIDE_DONE];
 
-/** 원소 사다리 하나를 처음부터 끝까지 10 × 10 판 위 배선으로 만든다 */
+/** 원소 사다리 하나를 처음부터 끝까지 16 × 16 판 위 배선으로 만든다 (생성기 · 조립기 28대, 장치 한도 Lv.1) */
 function elementBoard(): Game {
-  const levels = levelsFor('recipe_iron', 'recipe_nitrogen', 'expand_1', 'quark_production:10', 'electron_production:10', ...BASE);
+  const levels = levelsFor('recipe_iron', 'recipe_nitrogen', 'expand_1', 'device_limit:1', 'quark_production:10', 'electron_production:10', ...BASE);
   const b = new Builder(ZONE1_SIZE);
   const u = b.many('gen_up', 2), d = b.many('gen_down', 2), e = b.many('gen_electron', 2);
   const src: Partial<Record<Res, number[]>> = { proton: [b.asm('proton', u, d)], neutron: [b.asm('neutron', u, d)], electron: e };
@@ -104,19 +106,21 @@ function starBoard(ready: number): Game {
 /** k 번째 천체를 만드는 중: 재료가 frac 만큼 찼다 */
 const partial = (k: number, frac: number): Amounts => Object.fromEntries(Object.entries(celNeed(k)).map(([r, n]) => [r, n * frac]));
 
-/** 5 × 5 시작 판: 업 · 다운 수동 생성기를 가운데 핵자 조립기에 이었다 */
+/** 8 × 8 시작 판: 업 · 다운 수동 생성기를 가운데 핵자 조립기에 이었다 (조립기의 왼쪽 위 · 왼쪽 아래) */
+export const HAND_UP = xy(stageSize(0), 2, 2), HAND_DOWN = xy(stageSize(0), 2, 4);
 function handBoard() {
   const b = new Builder(stageSize(0));
-  b.add({ kind: 'manual_up' }, 6); b.add({ kind: 'manual_down' }, 16); b.add({ kind: 'manual_assembler' }, START_CELL);
-  b.wire([6], START_CELL, 0); b.wire([16], START_CELL, 1);
+  b.add({ kind: 'manual_up' }, HAND_UP); b.add({ kind: 'manual_down' }, HAND_DOWN); b.add({ kind: 'manual_assembler' }, START_CELL);
+  b.wire([HAND_UP], START_CELL, 0); b.wire([HAND_DOWN], START_CELL, 1);
   return { main: b.grid(), rt: b.cells.map((c) => (c ? newRuntime(true) : null)) };
 }
 
 function gallery(): Game {
   const b = new Builder(ZONE1_SIZE);
-  BASIC_KINDS.filter((k) => k !== 'celestial').forEach((kind, i) => b.add({ kind, recipe: kind === 'assembler' ? 'hydrogen' : undefined, res: kind === 'void_out' ? 'helium' : undefined }, i < 6 ? i : i + 4));
-  for (let r = 0; r < 4; r++) b.add({ kind: 'assembler', rot: r, recipe: 'proton' }, 30 + r);
-  ELEMENTS.forEach((r, i) => b.add({ kind: 'assembler', recipe: r }, 70 + i));
+  const n = ZONE1_SIZE;
+  BASIC_KINDS.filter((k) => k !== 'celestial').forEach((kind, i) => b.add({ kind, recipe: kind === 'assembler' ? 'hydrogen' : undefined, res: kind === 'void_out' ? 'helium' : undefined }, i < 6 ? i : xy(n, i - 6, 1)));
+  for (let r = 0; r < 4; r++) b.add({ kind: 'assembler', rot: r, recipe: 'proton' }, xy(n, r, 3));
+  ELEMENTS.forEach((r, i) => b.add({ kind: 'assembler', recipe: r }, xy(n, i % 9, 5 + Math.floor(i / 9))));
   const levels = Object.fromEntries(NODES.filter((n) => !n.id.startsWith('expand_') || n.id === 'expand_1').map((n) => [n.id, 1]));
   const g = makeGame({ main: b.grid(), levels, energy: 1e6 });
   g.rt[0]!.queue = ['up_quark', 'up_quark', 'up_quark'];
@@ -129,8 +133,9 @@ function gallery(): Game {
 /** 3단 판(4 × 4)에 구역 썸네일 여러 가지: 빈 · 조금 · 절반 · 가득, 결과물마다, 막힌 것 */
 function zoneGallery(): Game {
   const h = hydrogenZone(1), full = new Builder(ZONE1_SIZE, 1), half = new Builder(ZONE1_SIZE, 1), stuck = new Builder(ZONE1_SIZE, 1);
-  for (let i = 0; i < 90; i++) full.add({ kind: 'gen_up' });
-  for (let i = 0; i < 50; i++) half.add({ kind: 'gen_electron' });
+  // 채움은 장치 한도(24) 대비: 가득 24 · 절반 12 · 조금(수소 한 줄) 6
+  for (let i = 0; i < 24; i++) full.add({ kind: 'gen_up' });
+  for (let i = 0; i < 12; i++) half.add({ kind: 'gen_electron' });
   full.wire([0], RESULT, 0); half.wire([0], RESULT, 0);
   stuck.asm('proton', stuck.many('gen_up', 2), stuck.many('gen_down', 1));
   const kids = [h, full.design(), half.design(), stuck.design()];
@@ -152,7 +157,7 @@ function discoveryBoard(): Game {
   g.registered = MADE.slice(0, MADE.indexOf('carbon'));
   return g;
 }
-/** 10 × 10 판에 자동 수소 줄 하나 */
+/** 16 × 16 판에 자동 수소 줄 하나 */
 function autoBoard(levels: Levels, energy: number, keep = false): Game {
   const b = new Builder(ZONE1_SIZE);
   const u = b.many('gen_up', 2), d = b.many('gen_down', 1), e = b.many('gen_electron', 1);
@@ -161,17 +166,19 @@ function autoBoard(levels: Levels, energy: number, keep = false): Game {
   return makeGame({ main: b.grid(), levels, energy, registered: ['proton', 'hydrogen'] });
 }
 
+/** 빅뱅 시나리오의 천체 조립기 자리: 핵자 조립기의 오른쪽 아래 */
+export const BIG_CEL = xy(stageSize(0), 4, 4);
 const LIST: Record<string, { text: string; make: () => Game }> = {
-  start: { text: '새 게임 (5 × 5)', make: newGame },
+  start: { text: '새 게임 (8 × 8)', make: newGame },
   generators: {
     text: '생성기를 놓고 이은 직후 (기초 보관함 전)', make: () => {
       return makeGame({ ...handBoard(), levels: levelsFor('manual_quark_generator'), energy: 3, registered: ['proton'] });
     },
   },
   connect: { text: '초반 안내를 마치고 전자 · 수소까지 해금', make: () => makeGame({ ...handBoard(), energy: 120, levels: levelsFor('recipe_hydrogen', GUIDE_DONE), registered: ['proton'] }) },
-  auto: { text: '10 × 10 판, 자동 수소 한 줄 → 공허주머니', make: () => autoBoard(levelsFor('expand_1', 'assembler', 'auto_click', 'void_pouch', 'void_io_speed:1', GUIDE_DONE), 600) },
+  auto: { text: '16 × 16 판, 자동 수소 한 줄 → 공허주머니', make: () => autoBoard(levelsFor('expand_1', 'assembler', 'auto_click', 'void_pouch', 'void_io_speed:1', GUIDE_DONE), 600) },
   expand2: {
-    text: '공간 확장 2 직전 (10 × 10 판에 수소 줄 · 보관함, 에너지 넉넉)', make: () => autoBoard(levelsFor('expand_1', 'assembler', 'storage', ...BASE), 20000, true),
+    text: '공간 확장 2 직전 (16 × 16 판에 수소 줄 · 보관함, 에너지 넉넉)', make: () => autoBoard(levelsFor('expand_1', 'assembler', 'storage', ...BASE), 20000, true),
   },
   zone2: {
     text: '공간 확장 2 직후, 가운데 B2 에 수소 구역', make: () => {
@@ -181,8 +188,8 @@ const LIST: Record<string, { text: string; make: () => Game }> = {
     },
   },
   zone3: { text: '공간 확장 3, 수소 구역으로 채운 판', make: () => { const g = filled(3, levelsFor('expand_3', 'recipe_helium', ...BASE), hydrogenZone(4, 4, true)); g.energy = 5e7; return g; } },
-  depth6: { text: '6단 판 (생산량 Lv.16)', make: () => { const g = filled(6, levelsFor('expand_6', 'recipe_silicon', 'recipe_nitrogen', 'quark_production:16', 'electron_production:16', ...BASE), hydrogenZone(15, 15, true)); g.cel = { k: 7, got: {} }; g.energy = 1e38; return g; } },
-  depth9: { text: '마지막 판 9단 (생산량 Lv.40)', make: () => { const g = filled(9, levelsFor('expand_9', 'recipe_iron', 'recipe_nitrogen', `quark_production:${END_LEVEL}`, `electron_production:${END_LEVEL}`, ...BASE), hydrogenZone(15, 15, true)); g.cel = { k: 13, got: {} }; g.energy = 1e57; return g; } },
+  depth6: { text: '6단 판 (생산량 Lv.16)', make: () => { const g = filled(6, levelsFor('expand_6', 'recipe_silicon', 'recipe_nitrogen', 'device_limit', 'quark_production:16', 'electron_production:16', ...BASE), hydrogenZone(10, 10, true)); g.cel = { k: 7, got: {} }; g.energy = 1e38; return g; } },
+  depth9: { text: '마지막 판 9단 (생산량 Lv.40)', make: () => { const g = filled(9, levelsFor('expand_9', 'recipe_iron', 'recipe_nitrogen', 'device_limit', `quark_production:${END_LEVEL}`, `electron_production:${END_LEVEL}`, ...BASE), hydrogenZone(10, 10, true)); g.cel = { k: 13, got: {} }; g.energy = 1e57; return g; } },
   zones: { text: '구역 썸네일 모음 (3단 판)', make: zoneGallery },
   elements: { text: '원소 17종을 모두 만드는 판', make: elementBoard },
   star: { text: '태양 설계도에 붓는 중 (37%)', make: () => starBoard(STAR_GOAL * 0.372) },
@@ -197,11 +204,11 @@ const LIST: Record<string, { text: string; make: () => Game }> = {
   },
   gallery: { text: '모든 장치와 상태 모음', make: gallery },
   bigbang: {
-    text: '빅뱅 3분: 천체 조립기를 열고 5 × 5 판에 설계도를 놓았다 (양성자 40%)', make: () => {
-      const h = handBoard(), cells = h.main.cells.slice();
-      cells[18] = { kind: 'celestial', rot: 0 }; cells[8] = { kind: 'manual_storage', rot: 0 };
-      const rt = h.rt.slice(); rt[18] = newRuntime(); rt[8] = newRuntime(true);
-      return makeGame({ main: { ...h.main, cells, wires: [...h.main.wires, { from: START_CELL, to: 18, port: 2 }] }, rt, energy: 40, levels: levelsFor('celestial_assembler', GUIDE_DONE), registered: ['proton', 'neutron'], cel: { k: 0, got: { proton: 28, neutron: 2 } } });
+    text: '빅뱅 3분: 천체 조립기를 열고 8 × 8 판에 설계도를 놓았다 (양성자 40%)', make: () => {
+      const h = handBoard(), cells = h.main.cells.slice(), n = stageSize(0);
+      cells[BIG_CEL] = { kind: 'celestial', rot: 0 }; cells[xy(n, 4, 2)] = { kind: 'manual_storage', rot: 0 };
+      const rt = h.rt.slice(); rt[BIG_CEL] = newRuntime(); rt[xy(n, 4, 2)] = newRuntime(true);
+      return makeGame({ main: { ...h.main, cells, wires: [...h.main.wires, { from: START_CELL, to: BIG_CEL, port: 2 }] }, rt, energy: 40, levels: levelsFor('celestial_assembler', GUIDE_DONE), registered: ['proton', 'neutron'], cel: { k: 0, got: { proton: 28, neutron: 2 } } });
     },
   },
   snowflake: {
@@ -213,7 +220,7 @@ const LIST: Record<string, { text: string; make: () => Game }> = {
   },
   halley: {
     text: '핼리 혜성: 3단 화면의 2단 구역 칸에 조립기, 63% (공간 확장 8)', make: () => {
-      const g = filled(3, levelsFor('expand_3', 'recipe_carbon', 'recipe_oxygen', 'celestial_assembler', 'quark_production:28', 'electron_production:28', ...BASE), hydrogenZone(15, 15), true, [5]);
+      const g = filled(3, levelsFor('expand_3', 'recipe_carbon', 'recipe_oxygen', 'celestial_assembler', 'device_limit', 'quark_production:28', 'electron_production:28', ...BASE), hydrogenZone(10, 10), true, [5]);
       const main = { ...g.main, cells: g.main.cells.slice(), wires: [...g.main.wires, { from: 1, to: 5, port: 0 }, { from: 4, to: 5, port: 2 }, { from: 9, to: 5, port: 1 }] };
       main.cells[5] = { kind: 'celestial', rot: 0 };
       const rt = g.rt.slice(); rt[5] = newRuntime();
@@ -231,8 +238,8 @@ const LIST: Record<string, { text: string; make: () => Game }> = {
   storage: {
     text: '보관함 하나에서 세 재료를 따로 내보내 1m 바위 조립기에 대기', make: () => {
       const b = new Builder(ZONE1_SIZE);
-      const box = b.add({ kind: 'storage', io: ['in', 'out', 'out', 'out'], outs: [null, 'oxygen', 'magnesium', 'silicon'] }, 22);
-      const cel = b.add({ kind: 'celestial', rot: 0, span: 4 }, 25);
+      const box = b.add({ kind: 'storage', io: ['in', 'out', 'out', 'out'], outs: [null, 'oxygen', 'magnesium', 'silicon'] }, xy(ZONE1_SIZE, 2, 2));
+      const cel = b.add({ kind: 'celestial', rot: 0, span: 4 }, xy(ZONE1_SIZE, 5, 2));
       b.wires.push({ from: box, to: cel, port: 2, out: 1 }, { from: box, to: cel, port: 2, out: 2 }, { from: box, to: cel, port: 2, out: 3 });
       const g = makeGame({ main: b.grid(), levels: levelsFor('expand_1', 'celestial_assembler', 'storage', 'recipe_silicon', ...BASE), energy: 1e30, cel: { k: 6, got: partial(6, 0.3) }, celAt: [0, 60, 120, 180, 240, 300], built: ['manual_up', 'manual_down', 'manual_assembler', 'manual_storage'] });
       // 들어 있는 만큼 1초 안에 흘러가므로 조금만 담아 둔다

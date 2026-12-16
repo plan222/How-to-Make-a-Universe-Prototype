@@ -51,7 +51,7 @@ export function ZoneBar({ l, port, setPort }: { l: Layout; port: number | null; 
           <i>→</i>
           {a.outRes ? <span><ResIcon res={a.outRes} size={18} />{num(out)}/초</span> : <span>출력 없음</span>}
           <span><ResIcon res="energy" size={18} />{num(energy)}/초</span>
-          <span class="r">비용 {num(designPrice(d))} · {used} / {d.size * d.size}칸</span>
+          <span class="r">비용 {num(designPrice(d))} · {d.tier === 1 ? <span data-testid="zone-limit">장치 {E.limitedCount(d)} / {E.deviceLimit(g, p)}</span> : `${used} / ${d.size * d.size}칸`}</span>
           <button onClick={() => { const k = E.connectRest(g, p); s.toast(k ? `${k}개를 결과로 이었다` : '결과로 이을 출력이 없다'); s.notify(); }}>남은 출력 → 결과</button>
         </div>
         <div class="warns">{warn.slice(0, 3).map((t) => <span key={t}>{t}</span>)}</div>

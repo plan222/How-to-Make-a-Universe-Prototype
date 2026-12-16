@@ -82,7 +82,7 @@ export interface Game {
   /** 지금까지 나타난 쿼크 묶음 수 (WAVES) */
   wave: number;
   void: Amounts;
-  /** 판 단계 = 지금까지 한 공간 확장 수 (PRD 6.1). 0 이면 시작 판 5 × 5 */
+  /** 판 단계 = 지금까지 한 공간 확장 수 (PRD 6.1). 0 이면 시작 판 8 × 8 */
   stage: number;
   /** 한 번 겪은 일. 확장 직후 안내를 한 번만 띄운다 */
   seen: string[];
@@ -112,8 +112,8 @@ export const newRuntime = (free = false): Runtime => ({
   free, queue: [], making: -1, orders: 0, crafting: null, slots: [], stock: [], lock: {}, part: {}, buf: {}, store: {}, wait: 0, turn: 0, surge: 0,
 });
 
-/** 시작 조립기 자리 (5 × 5 판 가운데) */
-export const START_CELL = 12;
+/** 시작 조립기 자리 (8 × 8 판 가운데, 짝수라 조금 왼쪽 위) */
+export const START_CELL = midIndex(START_SIZE) * START_SIZE + midIndex(START_SIZE);
 
 export function newGame(): Game {
   const main = emptyGrid(START_SIZE), cells = main.cells.slice();
@@ -681,7 +681,7 @@ export function applyLevels(g: Game) {
   refresh(g);
 }
 /** 공간 확장 한 번 (PRD 6.3). 지금까지의 판 전체가 새 판의 가운데 칸이 된다. 짝수면 조금 왼쪽 위.
- *  1 은 5 × 5 를 10 × 10 의 가운데에 그대로 펼친다. 2 부터는 판이 구역(벽 · 포트가 있는 설계)이 된다 */
+ *  1 은 8 × 8 을 16 × 16 의 가운데에 그대로 펼친다. 2 부터는 판이 구역(벽 · 포트가 있는 설계)이 된다 */
 export function expand(g: Game) {
   const s = g.stage + 1, old = g.main, n = stageSize(s);
   if (s === 1) {

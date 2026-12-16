@@ -7,7 +7,8 @@ export interface TreeNode {
   maxLevel: number;
   cost: { resource: string; values: number[] }[];
   requires: { all: { node: string; minLevel: number }[]; any: { node: string; minLevel: number }[] };
-  effects: { type: string; target: string; value: number; perLevel: boolean }[];
+  /** values 가 있으면 레벨마다 그 값을 차례로 더한다 (value · perLevel 대신) */
+  effects: { type: string; target: string; value: number; perLevel: boolean; values?: number[] }[];
   description: string;
 }
 export interface TreeData { resources: { id: string }[]; stats: { id: string }[]; nodes: TreeNode[] }
@@ -24,10 +25,13 @@ export function validateTree(d: TreeData): string[] {
       if (!known.has(c.resource)) errors.push(`${n.id}: 없는 자원 ${c.resource}`);
       if (c.values.length !== n.maxLevel) errors.push(`${n.id}: 비용 개수가 레벨 수와 다르다 (${c.resource})`);
     }
-    for (const e of n.effects) if (e.type !== 'unlock' && !(e.target in BASE_STATS)) errors.push(`${n.id}: 없는 수치 ${e.target}`);
+    for (const e of n.effects) {
+      if (e.type !== 'unlock' && !(e.target in BASE_STATS)) errors.push(`${n.id}: 없는 수치 ${e.target}`);
+      if (e.values && (e.type !== 'add' || e.values.length !== n.maxLevel)) errors.push(`${n.id}: 레벨별 값은 add 이고 레벨 수만큼이다 (${e.target})`);
+    }
   }
   // 코드가 id 로 찾는 노드
-  const wanted = ['click_boost', 'quark_queue', ...Object.values(KIND_NODE), ...Array.from({ length: MAX_STAGE }, (_, i) => `expand_${i + 1}`),
+  const wanted = ['click_boost', 'quark_queue', 'device_limit', ...Object.values(KIND_NODE), ...Array.from({ length: MAX_STAGE }, (_, i) => `expand_${i + 1}`),
     ...RECIPE_IDS.filter((r) => r !== 'proton' && r !== 'neutron' && r !== 'sun').map((r) => `recipe_${r}`)];
   for (const id of wanted) if (!ids.has(id)) errors.push(`코드가 쓰는 노드가 없다: ${id}`);
   return errors;
@@ -63,7 +67,8 @@ export function computeStats(lv: Levels): Stats {
       if (e.type === 'unlock') continue;
       const k = e.target as keyof Stats;
       const times = e.perLevel ? l : 1;
-      if (e.type === 'add') s[k] += e.value * times;
+      if (e.values) s[k] += e.values.slice(0, l).reduce((a, b) => a + b, 0);
+      else if (e.type === 'add') s[k] += e.value * times;
       else if (e.type === 'multiply') s[k] *= e.value ** times;
       else throw new Error(`모르는 효과 ${e.type}`);
     }

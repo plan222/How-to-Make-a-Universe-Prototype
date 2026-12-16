@@ -98,7 +98,7 @@ export function cards(s: Store): CardView[] {
 const same = (a: Device, b: Device | null) => !!b && a.kind === b.kind;
 function choose(s: Store, c: CardView, d: Device) {
   s.cardPick[c.id] = d.kind;
-  if (s.usable(d)) s.pick(d); else s.fail(E.fitFail(s.game, s.place, d) ?? 'locked');
+  if (s.usable(d)) s.pick(d); else s.fail(E.fitFail(s.game, s.place, d) ?? (s.limitFull(d) ? 'limit' : 'locked'));
 }
 /** 숫자 키: 그 카드를 든다. 이미 들고 있으면 다음 종류(자동 ↔ 수동, 단계)로 바꾼다 */
 export function pressCard(s: Store, n: number) {
@@ -111,6 +111,11 @@ export const firstCard = (s: Store) => cards(s)[0]?.cur;
 const variantText = (g: Game, d: Device) => d.kind.startsWith('gen_') ? `자동 · 초당 ${num(d.kind === 'gen_electron' ? g.stats.electron_production : g.stats.quark_production)}개`
   : d.kind === 'assembler' ? '자동 · 조합법' : d.kind === 'manual_assembler' ? '수동 · 클릭' : '수동 · 클릭';
 
+/** 이 화면의 장치 한도: `장치 18 / 24`. 다 차면 붉게 (PRD 4.1) */
+function LimitCount() {
+  const s = useStore(), n = E.limitedCount(E.gridAt(s.game, s.place)), max = E.deviceLimit(s.game, s.place);
+  return <small class={`limit ${n >= max ? 'maxed' : ''}`} data-testid="limit" title="생성기 · 조립기 수. 물류 장치와 천체 조립기는 세지 않는다">장치 {n} / {max}</small>;
+}
 export function Palette() {
   const s = useStore(), g = s.game;
   const [tip, setTip] = useState<{ kind: BasicKind; idx: number; x: number; y: number } | null>(null);
@@ -122,7 +127,7 @@ export function Palette() {
     <>
     <Reveal class="palette panel">
       {s.has('celestial_assembler') && g.cel.k < CEL_COUNT && <Blueprint />}
-      <h3>기본 장치</h3>
+      <h3>기본 장치{!s.zoneLevel && <LimitCount />}</h3>
       <div class="basics">
         {cards(s).map((c, i) => {
           const d = c.cur, p = cost(d), col = i % 3;

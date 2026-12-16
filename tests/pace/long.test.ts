@@ -4,7 +4,7 @@
 import { expect, it } from 'vitest';
 import { MAKE_ENERGY, MAX_STAGE, PRICE, RECIPES, STAR_GOAL, type Res } from '../../src/core/data';
 import { zoneCells } from '../../src/core/design';
-import { NODE, levelOf, type Levels } from '../../src/core/tree';
+import { NODE, computeStats, levelOf, type Levels } from '../../src/core/tree';
 import { levelsFor } from '../../src/app/scenarios';
 import { clock, report } from './report';
 
@@ -13,11 +13,13 @@ const hEnergy = (lv: Levels) => (MAKE_ENERGY.hydrogen ?? 0) * (1 + levelOf(lv, '
 /** 이 봇이 사는 에너지 증가 노드 — 수소 줄에서 에너지가 생기는 둘 */
 const ENERGY_NODES = ['energy_hydrogen', 'energy_nucleon'];
 
-/** 1단 구역(100칸, 보관함 1칸)에 들어가는 수소 줄. 한 줄 = 생성기 넷 + 조립기 둘을 조립 비율로 나눈 만큼 [재조정 필요] */
-const lines = (ratio: number) => Math.floor(99 / (4 + 2 / ratio));
-const zonePrice = (ratio: number) => lines(ratio) * (PRICE.gen_up * 4 + (PRICE.assembler * 2) / ratio) + PRICE.storage;
+/** 1단 구역에 들어가는 수소 줄. 칸이 아니라 장치 한도(생성기 · 조립기 수)가 정한다 (PRD 4.1).
+ *  한 줄 = 생성기 넷 + 조립기 둘을 조립 비율로 나눈 만큼. 보관함은 한도에 세지 않는다 [재조정 필요] */
+const limitOf = (lv: Levels) => computeStats(lv).device_limit;
+const lines = (lv: Levels, ratio: number) => Math.floor(limitOf(lv) / (4 + 2 / ratio));
+const zonePrice = (lv: Levels, ratio: number) => lines(lv, ratio) * (PRICE.gen_up * 4 + (PRICE.assembler * 2) / ratio) + PRICE.storage;
 /** 판 단계 s 에 들어가는 1단 구역 수 */
-const zones = (s: number) => zoneCells(s) / 100;
+const zones = (s: number) => zoneCells(s) / zoneCells(1);
 
 /** 원소 한 개에 든 핵자 수. 원소 비용은 그만큼의 수소 줄을 돌려 만든다고 보고 에너지로 바꾼다 */
 const nucleons = (r: Res): number => (r === 'proton' || r === 'neutron' ? 1 : r === 'electron' ? 0
@@ -61,7 +63,7 @@ export function longPace(opt: { start: number; startIncome: number }) {
   // 조립 비율 I · II 는 가스 구름 · 1m 바위의 보상이다. 봇은 천체를 따로 세지 않고 그 무렵(공간 확장 3 · 7)에 받는다고 본다 (NUMBERS 11.2)
   const ratio = () => (stage() >= 7 ? 4 : stage() >= 3 ? 2 : 1);
   const mult = () => 10 ** Math.min(levelOf(lv, 'quark_production'), levelOf(lv, 'electron_production'));
-  const hRate = () => zones(stage()) * lines(ratio()) * mult();
+  const hRate = () => zones(stage()) * lines(lv, ratio()) * mult();
   const income = () => Math.max(opt.startIncome, hRate() * hEnergy(lv));
 
   interface Choice { what: string; cost: number; gain: number; apply: () => void; must?: boolean }
@@ -71,7 +73,12 @@ export function longPace(opt: { start: number; startIncome: number }) {
     // 판을 넓힌다: 노드 값 + 새로 생긴 구역을 판 전체 복사로 채우는 값
     if (s < MAX_STAGE) {
       const id = `expand_${s + 1}`, more = zones(s + 1) - zones(s);
-      out.push({ what: NODE[id].name, cost: stepCost(lv, id) + more * zonePrice(r), gain: more * lines(r) * m, apply: () => { lv = buyChain(lv, id); } });
+      out.push({ what: NODE[id].name, cost: stepCost(lv, id) + more * zonePrice(lv, r), gain: more * lines(lv, r) * m, apply: () => { lv = buyChain(lv, id); } });
+    }
+    // 장치 한도: 모든 1단 구역에 줄이 는다. 늘어난 장치 값까지 (판 전체 복사로 다시 깐다)
+    if (levelOf(lv, 'device_limit') < NODE.device_limit.maxLevel) {
+      const next = buyChain(lv, 'device_limit'), more = lines(next, r) - lines(lv, r);
+      out.push({ what: `장치 한도 Lv.${levelOf(lv, 'device_limit') + 1}`, cost: stepCost(lv, 'device_limit') + zones(s) * (zonePrice(next, r) - zonePrice(lv, r)), gain: zones(s) * more * m, apply: () => { lv = next; } });
     }
     // 생산량: 쿼크 · 전자를 한 레벨씩 같이 (둘 다 올라야 수소가 는다)
     const q = levelOf(lv, 'quark_production');

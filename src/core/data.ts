@@ -94,14 +94,18 @@ export const isManual = (k: Kind) => k.startsWith('manual_');
 export const isManualGen = (k: Kind) => isManual(k) && !!GEN_RES[k];
 
 /** 시작 판의 한 변 */
-export const START_SIZE = 5;
+export const START_SIZE = 8;
 /** 1단 구역(공간 확장 1 의 판)의 한 변 */
-export const ZONE1_SIZE = 10;
+export const ZONE1_SIZE = 16;
+/** 시작 판의 장치 한도. 한도 업그레이드는 공간 확장 1 뒤에 열리므로 시작 판은 늘 이 값이다 (PRD 4.1) */
+export const START_LIMIT = 12;
+/** 장치 한도에 세는 장치: 생성기 · 조립기 (수동 · 자동 모두). 물류 장치와 천체 조립기는 세지 않는다 (PRD 4.1) */
+export const isLimited = (k: Kind) => GEN_RES[k] !== undefined || k === 'assembler' || k === 'manual_assembler';
 /** 마지막 판 단계 (공간 확장 9) */
 export const MAX_STAGE = 9;
-/** N단 구역의 한 변: 1단은 10 × 10 칸, 그 위는 (N−1)단 구역을 (N+1) × (N+1) (PRD 6.1) */
+/** N단 구역의 한 변: 1단은 16 × 16 칸, 그 위는 (N−1)단 구역을 (N+1) × (N+1) (PRD 6.1) */
 export const zoneSize = (tier: number) => (tier <= 1 ? ZONE1_SIZE : tier + 1);
-/** 판 단계 s 의 판 한 변. 0 은 시작 판 5 × 5 */
+/** 판 단계 s 의 판 한 변. 0 은 시작 판 8 × 8 */
 export const stageSize = (s: number) => (s === 0 ? START_SIZE : zoneSize(s));
 export const STAR_GOAL = 1e57;
 export const MANUAL_TIME = 1;
@@ -123,7 +127,7 @@ export type Made = (typeof MADE)[number];
 const ENERGY_STATS = Object.fromEntries(MADE.map((r) => [`energy_${r}`, 1])) as Record<`energy_${Made}`, number>;
 export const BASE_STATS = {
   quark_production: 1, electron_production: 1, assembly_ratio: 1, carry_rate: 1, output_queue: 20, click_boost: 0, make_queue: 1, manual_quark_time: 1, auto_click: 0, auto_click_mult: 2, click_boost_auto: 0, auto_click_auto: 0,
-  void_io_speed: 2, void_capacity: 1000, ...ENERGY_STATS,
+  void_io_speed: 2, void_capacity: 1000, device_limit: 24, ...ENERGY_STATS,
   // 천체 보상 (PRD 11.7). 트리 노드가 아니라 만든 천체 수에서 나온다
   /** 종류마다 무료로 놓는 업 · 다운쿼크 수동 생성기 수 */
   manual_free: 1, drawer: 0, special_zone: 0, starfall: 0, void_free: 0, comet: 0, meteor: 0, comet_time: 10, sun_recipe: 0,

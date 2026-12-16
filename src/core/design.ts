@@ -1,4 +1,4 @@
-import { PRICE, zoneSize, type Kind, type Res } from './data';
+import { PRICE, isLimited, zoneSize, type Kind, type Res } from './data';
 
 /** 변: 0 북 · 1 동 · 2 남 · 3 서 */
 export type Side = 0 | 1 | 2 | 3;
@@ -107,6 +107,8 @@ export function price(d: Device): number {
 }
 /** 안에 든 장치 수 (썸네일의 채움) */
 export const deviceCount = memoDesign((d): number => d.cells.reduce((s, c) => s + (!c ? 0 : c.design ? deviceCount(c.design) : 1), 0));
+/** 안에 든, 장치 한도에 세는 장치 수 (생성기 · 조립기, PRD 4.1) */
+export const limitedDevices = memoDesign((d): number => d.cells.reduce((s, c) => s + (!c ? 0 : c.design ? limitedDevices(c.design) : isLimited(c.kind) ? 1 : 0), 0));
 /** N단 구역에 들어가는 칸 수 */
 export function zoneCells(tier: number): number {
   let n = 1;

@@ -1,13 +1,13 @@
-// 초반 페이스: 새 게임(5 × 5)에서 공간 확장 2 까지 core 함수만으로 플레이하는 봇 (PRD 12.5)
+// 초반 페이스: 새 게임(8 × 8)에서 공간 확장 2 까지 core 함수만으로 플레이하는 봇 (PRD 12.5)
 // 실행: npm run pace
 import { expect, it } from 'vitest';
 import { PRICE, isManual, isManualGen, type BasicKind } from '../../src/core/data';
 import type { Device } from '../../src/core/design';
 import * as E from '../../src/core/edit';
 import {
-  START_CELL, acceptsItem, boost, buyNode, dropLoose, emptyStore, income, newGame, refresh, startMaking, storeTotal, tick, type Game,
+  START_CELL, acceptsItem, boost, buyNode, dropLoose, emptyStore, have, income, newGame, refresh, startMaking, storeTotal, tick, type Game,
 } from '../../src/core/game';
-import { NODE, levelOf, nextCost, requirementsMet } from '../../src/core/tree';
+import { NODE, NODES, levelOf, nextCost, requirementsMet } from '../../src/core/tree';
 import { clock, report } from './report';
 
 export interface EarlyOpt {
@@ -63,13 +63,13 @@ export function earlyPace(o: EarlyOpt) {
   const autos: { h: number; sink: number }[] = [];
   let sink = -1, clickT = 0, dragT = 0, rr = 0, asm0 = START_CELL, stage = 0;
   const dt = 0.05, limit = o.limit ?? 7200;
-  // 공간 확장 1: 5 × 5 가 10 × 10 의 가운데로 옮겨져 칸 번호가 바뀐다
+  // 공간 확장 1: 8 × 8 이 16 × 16 의 가운데로 옮겨져 칸 번호가 바뀐다
   const sync = () => {
     if (g.stage === stage) return;
     const from = stage;
     stage = g.stage;
     if (from !== 0) return;
-    const at = (i: number) => (i < 0 ? i : (Math.floor(i / 5) + 2) * 10 + (i % 5) + 2);
+    const at = (i: number) => (i < 0 ? i : (Math.floor(i / 8) + 4) * 16 + (i % 8) + 4);
     asm0 = at(asm0); sink = at(sink);
     for (const x of groups) { x.asm = at(x.asm); x.gens = x.gens.map(at); x.sink = at(x.sink); if (x.h !== undefined) x.h = at(x.h); }
     for (const x of autos) { x.h = at(x.h); x.sink = at(x.sink); }
@@ -99,23 +99,34 @@ export function earlyPace(o: EarlyOpt) {
     if (g.levels.basic_storage && sink < 0) { sink = put('manual_storage'); link(asm0, sink); groups[0].sink = sink; }
     if (sink >= 0 && !g.levels.auto_generators) {
       const gr = groups.find((x) => x.gens.length < 3);
-      if (gr && worth(price('manual_up'), 1, need)) { const u = put('manual_up'); link(u, gr.asm); gr.gens.push(u); }
+      // 셋째 생성기: 다음 필수 노드가 중성자를 원하는데 모자라면 다운쿼크 (업 2 · 다운 1 이면 양성자만 나온다)
+      const third = (nextCost(g.levels, NODE[req ?? 'expand_2']) ?? []).some((c) => c.res === 'neutron' && have(g, 'neutron') < c.amount) ? 'manual_down' : 'manual_up';
+      if (gr && E.limitLeft(g, p) >= 1 && worth(price(third), 1, need)) { const u = put(third); link(u, gr.asm); gr.gens.push(u); }
       else if (g.levels.recipe_hydrogen) {
         const h = groups.find((x) => x.h === undefined);
-        if (h && worth(price('manual_electron') + price('manual_assembler'), 3, need)) {
+        if (h && E.limitLeft(g, p) >= 2 && worth(price('manual_electron') + price('manual_assembler'), 3, need)) {
           const e = put('manual_electron'), a = put('manual_assembler');
           link(h.asm, a); link(e, a); link(a, h.sink); h.h = a;
         }
       }
-      if (groups.every((x) => x.gens.length >= 3 && (!g.levels.recipe_hydrogen || x.h !== undefined)) && groups.length < 4 && worth(90, 1, need)) {
+      if (groups.every((x) => x.gens.length >= 3 && (!g.levels.recipe_hydrogen || x.h !== undefined)) && groups.length < 4 && E.limitLeft(g, p) >= 4 && worth(90, 1, need)) {
         const a = put('manual_assembler'), gens = [put('manual_up'), put('manual_up'), put('manual_down')];
         gens.forEach((x) => link(x, a));
         link(a, sink);
         groups.push({ asm: a, gens, sink });
       }
     }
+    // 장치 한도 (PRD 4.1): 자동 줄 하나(6대)가 들어갈 자리가 없으면 한도를 올린다
+    if (g.levels.assembler && g.stage === 1 && E.limitLeft(g, p) < 6 && requirementsMet(g.levels, NODE.device_limit) && worth(cost('device_limit'), 6, need)) buy('device_limit');
+    // 그래도 모자라면 손 묶음을 철거해 자리를 낸다 (전액 환불). 자동 줄이 손보다 낫다
+    if (g.levels.assembler && g.stage === 1 && E.limitLeft(g, p) < 6 && groups.length && worth(PRICE.gen_up * 4 + PRICE.assembler * 2 + PRICE.manual_storage, 6, need)) {
+      const gr = groups.pop()!;
+      E.remove(g, p, [...gr.gens, gr.asm, ...(gr.h !== undefined ? [gr.h] : [])], true);
+      for (const x of g.main.cells.flatMap((c, i) => (c?.kind === 'manual_electron' && !g.main.wires.some((w) => w.from === i) ? [i] : []))) E.remove(g, p, [x], true);
+      refresh(g);
+    }
     // 자동 수소 줄: 업 2 · 다운 1 · 전자 1 · 조립기 2 → 기초 보관함
-    if (g.levels.assembler && g.stage === 1 && autos.length < 8 && free() !== undefined && worth(PRICE.gen_up * 4 + PRICE.assembler * 2 + PRICE.manual_storage, 6, need)) {
+    if (g.levels.assembler && g.stage === 1 && autos.length < 8 && E.limitLeft(g, p) >= 6 && free() !== undefined && worth(PRICE.gen_up * 4 + PRICE.assembler * 2 + PRICE.manual_storage, 6, need)) {
       const s = put('manual_storage'), pr = put('assembler', { recipe: 'proton' }), h = put('assembler', { recipe: 'hydrogen' });
       for (const k of ['gen_up', 'gen_up', 'gen_down'] as const) link(put(k), pr);
       link(pr, h); link(put('gen_electron'), h); link(h, s);
@@ -134,8 +145,13 @@ export function earlyPace(o: EarlyOpt) {
       const manual = g.main.cells.flatMap((c, i) => (c && isManual(c.kind) && c.kind !== 'manual_storage' ? [i] : []));
       if (!manual.length) break;
       // 예약이 빈 생성기 먼저, 그다음 일하는 장치를 돌아가며 누른다 (화면의 좌클릭과 같다)
-      const idle = manual.find((i) => isManualGen(g.main.cells[i]!.kind) && g.rt[i]!.orders === 0 && g.rt[i]!.queue.length < g.stats.output_queue);
-      const i = idle ?? manual[rr++ % manual.length];
+      // 중성자가 필요하면 업 1 : 다운 2 로 누른다 (업 2 · 다운 1 로 누르면 양성자만 나온다). 사람이 하는 대로
+      const short = NODES.some((n) => requirementsMet(g.levels, n) && (nextCost(g.levels, n) ?? []).some((c) => c.res === 'neutron' && have(g, 'neutron') < c.amount));
+      const held = (r: string) => g.rt.reduce((n, x) => n + (x ? [...x.slots, ...x.stock, ...x.queue].filter((y) => y === r).length : 0), 0);
+      const skip = short ? (held('down_quark') < held('up_quark') * 2 ? 'manual_up' : 'manual_down') : null;
+      const pool = manual.filter((i) => g.main.cells[i]!.kind !== skip);
+      const idle = pool.find((i) => isManualGen(g.main.cells[i]!.kind) && g.rt[i]!.orders === 0 && g.rt[i]!.queue.length < g.stats.output_queue);
+      const i = idle ?? pool[rr++ % pool.length];
       boost(g, i);
       if (isManualGen(g.main.cells[i]!.kind)) startMaking(g, i);
     }

@@ -4,7 +4,7 @@ import { applyLevels, makeGame, newRuntime, newSky, type CelState, type Flight, 
 import { NODE } from './tree';
 
 /** 4: 천체 사슬 · 보관함 네 변 포트. 그 전 저장은 읽지 않고 새로 시작한다 (ROADMAP 결정 11 · 13) */
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 type SavedDevice = Omit<Device, 'design'> & { design?: number };
 interface SavedGrid { size: number; cells: (SavedDevice | null)[]; wires: readonly Wire[]; tier?: number; supply?: readonly (Res | null)[] }
 interface Saved {

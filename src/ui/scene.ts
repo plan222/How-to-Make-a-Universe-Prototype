@@ -1,7 +1,7 @@
 // 게임 상태 → 그릴 것. 상태를 바꾸지 않는다.
 import { analyze, type Analysis, type GridResult, type LinkStatus } from '../core/analysis';
 import { BASIC_STORAGE_CAP, isManual, type Res } from '../core/data';
-import { RESULT, coverOf, deviceCount, isEmptyZone, links, outSide, portPoint, portSide, supplyPort, zoneCells, type Design, type Grid } from '../core/design';
+import { RESULT, coverOf, deviceCount, isEmptyZone, limitedDevices, links, outSide, portPoint, portSide, supplyPort, zoneCells, type Design, type Grid } from '../core/design';
 import { envOf, makeTime, storeTotal, type Game, type Loose } from '../core/game';
 import { RES_COLOR, deviceLook, resIcon, rgb } from '../render/colors';
 import { portsOf } from '../render/icons';
@@ -23,10 +23,11 @@ export const slotPos = (i: number) => ({ x: 0.32 + i * 0.18, y: 0.3, s: 0.17 });
 export const stockPos = (i: number) => ({ x: 0.29 + i * 0.2, y: 0.5, s: 0.12 });
 export const stockKinds = (stock: Res[]) => [...new Set(stock)].slice(0, 3).map((r) => [r, stock.filter((x) => x === r).length] as const);
 
-/** 구역 썸네일의 채움: 안에 놓인 장치 수 ÷ 그 구역의 칸 수 (UI U5.6). 0 빈 구역 · 1 조금 · 2 절반 · 3 가득 */
-export function fillLevel(d: Design): number {
-  const k = deviceCount(d) / zoneCells(d.tier);
-  return k <= 0 ? 0 : k < 0.3 ? 1 : k < 0.8 ? 2 : 3;
+/** 구역 썸네일의 채움: 생성기 · 조립기 수 ÷ 장치 한도(안의 1단 구역 수만큼) (UI U5.6). 0 빈 구역 · 1 조금 · 2 절반 · 3 가득 */
+export function fillLevel(d: Design, limit: number): number {
+  if (!deviceCount(d)) return 0;
+  const k = limitedDevices(d) / (limit * (zoneCells(d.tier) / zoneCells(1)));
+  return k < 0.3 ? 1 : k < 0.8 ? 2 : 3;
 }
 const BLOCKED = ['noOutput', 'noRecipe', 'noRes', 'blocked', 'voidFull'];
 const innerCache = new WeakMap<Analysis, boolean>();
@@ -57,7 +58,7 @@ export function buildTiles(g: Game, grid: Grid, r: GridResult, main: boolean, ma
     if (d.kind === 'zone') {
       const out = analyze(d.design!, envOf(g)).outRes, look = deviceLook(d, out);
       tiles.push({
-        x: (i % grid.size) + 0.5 + margin, y: Math.floor(i / grid.size) + 0.5 + margin, scale: 1, icon: look.icon, color: rgb(look.color), kind: 3, fill: fillLevel(d.design!),
+        x: (i % grid.size) + 0.5 + margin, y: Math.floor(i / grid.size) + 0.5 + margin, scale: 1, icon: look.icon, color: rgb(look.color), kind: 3, fill: fillLevel(d.design!, g.stats.device_limit),
         act: Math.min(1, Math.max(0.5, (s?.act ?? 0) ** 0.5)), selected: sel.has(i) ? 1 : 0, phase: (i * 1.7) % 6.28, ports: portsOf(d),
         blocked: innerBlocked(d.design!, g) || (s && BLOCKED.includes(s.reason)) ? 1 : 0,
       });

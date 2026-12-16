@@ -318,16 +318,17 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
       // 구역 복사의 그림자와 값 (빈 칸은 가격 합, 찬 칸은 차액)
       const src = E.copySource(store.mode.src), cost = E.zoneCost(g, p, hover, src), ok = !E.fitFail(g, p, src) && !hasCel(gr.cells[hover]);
       const look = deviceLook(src, analysisOf(g, src.design!).outRes);
-      extra.push({ ...ghostTile(hx + 0.5 + margin, hy + 0.5 + margin, look, portsOf(src), false, ok && cost <= g.energy), kind: 3, fill: fillLevel(src.design!) });
+      extra.push({ ...ghostTile(hx + 0.5 + margin, hy + 0.5 + margin, look, portsOf(src), false, ok && cost <= g.energy), kind: 3, fill: fillLevel(src.design!, g.stats.device_limit) });
       labels.push({ x: hx + 0.5, y: hy - 0.06, text: cost > 0 ? `비용 ${fmt(cost, store.settings.notation)}` : cost < 0 ? `환불 ${fmt(-cost, store.settings.notation)}` : '무료', warn: cost > g.energy });
     } else if (on && hover >= 0 && store.pasting && store.clip) {
       const at = E.clipCells(store.clip, size, hx, hy);
       store.clip.cells.forEach((c, k) => {
-        const ok = at[k] >= 0 && !gr.cells[at[k]] && !E.fitFail(g, p, c.d);
+        const ok = at[k] >= 0 && !gr.cells[at[k]] && !E.fitFail(g, p, c.d) && !E.clipOver(g, p, store.clip!);
         extra.push(ghostTile(hx + c.x + 0.5 + margin, hy + c.y + 0.5 + margin, deviceLook(c.d, null), portsOf(c.d), isManual(c.d.kind), ok));
       });
-      const cost = E.clipCost(store.clip);
-      labels.push({ x: hx + store.clip.w / 2, y: hy - 0.12, text: cost ? `비용 ${fmt(cost, store.settings.notation)}` : '무료', warn: cost > g.energy });
+      const cost = E.clipCost(store.clip), over = E.clipOver(g, p, store.clip);
+      // 한도를 넘으면 넘는 장치 수를 그림자 위에 쓴다 (PRD 4.1)
+      labels.push({ x: hx + store.clip.w / 2, y: hy - 0.12, text: over ? `장치 한도 ${over}대 초과` : cost ? `비용 ${fmt(cost, store.settings.notation)}` : '무료', warn: over > 0 || cost > g.energy });
     } else if (on && store.tool === 'place' && store.placing?.kind === 'celestial') {
       // 천체 설계도: 놓을 수 있는 빈자리를 점선으로, 마우스 자리에 크기만큼 그림자 (UI 11.3)
       const d = store.placing, k = d.span ?? 1, fit = !E.fitFail(g, p, d);
@@ -344,7 +345,7 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
       }
     } else if (on && hover >= 0 && store.tool === 'place' && store.placing && !gr.cells[hover]) {
       const cost = E.placeCost(g, p, store.placing);
-      extra.push(ghostTile(hx + 0.5 + margin, hy + 0.5 + margin, deviceLook(store.placing, null), portsOf(store.placing), isManual(store.placing.kind), cost <= g.energy && !E.fitFail(g, p, store.placing)));
+      extra.push(ghostTile(hx + 0.5 + margin, hy + 0.5 + margin, deviceLook(store.placing, null), portsOf(store.placing), isManual(store.placing.kind), cost <= g.energy && store.usable(store.placing)));
       labels.push({ x: hx + 0.5, y: hy - 0.06, text: cost ? `비용 ${fmt(cost, store.settings.notation)}` : '무료', warn: cost > g.energy });
     }
     if (d?.kind === 'wire' && d.moved) {

@@ -210,6 +210,8 @@ export class Store {
   zoom: { kind: 'in' | 'out' | 'side'; x: number; y: number; n: number } | null = null;
   /** 해금 트리를 이 노드에 맞춰 강조한 채 연다 (천체 목표가 막힌 조합법을 누를 때) */
   treeFocus: string | null = null;
+  /** 잠깐 번쩍이는 칸 (밀린 조립기 알림) */
+  flash: { cell: number; until: number } | null = null;
   private go(view: number[], zoom: Store['zoom'] = null) {
     this.zoom = zoom ? { ...zoom, n: (this.zoom?.n ?? 0) + 1 } : null;
     this.view = view; this.sel = []; this.mode = null; this.pasting = false; this.hoverCell = -1;

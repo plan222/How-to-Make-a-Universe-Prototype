@@ -83,7 +83,12 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
   const make = (i: number) => {
     const g = store.game;
     boost(g, i);
-    if (!startMaking(g, i) && g.rt[i]!.queue.length >= g.stats.output_queue) store.toast('가득 쌓였다. 출력을 이으면 비워진다', 'warn');
+    if (!startMaking(g, i) && g.rt[i]!.queue.length >= g.stats.output_queue) {
+      // 이어진 핵자 조립기가 일하는 중이면 병목은 조립기다: 그 조립기를 번쩍이고 누르라고 알린다
+      const asm = g.last.links.filter((l) => l.from === i && g.main.cells[l.to]?.kind === 'manual_assembler').map((l) => l.to).find((a) => g.rt[a]!.making >= 0);
+      if (asm !== undefined) { store.flash = { cell: asm, until: performance.now() + 2000 }; store.toast('조립기가 밀렸다 — 일하는 조립기를 누르면 빨리 만든다', 'warn'); }
+      else store.toast('가득 쌓였다. 출력을 이으면 비워진다', 'warn');
+    }
     store.sel = [];
     store.notify();
   };
@@ -442,6 +447,7 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
     }
     const tileAt = (i: number) => tiles.find((x) => Math.floor(x.x - margin - (x.scale - 1) / 2) === i % size && Math.floor(x.y - margin - (x.scale - 1) / 2) === Math.floor(i / size));
     const glow = 0.5 + 0.5 * Math.sin(now / 160) ** 2;
+    if (main && store.flash && now < store.flash.until) { const t = tileAt(store.flash.cell); if (t) t.selected = glow; }
     if (on && store.mode?.kind === 'link') {
       const from = store.mode.from;
       // 이을 수 있는 장치를 밝히고, 나머지는 흐리게

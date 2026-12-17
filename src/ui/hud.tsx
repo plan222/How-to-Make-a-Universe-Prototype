@@ -5,7 +5,7 @@ import { price, type Device } from '../core/design';
 import * as E from '../core/edit';
 import { fmtPct, fmtTime } from '../core/format';
 import { eul, recipeLine } from '../core/discoveries';
-import { celBlock, celEta, celGauges, cometMult, discardVoid, findCel, have, income, madeRate, nextGoal, owned, voidTotal, type Game } from '../core/game';
+import { celBlock, celEta, celGauges, cometMult, handPickHint, nodeState, discardVoid, findCel, have, income, madeRate, nextGoal, owned, voidTotal, type Game } from '../core/game';
 import { CELESTIALS, CEL_COUNT, SUN, sizeText } from '../core/celestial';
 import { CelIcon, goCel, placeHint } from './Celestial';
 import { NODE, kindUnlocked, levelOf, nextCost } from '../core/tree';
@@ -26,17 +26,32 @@ export const pulse = (s: Store, key: string) => (guide(s)?.ui?.includes(key) || 
 /** 다음 목표가 지금 천체일 때 (UI 11.2): 아이콘 · 이름 · 재료마다 막대와 % · 남은 시간 */
 /** 천체 목표의 남은 시간 줄. 막혔으면 왜 막혔는지 (PRD 11, UI 11.2) */
 function celWait(s: Store, g: Game): string {
-  if (!findCel(g)) return '설계도를 놓으세요';
+  const at = findCel(g);
+  if (!at) return '설계도를 놓으세요';
   const eta = celEta(g), manual = !s.has('auto_generators');
   if (eta === 0) return '곧 완성';
-  // 손으로 모으는 구간은 평균이 흔들려 1시간이 넘게 나오면 감춘다 (B61 과 같게)
-  if (Number.isFinite(eta)) return manual && eta > 3600 ? '생성기를 눌러 모으기' : `남은 약 ${fmtTime(eta)}`;
+  const ga = (w: string) => (eul(w) === '을' ? '이' : '가');
+  // 핵자 하나만 남았는데 핵자 조립기가 자동이면 고르라고 덧붙인다
+  const hint = manual ? handPickHint(g) : null, pick = hint ? `핵자 조립기를 ${RES_NAME[hint]}${eul(RES_NAME[hint]) === '을' ? '으로' : '로'}` : '';
+  const join = (...xs: string[]) => xs.filter(Boolean).join(' · ');
+  if (Number.isFinite(eta)) {
+    // 손으로 모으는 구간: 30분이 넘으면 자동화를 권하고, 1시간이 넘으면 시간은 감춘다 (평균이 흔들린다)
+    const long = manual && eta > 1800 ? '손으로는 오래 걸린다 — 자동 생성기 · 공간 확장' : '';
+    return join(manual && eta > 3600 ? '' : `남은 약 ${fmtTime(eta)}`, long, pick);
+  }
   const b = celBlock(g);
   if (!b) return '재료가 들어오지 않는다';
   const name = RES_NAME[b.res];
   if (b.why === 'locked') return `${name} 필요 — ‘${NODE[b.node!].name}’ 해금`;
   if (b.why === 'none') return `${name}${eul(name)} 만드는 곳이 없다 — ${recipeLine(b.res)}`;
-  return manual ? '생성기를 눌러 모으기' : `${name}${eul(name) === '을' ? '이' : '가'} 들어오지 않는다 — 천체 조립기에 잇기`;
+  // 어딘가에서 만들지만 들어오지 않는다: 천체 조립기에 이은 선이 없으면 잇기, 이었으면 손으로 모으는 중
+  const linked = at.path.length > 0 || g.main.wires.some((w) => w.to === at.cell);
+  return join(`${name}${ga(name)} 들어오지 않는다${!linked ? ' — 천체 조립기에 잇기' : manual ? ' — 생성기를 눌러 모으기' : ''}`, pick);
+}
+/** 천체가 목표일 때도 놓치지 않게: 지금 살 수 있는 큰 해금 하나 (공간 확장 · 자동 장치 · 장치 한도) */
+function bigBuy(g: Game): string | null {
+  const list = [`expand_${g.stage + 1}`, 'auto_generators', 'assembler', 'device_limit'];
+  return list.find((id) => NODE[id] && nodeState(g, id) === 'ready') ?? null;
 }
 function CelGoal({ g }: { g: Game }) {
   const s = useStore(), k = g.cel.k;
@@ -59,7 +74,7 @@ export function TopBar() {
   const waitText = wait === 0 ? (cost?.every((c) => have(g, c.res) >= c.amount) ? '지금 살 수 있음' : '재료가 모자람') : idle ? (!manual ? '수입 없음' : s.has('manual_quark_generator') ? '생성기를 눌러 모으기' : '쿼크를 조립해 모으기') : `약 ${fmtTime(wait)}`;
   // 천체 조립기를 산 뒤에는 지금 천체가 다음 목표다. 트리에서 노드를 고정하면 그 노드가 먼저 (UI 11.2)
   const cel = s.has('celestial_assembler') && !g.pinned && g.cel.k < CEL_COUNT;
-  const boost = g.sky.boost > 0, suns = owned(g, 'sun');
+  const boost = g.sky.boost > 0, suns = owned(g, 'sun'), big = cel ? bigBuy(g) : null;
   return (
     <header class="top panel">
       <div class="stat energy" data-testid="energy"><ResIcon res="energy" size={30} /><div><b>{num(g.energy)}</b><small>+{num(rate)}/초</small></div></div>
@@ -70,6 +85,7 @@ export function TopBar() {
         {cel ? <CelGoal g={g} /> : goal && cost ? <><b>{NODE[goal].name}{NODE[goal].maxLevel > 1 ? ` Lv.${levelOf(g.levels, goal) + 1}` : ''}</b><Cost list={cost.map((c) => ({ ...c, have: have(g, c.res) }))} /><span class="wait">{waitText}</span></> : <b>모두 해금했다</b>}
         {boost && <span class="comet-pill" data-testid="comet-boost">혜성 가속 ×{cometMult(g)} · {Math.ceil(g.sky.boost)}초 남음<i style={{ width: `${(g.sky.boost / g.stats.comet_time) * 100}%` }} /></span>}
       </button>
+      {cel && big && <button class="buy-chip" data-testid="buy-chip" onClick={() => { s.screen = 'tree'; s.treeFocus = big; s.notify(); }}>{NODE[big].name} 살 수 있음</button>}
       {g.cel.k === SUN && findCel(g) && <Reveal from="top" class="stat sun"><button onClick={() => { s.screen = 'sun'; s.notify(); }}><i class="sun-dot" /><div><b>태양의 {fmtPct(starPercent(g.cel.got.hydrogen ?? 0) / 100)}</b><small>태양 설계도</small></div></button></Reveal>}
       {g.stats.sun_recipe > 0 && <Reveal from="top" class="stat sun"><i class="sun-dot" /><div><b>태양 {num(suns)}</b><small>만든 태양</small></div></Reveal>}
       {g.celAt.length > 0 && <button class="sky-btn" title="하늘 보기 (H)" aria-label="하늘 보기" data-act="sky" onClick={() => { s.sky = true; s.notify(); }}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><ellipse cx="12" cy="13" rx="9.5" ry="4" /><circle cx="12" cy="13" r="2.4" /><circle cx="19" cy="6" r="1.2" /></svg></button>}

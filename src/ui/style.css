@@ -447,3 +447,6 @@ main.sky-view > :not(.backdrop):not(.sky-layer):not(.toasts) { opacity: 0; point
 .popup .pick { display: flex; gap: 4px; margin: 4px 0 2px; }
 .popup .pick button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 3px; padding: 3px 0; font-size: 12px; }
 .popup .pick button.on { border-color: #8fb6ff; background: #23365f; color: var(--text, #dfe8ff); }
+/* 천체가 목표일 때 살 수 있는 큰 해금 */
+.top .buy-chip { flex: none; align-self: center; padding: 6px 12px; border-radius: 999px; font-size: 13px; color: #ffe38a; border: 1px solid #b89a3a; background: rgba(60, 48, 12, .55); white-space: nowrap; }
+.top .buy-chip:hover { background: rgba(90, 72, 18, .8); }

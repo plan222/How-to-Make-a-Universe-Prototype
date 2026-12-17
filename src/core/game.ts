@@ -32,7 +32,9 @@ export interface Runtime {
   /** 보관함 내용물. 구역은 안에 든 보관함 전체의 합 (ROADMAP A5) */
   store: Amounts;
   wait: number;
+  /** 낱개를 나눠 보낼 차례. 자원마다 따로 돈다 (PRD 5.4 분배) */
   turn: number;
+  turns?: Partial<Record<Res, number>>;
   /** 자동 장치 클릭 가속이 남은 초. 그동안 생산량이 배율만큼 늘어난다 */
   surge: number;
 }
@@ -107,6 +109,8 @@ export interface Game {
   /** 천체 조립기에 낱개로 들어온 재료: 이번 틱에 들어온 수와 초당 평균 (에너지 수입과 같은 방식) */
   celIn: Amounts;
   celHand: Amounts;
+  /** 평균이 얼마나 찼는가 (0 → 1). 처음에는 덜 찬 만큼 나눠 실제 속도에 맞춘다 — 0 에서 출발해 남은 시간이 부풀지 않게 */
+  celW: number;
   /** 클릭 강화가 다시 발동할 때까지 남은 시간 */
   clickWait: number;
   events: GameEvent[];
@@ -145,7 +149,7 @@ export function makeGame(p: Partial<Game>): Game {
   const g: Game = {
     energy: 0, levels: {}, main, rt: main.cells.map((c) => (c ? newRuntime() : null)), flights: [], loose: [], wave: WAVES.length, void: {},
     seen: [], registered: [], pinned: null, time: 0, endedAt: null, cel: { k: 0, got: {} }, celAt: [], sky: newSky(), drawer: [],
-    voidFull: false, last: null as unknown as GridResult, handIncome: 0, celIn: {}, celHand: {}, clickWait: 0, events: [], ...p,
+    voidFull: false, last: null as unknown as GridResult, handIncome: 0, celIn: {}, celHand: {}, celW: 0, clickWait: 0, events: [], ...p,
     built: [...new Set([...(p.built ?? []), ...main.cells.flatMap((c) => (c ? [c.kind] : []))])],
     stage,
     // 다른 게임을 펼쳐 넣어도 수치는 늘 레벨과 천체에서 나온다
@@ -221,7 +225,7 @@ function checkCel(g: Game) {
   const k = g.cel.k;
   dropCel(g);
   g.cel = { k: k + 1, got: {} };
-  g.celIn = {}; g.celHand = {};
+  g.celIn = {}; g.celHand = {}; g.celW = 0;
   g.celAt = [...g.celAt, g.time];
   g.stats = statsOf(g.levels, g.cel.k);
   g.events.push({ type: 'celestial', k });
@@ -528,18 +532,26 @@ function tickManual(g: Game, dt: number): number {
     const items = d.kind === 'manual_storage' ? (Object.keys(rt.store) as Res[]).filter((r) => rt.store[r]! >= 1 - 1e-9) : [...new Set(rt.queue)];
     if (!items.length) return;
     const out = g.last.links.filter((l) => l.from === i && !l.bad);
-    for (let k = 0; k < out.length; k++) {
-      const l = out[(rt.turn + k) % out.length];
-      // 기초 보관함은 출력 변마다 고른 자원만 내보낸다 (고르지 않았으면 받는 쪽이 필요한 것)
+    /** 이 선으로 res 를 보낼 수 있는가. 기초 보관함은 출력 변마다 고른 자원만 내보낸다 (고르지 않았으면 받는 쪽이 필요한 것) */
+    const fits = (l: (typeof out)[number], res: Res) => {
       const one = oneKind(g.main.cells[l.to]), kind = outPick(d, l.out) ?? (one ? portKind(g, l.to, l.port) : null);
-      const can = items.filter((r) => (!kind || r === kind) && acceptsItem(g, l.to, r));
-      // 아직 정해지지 않은 입력은 다른 입력이 맡지 않은 종류부터 맡는다
-      const res = (one && !kind && can.find((r) => ![0, 1, 2].some((p) => portKind(g, l.to, p) === r))) || can[0];
-      if (!res) continue;
-      if (one && !portKind(g, l.to, l.port)) g.rt[l.to]!.lock[l.port] = res;
+      if (kind ? res !== kind : !acceptsItem(g, l.to, res)) return false;
+      if (kind && !acceptsItem(g, l.to, res)) return false;
+      // 아직 정해지지 않은 입력은 다른 입력이 맡은 종류를 받지 않는다
+      return !(one && !kind && [0, 1, 2].some((p) => p !== l.port && portKind(g, l.to, p) === res));
+    };
+    // 오래된 것부터. 받을 곳은 자원마다 따로 번갈아 고른다 — 양성자 · 중성자가 번갈아 나와도 한쪽이 한 곳으로만 몰리지 않는다
+    rt.turns ??= {};
+    for (const res of items) {
+      const start = rt.turns[res] ?? 0;
+      let pick = -1;
+      for (let k = 0; k < out.length && pick < 0; k++) if (fits(out[(start + k) % out.length], res)) pick = (start + k) % out.length;
+      if (pick < 0) continue;
+      const l = out[pick];
+      if (oneKind(g.main.cells[l.to]) && !portKind(g, l.to, l.port)) g.rt[l.to]!.lock[l.port] = res;
       takeItem(rt, res);
       g.flights.push({ from: i, to: l.to, port: l.port, res, t: 0, cells: l.path?.length ?? 0, ...(l.out !== undefined ? { out: l.out } : {}) });
-      rt.turn = (rt.turn + k + 1) % out.length;
+      rt.turns[res] = (pick + 1) % out.length;
       rt.wait = interval;
       break;
     }
@@ -598,12 +610,15 @@ export function tick(g: Game, dt: number) {
   const res = g.last;
   g.energy += hand + res.fx.energy * dt;
   g.handIncome += (hand / dt - g.handIncome) * (1 - Math.exp(-dt / 8));
-  // 천체 조립기에 낱개로 들어온 재료의 초당 평균. 천체가 바뀌면 처음부터
-  const keep = 1 - Math.exp(-dt / 8);
+  // 천체 조립기에 낱개로 들어온 재료의 초당 평균 (30초). 손으로 넣는 양은 들쭉날쭉해 길게 잡는다. 천체가 바뀌면 처음부터
+  const keep = 1 - Math.exp(-dt / 30);
+  // 비어 있다가 처음 들어오면 평균을 새로 시작한다 (설계도를 놓은 뒤 첫 재료)
+  if (!Object.keys(g.celHand).length && Object.keys(g.celIn).length) g.celW = 0;
   for (const r of new Set([...Object.keys(g.celHand), ...Object.keys(g.celIn)]) as Set<Res>) {
     const v = (g.celHand[r] ?? 0) + (((g.celIn[r] ?? 0) / dt) - (g.celHand[r] ?? 0)) * keep;
     if (v > 1e-6) g.celHand[r] = v; else delete g.celHand[r];
   }
+  g.celW += (1 - g.celW) * keep;
   g.celIn = {};
   for (const r in res.fx.made) if (res.fx.made[r as Res]! > 1e-9) register(g, r as Res);
   for (const r in res.fx.voidOut) g.void[r as Res] = Math.max(0, (g.void[r as Res] ?? 0) - res.fx.voidOut[r as Res]! * dt);
@@ -641,7 +656,7 @@ export function celGauges(g: Game): { res: Res; got: number; need: number; rate:
   if (g.cel.k >= CEL_COUNT) return [];
   const need = celNeed(g.cel.k);
   // 자동 흐름 + 낱개로 넣은 것의 최근 평균
-  return (Object.keys(need) as Res[]).map((r) => ({ res: r, got: g.cel.got[r] ?? 0, need: need[r]!, rate: (g.last.fx.cel[r] ?? 0) + (g.celHand[r] ?? 0) }));
+  return (Object.keys(need) as Res[]).map((r) => ({ res: r, got: g.cel.got[r] ?? 0, need: need[r]!, rate: (g.last.fx.cel[r] ?? 0) + (g.celHand[r] ?? 0) / Math.max(g.celW, 0.05) }));
 }
 /** 지금 천체가 왜 막혔나: 들어오지 않는 재료 하나와 그 까닭 (UI 11.2). 막힌 재료가 여럿이면 더 앞 단계에서 막힌 것.
  *  locked — 그 재료의 조합법을 아직 안 열었다 (node 는 트리의 그 노드 id)
@@ -649,13 +664,30 @@ export function celGauges(g: Game): { res: Res; got: number; need: number; rate:
  *  idle — 어딘가에서 만들지만 천체 조립기로 들어오지 않는다 */
 export function celBlock(g: Game): { res: Res; why: 'locked' | 'none' | 'idle'; node?: string } | null {
   const stuck = celGauges(g).filter((x) => x.got < x.need * (1 - 1e-9) && !(x.rate > 0)).map((x) => x.res);
+  // 판에서 만들 수 있는가: 생성기 · 조합법을 고른 조립기가 있거나, 핵자 조립기가 있고 그 재료도 판에서 나온다. 이미 쌓인 것도 친다
+  const devs = g.main.cells.filter((c): c is Device => !!c);
+  const can = (r: Res, seen = new Set<Res>()): boolean => {
+    if (seen.has(r)) return false;
+    seen.add(r);
+    if (devs.some((d) => GEN_RES[d.kind] === r || (d.kind === 'assembler' && d.recipe === r))) return true;
+    return HAND_RECIPES.includes(r) && recipeUnlocked(g.levels, r) && devs.some((d) => d.kind === 'manual_assembler' && (!d.recipe || d.recipe === r))
+      && Object.keys(RECIPES[r]!).every((k) => can(k as Res, seen));
+  };
   const makes = (r: Res) => (g.last.fx.made[r] ?? 0) > 0 || (g.void[r] ?? 0) >= 1 || g.flights.some((f) => f.res === r)
-    || g.rt.some((x) => !!x && (x.queue.includes(r) || (x.store[r] ?? 0) >= 1));
+    || g.rt.some((x) => !!x && (x.queue.includes(r) || (x.store[r] ?? 0) >= 1)) || can(r);
   const locked = stuck.find((r) => !recipeUnlocked(g.levels, r) && NODE[`recipe_${r}`]);
   if (locked) return { res: locked, why: 'locked', node: `recipe_${locked}` };
   const none = stuck.find((r) => !makes(r));
   if (none) return { res: none, why: 'none' };
   return stuck.length ? { res: stuck[0], why: 'idle' } : null;
+}
+/** 지금 천체에 남은 재료가 핵자 하나만 필요로 하면 그것. 핵자 조립기가 자동이면 고르라고 알린다 (양성자만 드는 수소 등) */
+export function handPickHint(g: Game): 'proton' | 'neutron' | null {
+  const needs = (r: Res, n: Res): boolean => r === n || Object.keys(RECIPES[r] ?? {}).some((k) => k !== r && needs(k as Res, n));
+  const left = celGauges(g).filter((x) => x.got < x.need * (1 - 1e-9)).map((x) => x.res);
+  if (!left.length || !g.main.cells.some((c) => c?.kind === 'manual_assembler' && !c.recipe)) return null;
+  const p = left.some((r) => needs(r, 'proton')), n = left.some((r) => needs(r, 'neutron'));
+  return p && !n ? 'proton' : n && !p ? 'neutron' : null;
 }
 /** 지금 속도로 다 차기까지 남은 초. 들어오지 않는 재료가 있으면 Infinity */
 export function celEta(g: Game): number {

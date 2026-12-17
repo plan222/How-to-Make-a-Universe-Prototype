@@ -2,13 +2,13 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { analyze, evaluate, type Env } from '../../src/core/analysis';
-import { BASE_STATS, CELL_TIME, ELEMENTS, MADE, chainEnergy, energyOf, type Stats } from '../../src/core/data';
+import { BASE_STATS, CELL_TIME, ELEMENTS, MADE, chainEnergy, energyOf, type Res, type Stats } from '../../src/core/data';
 import { pipesAt, pipesOf, routePipe } from '../../src/core/pipe';
 import { DISCOVERIES, discoveryLines, recipeLine } from '../../src/core/discoveries';
 import { RESULT, ioOf, links, midIndex, portPoint, price, supplyId, type Design, type Device } from '../../src/core/design';
 import { CELESTIALS, celNeed } from '../../src/core/celestial';
 import { fmt } from '../../src/core/format';
-import { START_CELL, acceptsItem, autoTap, celBlock, celEta, celGauges, boost, buyNode, canRecipe, catchSky, findCel, giveItem, have, nextGoal, makeTime, pending, dropLoose, emptyStore, makeGame, newGame, nodeState, refresh, startMaking, statsOf, storeTotal, surgeOf, tick, type Game } from '../../src/core/game';
+import { START_CELL, acceptsItem, autoTap, celBlock, celEta, celGauges, handPickHint, boost, buyNode, canRecipe, catchSky, findCel, giveItem, have, nextGoal, makeTime, pending, dropLoose, emptyStore, makeGame, newGame, nodeState, refresh, startMaking, statsOf, storeTotal, surgeOf, tick, type Game } from '../../src/core/game';
 import * as E from '../../src/core/edit';
 import { deserialize, serialize } from '../../src/core/save';
 import { share } from '../../src/core/solver';
@@ -890,6 +890,27 @@ describe('천체 목표와 핵자 고르기 (플레이 다듬기)', () => {
     const eta = celEta(g);
     expect(Number.isFinite(eta)).toBe(true);
     expect(celGauges(g).every((x) => x.rate > 0)).toBe(true);
+  });
+  it('출력이 둘로 나뉘어도 자원마다 번갈아 보내서, 번갈아 나오는 양성자 · 중성자가 한 곳으로만 몰리지 않는다', () => {
+    for (const first of ['proton', 'neutron'] as const) {
+      const g = makeGame({ ...SCENARIOS.generators.make(), levels: levelsFor('celestial_assembler', 'quark_queue:1'), energy: 100 });
+      E.place(g, top, 45, { kind: 'manual_storage', rot: 0 }); E.connect(g, top, START_CELL, 45);
+      E.place(g, top, 29, E.celDevice(g)!); E.connect(g, top, START_CELL, 29);
+      const order = first === 'proton' ? ['proton', 'neutron'] : ['neutron', 'proton'];
+      for (let k = 0; k < 16; k++) { g.rt[START_CELL]!.queue.push(order[k % 2] as Res); run(g, 1.1); }
+      expect(g.cel.got.proton ?? 0, first).toBeGreaterThan(2);
+      expect(g.cel.got.neutron ?? 0, first).toBeGreaterThan(2);
+    }
+  });
+  it('남은 재료가 핵자 하나만 필요하고 핵자 조립기가 자동이면 그 핵자로 고르라고 알린다', () => {
+    const g = SCENARIOS.bigbang.make();
+    expect(handPickHint(g)).toBeNull(); // 양성자 · 중성자 둘 다 남았다
+    g.cel.got.neutron = 10;
+    expect(handPickHint(g)).toBe('proton');
+    E.setHandPick(g, top, START_CELL, 'proton');
+    expect(handPickHint(g)).toBeNull(); // 이미 골랐다
+    const h = makeGame({ ...SCENARIOS.connect.make(), cel: { k: 1, got: {} } });
+    expect(handPickHint(h)).toBe('proton'); // 첫 빛: 수소 = 양성자 + 전자
   });
   it('막힌 까닭: 조합법을 안 열었으면 그 노드, 열었지만 만드는 곳이 없으면 none, 만들지만 안 들어오면 idle', () => {
     const g = makeGame({ ...SCENARIOS.connect.make(), levels: levelsFor('celestial_assembler', 'quark_queue:1'), cel: { k: 1, got: {} } });

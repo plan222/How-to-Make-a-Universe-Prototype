@@ -539,3 +539,15 @@ test('천체 목표가 막힌 까닭을 말하고 누르면 그 노드로 트리
   await game(page, (g) => { g.levels = { ...g.levels, recipe_hydrogen: 1 }; });
   await expect(page.getByTestId('cel-wait')).toContainText('수소를 만드는 곳이 없다 — 양성자 1 + 전자 1');
 });
+
+test('천체가 목표여도 살 수 있는 큰 해금을 알리고, 핵자 하나만 남으면 고르라고 알린다', async ({ page }) => {
+  await open(page, 'bigbang');
+  await expect(page.getByTestId('buy-chip')).toHaveCount(0);
+  // 공간 확장 1 의 선행(전자 · 수소)을 열고 에너지를 넉넉히
+  await game(page, (g) => { g.levels = { ...g.levels, recipe_hydrogen: 1 }; g.energy = 1000; g.cel.got.neutron = 10; });
+  const chip = page.getByTestId('buy-chip');
+  await expect(chip).toContainText('공간 확장 1 살 수 있음');
+  await expect(page.getByTestId('cel-wait')).toContainText('핵자 조립기를 양성자로');
+  await chip.click();
+  await expect(page.locator('[data-node=expand_1]')).toHaveClass(/pulse/);
+});

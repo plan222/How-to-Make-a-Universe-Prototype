@@ -1,6 +1,7 @@
 // 게임 상태 → 그릴 것. 상태를 바꾸지 않는다.
 import { analyze, type Analysis, type GridResult, type LinkStatus } from '../core/analysis';
 import { BASIC_STORAGE_CAP, isManual, type Res } from '../core/data';
+import { isPipeGrid, pipesOf, sameFlow, sameWire, srcEnd, dstEnd, type WireKey as PipeKey } from '../core/pipe';
 import { RESULT, coverOf, deviceCount, isEmptyZone, limitedDevices, links, outSide, portPoint, portSide, supplyPort, zoneCells, type Design, type Grid } from '../core/design';
 import { envOf, makeTime, storeTotal, type Game, type Loose } from '../core/game';
 import { RES_COLOR, deviceLook, resIcon, rgb } from '../render/colors';
@@ -100,8 +101,8 @@ export function buildItems(g: Game, margin: number, hide: { cell: number; index:
   });
   g.loose.forEach((l: Loose, i) => { if (!l.held) out.push({ res: l.res, tile: item(l.res, l.x + margin, l.y + margin, 0.42 * (1 - (1 - Math.min(1, l.age / 0.5)) ** 3), i) }); });
   for (const f of g.flights) {
-    const l = g.last.links.find((x) => x.from === f.from && x.to === f.to && x.port === f.port);
-    const path = l ? route(g.main, l) : [center(g.main, f.from), center(g.main, f.to)];
+    const l = g.last.links.find((x) => x.from === f.from && x.to === f.to && x.port === f.port && (x.out ?? -1) === (f.out ?? -1));
+    const path = l?.path && isPipeGrid(g.main) ? pipePoints(g.main, l, l.path) : l ? route(g.main, l) : [center(g.main, f.from), center(g.main, f.to)];
     const p = along(path, Math.min(1, f.t));
     out.push({ res: f.res, tile: item(f.res, p.x + margin, p.y + margin, 0.24) });
   }
@@ -124,7 +125,7 @@ export function borderPort(size: number, id: number, off = 0): Pt {
 export const outPoint = (g: Grid, from: number, out?: number): Pt => (from >= 0 ? at(g, from, outSide(g.cells[from]!, out), 0.45) : borderPort(g.size, from, 0.12));
 
 const routes = new WeakMap<Grid, Map<string, Pt[]>>();
-type WireKey = { from: number; to: number; port: number; out?: number };
+type WireKey = PipeKey;
 const keyOf = (l: WireKey) => `${l.from},${l.to},${l.port},${l.out ?? ''}`;
 /** 칸 사이 골목만 지나는 직각 경로. 판이 바뀌면 판의 선을 한꺼번에 다시 그어 같은 골목을 쓰는 선끼리 비켜 세운다 */
 export function route(g: Grid, l: WireKey): Pt[] {
@@ -220,13 +221,85 @@ export function segments(path: Pt[], color: string, margin: number, o: { width?:
   });
 }
 export const BAD_COLOR = '#ff4455';
+
+// ── 관 (장치를 놓는 화면, PRD 5.4) ─────────────────────
+const D4 = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+/** 관이 지나는 점: 출력 장치 테두리 → 칸 가운데들 → 입력 장치 테두리. 꺾이는 점만 남긴다 */
+export function pipePoints(g: Grid, w: WireKey, path: readonly number[]): Pt[] {
+  const a = srcEnd(g, w), b = dstEnd(g, w), n = g.size;
+  if (!a || !b) return [];
+  const c = (i: number): Pt => ({ x: (i % n) + 0.5, y: Math.floor(i / n) + 0.5 });
+  let pts: Pt[];
+  if (!path.length) {
+    // 맞붙은 장치: 두 테두리 사이 짧은 토막
+    const [bx, by] = a.body.find((_, i) => b.body.some(([x, y]) => x === a.front[i][0] && y === a.front[i][1])) ?? a.body[0];
+    const p = { x: bx + 0.5 + D4[a.dir][0] * 0.38, y: by + 0.5 + D4[a.dir][1] * 0.38 };
+    pts = [p, { x: p.x + D4[a.dir][0] * 0.24, y: p.y + D4[a.dir][1] * 0.24 }];
+  } else {
+    const s = c(path[0]), e = c(path[path.length - 1]);
+    pts = [{ x: s.x - D4[a.dir][0] * 0.62, y: s.y - D4[a.dir][1] * 0.62 }, ...path.map(c), { x: e.x + D4[b.dir][0] * 0.62, y: e.y + D4[b.dir][1] * 0.62 }];
+  }
+  const same = (p: number, q: number) => Math.abs(p - q) < 1e-6;
+  return pts.filter((p, i) => { const q = pts[i - 1], r = pts[i + 1]; return !q || !r || !((same(q.x, p.x) && same(p.x, r.x)) || (same(q.y, p.y) && same(p.y, r.y))); });
+}
+/** 관을 그린다. 바닥 띠 → 어두운 테두리 → 자원 색 관(흐르면 점이 흐른다) 순서. 교차 칸은 나중에 놓은 관이 위로 지난다.
+ *  길이 없는 선은 두 포트 사이 빨간 점선. hot 은 마우스를 올린 관 (출발부터 도착까지 밝힌다) */
+export function buildPipes(grid: Grid, ls: LinkStatus[], margin: number, hot: WireKey | null): Seg[] {
+  const floor: Seg[] = [], rim: Seg[] = [], body: Seg[] = [], top: Seg[] = [], bad: Seg[] = [];
+  const ok = pipesOf(grid).ok, n = grid.size;
+  const draw = (pts: Pt[], color: string, flow: boolean, dashed: boolean, lit: boolean, into = { rim, body }) => {
+    into.rim.push(...segments(pts, '#04070f', margin, { width: 0.19 }));
+    if (lit) into.body.push(...segments(pts, '#ffffff', margin, { width: 0.21, alpha: 0.35 }));
+    into.body.push(...segments(pts, color, margin, { width: 0.15, flow: flow ? 1 : 0, dashed: dashed ? 1 : 0 }));
+  };
+  for (const w of grid.wires) {
+    const l = ls.find((x) => sameWire(x, w)), lit = !!hot && sameWire(hot, w);
+    if (!ok.has(w) || !w.path) {
+      // 길이 없다: 두 끝을 빨간 점선으로 (흐르지 않는다)
+      const a = srcEnd(grid, w), b = dstEnd(grid, w);
+      if (!a || !b) continue;
+      const p = a.front[0], q = b.front[0];
+      bad.push(...segments([{ x: p[0] + 0.5 - D4[a.dir][0] * 0.4, y: p[1] + 0.5 - D4[a.dir][1] * 0.4 }, { x: q[0] + 0.5 + D4[b.dir][0] * 0.4, y: q[1] + 0.5 + D4[b.dir][1] * 0.4 }], BAD_COLOR, margin, { width: lit ? 0.05 : 0.03, dashed: 1 }));
+      continue;
+    }
+    const pts = pipePoints(grid, w, w.path), color = l?.bad ? BAD_COLOR : l?.res ? RES_COLOR[l.res] : '#8fb4e8';
+    floor.push(...segments(pts, '#4a72c8', margin, { width: 0.4, alpha: 0.09 }));
+    draw(pts, color, (l?.flow ?? 0) > 0, !!l?.bad, lit);
+  }
+  // 교차 칸: 마지막에 지나간 다른 흐름의 관을 그 칸만 한 번 더 그린다
+  for (const [cell, uses] of pipesOf(grid).at) {
+    if (uses.every((u) => sameFlow(u.w, uses[0].w))) continue;
+    const u = uses[uses.length - 1], l = ls.find((x) => sameWire(x, u.w)), d = D4[u.inD], x = (cell % n) + 0.5, y = Math.floor(cell / n) + 0.5;
+    draw([{ x: x - d[0] * 0.5, y: y - d[1] * 0.5 }, { x: x + d[0] * 0.5, y: y + d[1] * 0.5 }], l?.bad ? BAD_COLOR : l?.res ? RES_COLOR[l.res] : '#8fb4e8', (l?.flow ?? 0) > 0, !!l?.bad, !!hot && sameWire(hot, u.w), { rim: top, body: top });
+  }
+  return [...floor, ...rim, ...body, ...top, ...bad];
+}
+/** 미리보기: 반투명 관. 길이 없으면 빨갛다 */
+export function ghostPipe(grid: Grid, w: WireKey, path: readonly number[] | null, margin: number, to: Pt | null): Seg[] {
+  if (!path) return to ? segments([outPoint(grid, w.from, w.out), to], BAD_COLOR, margin, { width: 0.04, dashed: 1 }) : [];
+  const pts = pipePoints(grid, w, path);
+  return [...segments(pts, '#04070f', margin, { width: 0.19, alpha: 0.5 }), ...segments(pts, '#e8f2ff', margin, { width: 0.15, alpha: 0.55, flow: 1 })];
+}
+/** 손으로 그리는 중인 칸들 (아직 끝나지 않은 관) */
+export function ghostCells(grid: Grid, w: WireKey, cells: readonly number[], margin: number, tip: Pt): Seg[] {
+  const a = srcEnd(grid, w), n = grid.size;
+  if (!a) return [];
+  const c = (i: number): Pt => ({ x: (i % n) + 0.5, y: Math.floor(i / n) + 0.5 });
+  const start = cells.length ? c(cells[0]) : tip;
+  const pts = [{ x: start.x - D4[a.dir][0] * 0.62, y: start.y - D4[a.dir][1] * 0.62 }, ...cells.map(c)];
+  if (!cells.length) pts.push(tip);
+  return [...segments(pts, '#04070f', margin, { width: 0.19, alpha: 0.5 }), ...segments(pts, '#e8f2ff', margin, { width: 0.15, alpha: 0.7, flow: 1 })];
+}
 export function buildWires(grid: Grid, ls: LinkStatus[], margin: number, all: boolean, focus: Set<number>): Seg[] {
   const out: Seg[] = [];
   for (const l of ls) {
     const near = focus.has(l.from) || focus.has(l.to);
     const color = l.bad ? BAD_COLOR : l.res ? RES_COLOR[l.res] : '#8fb4e8';
     if (all || near) {
-      out.push(...segments(route(grid, l), color, margin, { flow: l.flow > 0 ? 1 : 0, alpha: focus.size && !near ? 0.35 : 1, dashed: l.bad ? 1 : 0 }));
+      // 구역 사이 길도 관과 같은 모양: 어두운 테두리 + 자원 색 + 흐르는 점 (PRD 5.4)
+      const path = route(grid, l), alpha = focus.size && !near ? 0.35 : 1;
+      out.push(...segments(path, '#04070f', margin, { width: 0.05, alpha }));
+      out.push(...segments(path, color, margin, { width: 0.034, flow: l.flow > 0 ? 1 : 0, alpha, dashed: l.bad ? 1 : 0 }));
     }
   }
   return out;

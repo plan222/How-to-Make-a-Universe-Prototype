@@ -1,4 +1,5 @@
 import { PRICE, isLimited, zoneSize, type Kind, type Res } from './data';
+import { isPipeGrid, pipeAt, pipesOf } from './pipe';
 
 /** 변: 0 북 · 1 동 · 2 남 · 3 서 */
 export type Side = 0 | 1 | 2 | 3;
@@ -22,8 +23,9 @@ export interface Device {
   readonly outs?: readonly (Res | null)[];
 }
 export type Io = 'in' | 'out' | null;
-/** out 은 출력이 여럿인 장치(보관함)에서 선이 나가는 변 */
-export interface Wire { readonly from: number; readonly to: number; readonly port: number; readonly out?: number }
+/** out 은 출력이 여럿인 장치(보관함)에서 선이 나가는 변.
+ *  path 는 장치를 놓는 화면에서 관이 지나는 칸들 (출력 쪽부터). 없으면 길이 없어 흐르지 않는다. [] 이면 출력과 입력이 맞붙었다 (PRD 5.4) */
+export interface Wire { readonly from: number; readonly to: number; readonly port: number; readonly out?: number; readonly path?: readonly number[] }
 export interface Grid {
   readonly size: number;
   readonly cells: readonly (Device | null)[];
@@ -72,7 +74,7 @@ export const designId = (d: Design) => ids.get(d)!;
 export function intern(d: Design): Design {
   if (ids.has(d)) return d;
   const key = JSON.stringify([d.tier, d.size, d.supply, d.wires.map((w) => [w.from, w.to, w.port]),
-    d.wires.map((w) => w.out ?? -9), d.cells.map((c) => c && [c.kind, c.rot, c.recipe ?? 0, c.res ?? 0, c.name ?? 0, c.span ?? 0, c.io ?? 0, c.outs ?? 0, c.design ? designId(intern(c.design)) : 0])]);
+    d.wires.map((w) => w.out ?? -9), d.wires.map((w) => w.path ?? 0), d.cells.map((c) => c && [c.kind, c.rot, c.recipe ?? 0, c.res ?? 0, c.name ?? 0, c.span ?? 0, c.io ?? 0, c.outs ?? 0, c.design ? designId(intern(c.design)) : 0])]);
   const hit = pool.get(key);
   if (hit) return hit;
   const made: Design = { tier: d.tier, size: d.size, supply: d.supply, wires: d.wires, cells: d.cells.map((c) => (c?.design ? { ...c, design: intern(c.design) } : c)) };
@@ -147,8 +149,8 @@ export function coverOf(g: Grid): Map<number, number> {
 }
 /** 그 칸을 차지한 장치의 칸. 덮인 칸이면 조립기 칸 */
 export const anchorOf = (g: Grid, i: number) => coverOf(g).get(i) ?? i;
-/** 빈 칸인가 (덮인 칸은 빈 칸이 아니다) */
-export const isFreeCell = (g: Grid, i: number) => !g.cells[i] && !coverOf(g).has(i);
+/** 빈 칸인가 (덮인 칸 · 관이 지나는 칸은 빈 칸이 아니다) */
+export const isFreeCell = (g: Grid, i: number) => !g.cells[i] && !coverOf(g).has(i) && !pipeAt(g, i);
 
 
 // ── 연결 ──────────────────────────────────────────
@@ -177,6 +179,8 @@ export function links(g: Grid): Link[] {
     if (!a || !b || (w.to >= 0 && !inPorts(g.cells[w.to]!).includes(w.port))) continue;
     // 보관함은 고른 출력 변에서만 나간다
     if (typeof a === 'object' && isStore(a) && (w.out === undefined || ioOf(a)[w.out] !== 'out')) continue;
+    // 장치를 놓는 화면에서는 관이 제대로 이어진 선만 흐른다
+    if (isPipeGrid(g) && !pipesOf(g).ok.has(w)) continue;
     made.set(`${w.from},${w.to},${w.port},${w.out ?? ''}`, w);
   }
   const all = [...made.values()];

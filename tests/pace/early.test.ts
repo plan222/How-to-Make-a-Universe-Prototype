@@ -29,20 +29,32 @@ export function earlyPace(o: EarlyOpt) {
   const g: Game = newGame();
   const log: { t: number; what: string; energy: number; income: number }[] = [];
   const optional = ['quark_queue', 'click_boost', 'quark_queue_v2', 'quark_production_v1', ...(o.autoClick ? ['auto_click'] : [])];
-  // 옆 칸끼리 맞닿아 저절로 이어지지 않게 체스판 한 색만 쓴다
-  const free = () => {
-    const c: number[] = [], N = g.main.size, m = N / 2;
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if ((x + y) % 2 === 1 && !g.main.cells[y * N + x]) c.push(y * N + x);
+  // 관이 지나갈 칸을 두고 한 칸씩 띄워 홀수 칸에만 놓는다 (네 변 앞 칸이 비어 있다)
+  const frees = () => {
+    const c: number[] = [], N = g.main.size, m = N / 2, odd = (v: number) => v % 2 === 1 && v < N - 1;
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (odd(x) && odd(y) && E.roomFor(g.main, y * N + x, { kind: 'gen_up', rot: 0 })) c.push(y * N + x);
     c.sort((a, b) => Math.hypot((a % N) - m, Math.floor(a / N) - m + 0.5) - Math.hypot((b % N) - m, Math.floor(b / N) - m + 0.5));
-    return c[0];
+    return c;
   };
+  const free = () => frees()[0];
   const put = (kind: BasicKind, extra: Partial<Device> = {}) => {
     const c = free();
     if (c === undefined || E.place(g, p, c, { kind, rot: 0, ...extra })) return -1;
     refresh(g);
     return c;
   };
-  const link = (a: number, b: number) => { E.connect(g, p, a, b); refresh(g); };
+  /** 잇는다. 길이 없으면 방금 놓은 장치(mover)를 다음 빈자리로 옮겨 가며 다시 해 본다 — 사람이 하듯이. mover 의 마지막 자리를 돌려준다 */
+  const link = (a: number, b: number, mover = b) => {
+    for (let k = 0; k < 16 && a >= 0 && b >= 0; k++) {
+      if (!E.connect(g, p, a, b)) break;
+      const next = frees()[k];
+      if (next === undefined || E.move(g, p, mover, next)) continue;
+      if (a === mover) a = next; else b = next;
+      mover = next;
+    }
+    refresh(g);
+    return mover;
+  };
   const buy = (id: string) => {
     if (!buyNode(g, id)) return false;
     log.push({ t: g.time, what: `${NODE[id].name}${NODE[id].maxLevel > 1 ? ` Lv.${levelOf(g.levels, id)}` : ''}`, energy: g.energy, income: income(g) });
@@ -92,27 +104,28 @@ export function earlyPace(o: EarlyOpt) {
     }
 
     if (g.levels.manual_quark_generator && !groups.length) {
-      const u = put('manual_up'), d = put('manual_down');
-      link(u, asm0); link(d, asm0);
+      let u = put('manual_up'), d = put('manual_down');
+      u = link(u, asm0, u); d = link(d, asm0, d);
       groups.push({ asm: asm0, gens: [u, d], sink: -1 });
     }
-    if (g.levels.basic_storage && sink < 0) { sink = put('manual_storage'); link(asm0, sink); groups[0].sink = sink; }
+    if (g.levels.basic_storage && sink < 0) { sink = link(asm0, put('manual_storage')); groups[0].sink = sink; }
     if (sink >= 0 && !g.levels.auto_generators) {
       const gr = groups.find((x) => x.gens.length < 3);
       // 셋째 생성기: 다음 필수 노드가 중성자를 원하는데 모자라면 다운쿼크 (업 2 · 다운 1 이면 양성자만 나온다)
       const third = (nextCost(g.levels, NODE[req ?? 'expand_2']) ?? []).some((c) => c.res === 'neutron' && have(g, 'neutron') < c.amount) ? 'manual_down' : 'manual_up';
-      if (gr && E.limitLeft(g, p) >= 1 && worth(price(third), 1, need)) { const u = put(third); link(u, gr.asm); gr.gens.push(u); }
+      if (gr && E.limitLeft(g, p) >= 1 && worth(price(third), 1, need)) { const u = put(third); gr.gens.push(link(u, gr.asm, u)); }
       else if (g.levels.recipe_hydrogen) {
         const h = groups.find((x) => x.h === undefined);
         if (h && E.limitLeft(g, p) >= 2 && worth(price('manual_electron') + price('manual_assembler'), 3, need)) {
-          const e = put('manual_electron'), a = put('manual_assembler');
-          link(h.asm, a); link(e, a); link(a, h.sink); h.h = a;
+          let a = link(h.asm, put('manual_assembler'));
+          const e = put('manual_electron'); link(e, a, e);
+          a = link(a, h.sink, a); h.h = a;
         }
       }
       if (groups.every((x) => x.gens.length >= 3 && (!g.levels.recipe_hydrogen || x.h !== undefined)) && groups.length < 4 && E.limitLeft(g, p) >= 4 && worth(90, 1, need)) {
-        const a = put('manual_assembler'), gens = [put('manual_up'), put('manual_up'), put('manual_down')];
-        gens.forEach((x) => link(x, a));
-        link(a, sink);
+        let a = put('manual_assembler');
+        const gens = (['manual_up', 'manual_up', 'manual_down'] as const).map((k) => { const x = put(k); return link(x, a, x); });
+        a = link(a, sink, a);
         groups.push({ asm: a, gens, sink });
       }
     }
@@ -127,9 +140,12 @@ export function earlyPace(o: EarlyOpt) {
     }
     // 자동 수소 줄: 업 2 · 다운 1 · 전자 1 · 조립기 2 → 기초 보관함
     if (g.levels.assembler && g.stage === 1 && autos.length < 8 && E.limitLeft(g, p) >= 6 && free() !== undefined && worth(PRICE.gen_up * 4 + PRICE.assembler * 2 + PRICE.manual_storage, 6, need)) {
-      const s = put('manual_storage'), pr = put('assembler', { recipe: 'proton' }), h = put('assembler', { recipe: 'hydrogen' });
-      for (const k of ['gen_up', 'gen_up', 'gen_down'] as const) link(put(k), pr);
-      link(pr, h); link(put('gen_electron'), h); link(h, s);
+      let s = put('manual_storage');
+      const pr = put('assembler', { recipe: 'proton' });
+      const h = link(pr, put('assembler', { recipe: 'hydrogen' }));
+      for (const k of ['gen_up', 'gen_up', 'gen_down'] as const) { const x = put(k); link(x, pr, x); }
+      { const x = put('gen_electron'); link(x, h, x); }
+      s = link(h, s, s);
       autos.push({ h, sink: s });
     }
     // 가득 찬 보관함은 비운다

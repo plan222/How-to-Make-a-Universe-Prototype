@@ -3,8 +3,8 @@ import { intern, type Design, type Device, type Grid, type Wire } from './design
 import { applyLevels, makeGame, newRuntime, newSky, type CelState, type Flight, type Game, type Loose, type Runtime, type Sky } from './game';
 import { NODE } from './tree';
 
-/** 4: 천체 사슬 · 보관함 네 변 포트. 그 전 저장은 읽지 않고 새로 시작한다 (ROADMAP 결정 11 · 13) */
-export const SAVE_VERSION = 5;
+/** 6: 관(연결이 칸을 차지한다). 그 전 저장은 읽지 않고 새로 시작한다 (ROADMAP 결정 11 · 13 · 14 · 15) */
+export const SAVE_VERSION = 6;
 type SavedDevice = Omit<Device, 'design'> & { design?: number };
 interface SavedGrid { size: number; cells: (SavedDevice | null)[]; wires: readonly Wire[]; tier?: number; supply?: readonly (Res | null)[] }
 interface Saved {

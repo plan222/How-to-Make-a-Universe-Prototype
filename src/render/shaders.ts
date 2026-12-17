@@ -289,7 +289,6 @@ export const QUAD_VS = `#version 300 es
 layout(location=0) in vec2 corner; out vec2 vUv;
 void main() { vUv = corner * 0.5 + 0.5; gl_Position = vec4(corner, 0.0, 1.0); }`;
 
-// 칸은 떠 있는 판이고 칸 사이가 선이 다니는 골목이다. 판은 장치 몸체와 같은 크기다
 // 칸은 떠 있는 판이고 칸 사이가 선이 다니는 골목이다. 판은 장치 몸체와 같은 크기다.
 // 구역 화면(uZone)에서는 빈 구역이 점선 테두리만 보이고 경계가 굵다 (UI U5.3 · U5.6)
 export const GRID_FS = `#version 300 es
@@ -304,7 +303,8 @@ void main() {
   vec3 col = vec3(0.012, 0.02, 0.05) * inside; float a = 0.9 * inside;
   vec2 cell = floor(p), lp = fract(p) - 0.5;
   bool on = cell.x >= 0.0 && cell.y >= 0.0 && cell.x < uSize && cell.y < uSize;
-  float d = sdRoundBox(lp, vec2(${(0.74 / 0.95 / 2).toFixed(4)}), uZone > 0.5 ? 0.07 : 0.08);
+  // 장치를 놓는 화면은 관이 칸을 지나므로 골목을 걷고 가는 구분선만 남긴다 (UI U5.3)
+  float d = sdRoundBox(lp, vec2(uZone > 0.5 ? ${(0.74 / 0.95 / 2).toFixed(4)} : 0.492), uZone > 0.5 ? 0.07 : 0.02);
   float plate = (1.0 - smoothstep(-w, w, d)) * (on ? 1.0 : 0.0);
   float hot = uHover.z > 0.5 && cell == uHover.xy ? 1.0 : 0.0;
   col = mix(col, (uZone > 0.5 ? vec3(0.025, 0.04, 0.085) : vec3(0.045, 0.07, 0.15)) + vec3(0.06, 0.12, 0.24) * hot, plate);

@@ -1,5 +1,5 @@
 import {
-  ASSEMBLER_STOCK, BASIC_STORAGE_CAP, CLICK_INTERVAL, START_SIZE, stageSize, energyOf, WAVES, MANUAL_TIME, RECIPES, RECIPE_IDS, GEN_RES, isManual, isManualGen, isQuark,
+  ASSEMBLER_STOCK, BASIC_STORAGE_CAP, CELL_TIME, CLICK_INTERVAL, START_SIZE, stageSize, energyOf, WAVES, MANUAL_TIME, RECIPES, RECIPE_IDS, GEN_RES, isManual, isManualGen, isQuark,
   type Amounts, type CostRes, type Kind, type Res, type Stats,
 } from './data';
 import { addAmounts, analyze, evaluate, type Env, type GridResult } from './analysis';
@@ -36,7 +36,8 @@ export interface Runtime {
   /** 자동 장치 클릭 가속이 남은 초. 그동안 생산량이 배율만큼 늘어난다 */
   surge: number;
 }
-export interface Flight { from: number; to: number; port: number; res: Res; t: number }
+/** 관을 타고 가는 낱개. t 는 0 → 1, cells 는 지나는 관 칸 수 (칸마다 시간이 든다) */
+export interface Flight { from: number; to: number; port: number; res: Res; t: number; cells?: number; out?: number }
 /** 판 위를 떠다니는 쿼크. held 면 손에 잡혀 있다 */
 export interface Loose { res: Res; x: number; y: number; vx: number; vy: number; age: number; held?: boolean }
 
@@ -522,14 +523,15 @@ function tickManual(g: Game, dt: number): number {
       if (!res) continue;
       if (one && !portKind(g, l.to, l.port)) g.rt[l.to]!.lock[l.port] = res;
       takeItem(rt, res);
-      g.flights.push({ from: i, to: l.to, port: l.port, res, t: 0 });
+      g.flights.push({ from: i, to: l.to, port: l.port, res, t: 0, cells: l.path?.length ?? 0, ...(l.out !== undefined ? { out: l.out } : {}) });
       rt.turn = (rt.turn + k + 1) % out.length;
       rt.wait = interval;
       break;
     }
   });
   g.flights = g.flights.filter((f) => {
-    f.t += dt / interval;
+    // 관 한 칸에 CELL_TIME. 관이 길면 첫 낱개가 늦게 닿고, 들어서는 간격(처리량)은 그대로다 (PRD 5.4)
+    f.t += dt / (CELL_TIME * ((f.cells ?? 0) + 1));
     if (f.t < 1) return true;
     giveItem(g, f.to, f.res);
     return false;
@@ -688,7 +690,7 @@ export function expand(g: Game) {
     const off = Math.floor((n - old.size) / 2), at = (i: number) => (i < 0 ? i : (Math.floor(i / old.size) + off) * n + (i % old.size) + off);
     const cells: (Device | null)[] = Array(n * n).fill(null), rt: (Runtime | null)[] = Array(n * n).fill(null);
     old.cells.forEach((c, i) => { cells[at(i)] = c; rt[at(i)] = g.rt[i]; });
-    g.main = { size: n, cells, wires: old.wires.map((w) => ({ ...w, from: at(w.from), to: at(w.to) })) };
+    g.main = { size: n, cells, wires: old.wires.map((w) => ({ ...w, from: at(w.from), to: at(w.to), ...(w.path ? { path: w.path.map(at) } : {}) })) };
     g.rt = rt;
     g.flights = g.flights.map((f) => ({ ...f, from: at(f.from), to: at(f.to) }));
     for (const l of g.loose) { l.x += off; l.y += off; }

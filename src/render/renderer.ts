@@ -17,6 +17,8 @@ export interface Scene {
   zone?: boolean;
   hover: { x: number; y: number } | null;
   tiles: Tile[]; wires: Seg[]; items: Tile[];
+  /** 칸을 차지하는 관 — 장치 밑에 그린다 (PRD 5.4) */
+  pipes?: Seg[];
 }
 interface Target { tex: WebGLTexture; fbo: WebGLFramebuffer; w: number; h: number }
 
@@ -139,13 +141,16 @@ export class Renderer {
       gl.uniform4f(this.u(grid, 'uHover'), s.hover?.x ?? 0, s.hover?.y ?? 0, s.hover ? 1 : 0, 0);
       gl.bindVertexArray(this.vao.quad); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
-    this.tiles(s.tiles);
-    if (s.wires.length) {
-      const d = new Float32Array(s.wires.length * WIRE_F);
-      s.wires.forEach((w, i) => d.set([w.ax, w.ay, w.bx, w.by, ...w.color, w.start, w.width, w.flow, w.alpha, w.dashed], i * WIRE_F));
+    const segs = (list: Seg[]) => {
+      if (!list.length) return;
+      const d = new Float32Array(list.length * WIRE_F);
+      list.forEach((w, i) => d.set([w.ax, w.ay, w.bx, w.by, ...w.color, w.start, w.width, w.flow, w.alpha, w.dashed], i * WIRE_F));
       gl.useProgram(wire);
-      this.instances(this.vao.wire, d, s.wires.length);
-    }
+      this.instances(this.vao.wire, d, list.length);
+    };
+    segs(s.pipes ?? []);
+    this.tiles(s.tiles);
+    segs(s.wires);
     this.tiles(s.items);
 
     gl.disable(gl.BLEND);

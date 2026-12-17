@@ -114,6 +114,8 @@ export const isQuark = (r: Res | undefined) => r === 'up_quark' || r === 'down_q
 export const BASIC_STORAGE_CAP = 1000;
 /** 핵자 조립기가 조립 칸 말고 더 받아 두는 재료 수. 종류마다 따로 세어 한 종류가 자리를 다 차지하지 않는다 */
 export const ASSEMBLER_STOCK = 6;
+/** 낱개가 관 한 칸을 지나는 시간(초). 맞붙은 장치 사이는 이 한 번 (PRD 5.4) */
+export const CELL_TIME = 0.2;
 /** 클릭 강화는 이 간격보다 자주 발동하지 않는다 */
 export const CLICK_INTERVAL = 0.1;
 /** 처음에 차례로 나타나 떠다니는 쿼크: 양성자 → 중성자 → 자유롭게.

@@ -2,7 +2,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { analyze, evaluate, type Env } from '../../src/core/analysis';
-import { BASE_STATS, ELEMENTS, MADE, chainEnergy, energyOf, type Stats } from '../../src/core/data';
+import { BASE_STATS, CELL_TIME, ELEMENTS, MADE, chainEnergy, energyOf, type Stats } from '../../src/core/data';
+import { pipesAt, pipesOf, routePipe } from '../../src/core/pipe';
 import { DISCOVERIES, discoveryLines, recipeLine } from '../../src/core/discoveries';
 import { RESULT, ioOf, links, midIndex, portPoint, price, supplyId, type Design, type Device } from '../../src/core/design';
 import { CELESTIALS, celNeed } from '../../src/core/celestial';
@@ -15,7 +16,7 @@ import { NODE, NODES, computeStats, nextCost, validateTree, type TreeData } from
 import { fillLevel, route } from '../../src/ui/scene';
 import { guide } from '../../src/ui/guide';
 import type { Store } from '../../src/app/store';
-import { Builder, SCENARIOS, hydrogenZone, levelsFor, stack, zone } from '../../src/app/scenarios';
+import { AUTO, Builder, SCENARIOS, hydrogenZone, levelsFor, stack, zone } from '../../src/app/scenarios';
 
 const env = (s: Partial<Stats> = {}): Env => ({ ...BASE_STATS, voidFull: false, celWants: [], ...s });
 const run = (g: Game, sec: number, dt = 0.05) => { for (let t = 0; t < sec - 1e-9; t += dt) tick(g, dt); };
@@ -67,7 +68,7 @@ describe('흐름', () => {
     expect(price(zone(d))).toBe(360);
   });
   it.each([1, 1e10, 1e30])('배율 %d 에서도 같은 비율', (m) => {
-    const a = analyze(hydrogenZone(5, 2), env({ quark_production: m, electron_production: m, assembly_ratio: 4 }));
+    const a = analyze(hydrogenZone(5), env({ quark_production: m, electron_production: m, assembly_ratio: 4 }));
     close(a.modes[0].out, 5 * m); close(a.modes[0].fx.energy, 30 * m);
   });
   it('업쿼크 하나면 양성자 1/2, 다운쿼크 생성기는 절반만 일한다', () => {
@@ -108,9 +109,9 @@ describe('흐름', () => {
   it('조립기 입력 하나에는 한 종류만. 보관함은 섞어 받고, 보관함 고리에서도 멈추지 않는다', () => {
     const b = new Builder(10);
     const u = b.many('gen_up', 1), d = b.many('gen_down', 1);
-    const s1 = b.add({ kind: 'storage' }, 50), s2 = b.add({ kind: 'storage' }, 70);
+    const s1 = b.add({ kind: 'storage' }, 53), s2 = b.add({ kind: 'storage' }, 73);
     b.wire([...u, ...d], s1); b.wire([s1], s2); b.wire([s2], s1);
-    const a = b.add({ kind: 'assembler', recipe: 'proton' }, 90); b.wire([...u, ...d], a, 0);
+    const a = b.add({ kind: 'assembler', recipe: 'proton' }, 37); b.wire([...u, ...d], a, 0);
     const r = evaluate(b.grid(), env());
     expect(r.links.filter((l) => l.bad === 'mixed')).toHaveLength(1);
     expect(r.links.filter((l) => l.bad === 'loop')).toHaveLength(1);
@@ -118,7 +119,7 @@ describe('흐름', () => {
     close(r.cellFx[s1]!.stored.down_quark!, 1);
   });
   it('9단: 1단 산출 × 하위 구역 수의 곱 (3² · 4² · … · 10²), 비용도 겹침마다 재귀로', () => {
-    let d = hydrogenZone(5, 2);
+    let d = hydrogenZone(5);
     for (let t = 2; t <= 9; t++) d = stack(d);
     expect(d.tier).toBe(9);
     const k = (3 * 4 * 5 * 6 * 7 * 8 * 9 * 10) ** 2, t = performance.now();
@@ -126,15 +127,15 @@ describe('흐름', () => {
     close(a.modes[0].out, 5 * k);
     close(a.modes[0].fx.energy, 30 * k);
     expect(performance.now() - t).toBeLessThan(200);
-    close(price(zone(d)), price(zone(hydrogenZone(5, 2))) * k);
+    close(price(zone(d)), price(zone(hydrogenZone(5))) * k);
   });
   it('공급을 보관함으로 곧장 보내면 나머지 장치의 가동률과 엮이지 않는다', () => {
     const b = new Builder(10, 1);
     b.supply = [null, null, 'hydrogen'];
     const s = b.add({ kind: 'storage' }, 55);
     b.wire([supplyId(2)], s);
-    for (const [k, c] of [['gen_up', 0], ['gen_up', 1], ['gen_down', 2], ['gen_electron', 3]] as const) b.add({ kind: k }, c);
-    b.wire([b.asm('hydrogen', [b.asm('proton', [0, 1], [2])], [3])], RESULT, 0);
+    const [u1, u2, dn, el] = (['gen_up', 'gen_up', 'gen_down', 'gen_electron'] as const).map((kind) => b.add({ kind }));
+    b.wire([b.asm('hydrogen', [b.asm('proton', [u1, u2], [dn])], [el])], RESULT, 0);
     const box = new Builder(10, 1);
     box.supply = [null, null, 'hydrogen'];
     box.wire([supplyId(2)], box.add({ kind: 'storage' }, 55));
@@ -241,53 +242,55 @@ describe('초반 시나리오 (PRD 10.1)', () => {
     expect(g.rt[ASM]!.queue).toHaveLength(1);
     expect(g.energy).toBe(0);
     g.rt[ASM]!.queue = Array(5).fill('proton');
-    expect(E.place(g, p, 36, { kind: 'manual_storage', rot: 0 })).toBeNull();
-    for (const f of [18, 34, ASM]) expect(E.connect(g, p, f, 36)).toBeNull();
+    expect(E.place(g, p, 45, { kind: 'manual_storage', rot: 0 })).toBeNull();
+    for (const f of [18, 34, ASM]) expect(E.connect(g, p, f, 45), `${f}`).toBeNull();
     startMaking(g, 18); startMaking(g, 34); run(g, 10);
-    expect(g.rt[36]!.store).toEqual({ up_quark: 1, down_quark: 1, proton: 5 });
+    expect(g.rt[45]!.store).toEqual({ up_quark: 1, down_quark: 1, proton: 5 });
     // 보관함에서 조립기로 되돌려 쓸 수도 있다
-    g.rt[36]!.store = { up_quark: 2, down_quark: 1 };
+    g.rt[45]!.store = { up_quark: 2, down_quark: 1 };
     // 선 하나는 한 종류만 나르니 입력마다 따로 잇는다
-    expect(E.connect(g, p, 36, ASM)).toBeNull();
+    expect(E.connect(g, p, 45, ASM)).toBeNull();
     run(g, 6);
-    expect([g.energy, g.rt[36]!.store]).toEqual([0, { down_quark: 1 }]);
-    expect(E.connect(g, p, 36, ASM)).toBeNull();
+    expect([g.energy, g.rt[45]!.store]).toEqual([0, { down_quark: 1 }]);
+    expect(E.connect(g, p, 45, ASM)).toBeNull();
     run(g, 6);
     expect(g.energy).toBe(1);
-    expect(new Set(g.main.wires.filter((w) => w.from === 36).map((w) => w.port)).size).toBe(2);
-    E.disconnect(g, p, g.main.wires.find((w) => w.from === 36)!);
-    expect(g.main.wires.filter((w) => w.from === 36)).toHaveLength(1);
+    expect(new Set(g.main.wires.filter((w) => w.from === 45).map((w) => w.port)).size).toBe(2);
+    E.disconnect(g, p, g.main.wires.find((w) => w.from === 45)!);
+    expect(g.main.wires.filter((w) => w.from === 45)).toHaveLength(1);
     expect(Object.keys(g.rt[ASM]!.lock)).toHaveLength(1);
   });
-  /** 왼쪽 끝 줄에 업 2 · 다운 2, 한 칸 건너 가운데 조립기 */
+  /** 왼쪽 줄에 한 칸씩 띄워 업 2 · 다운 2 (9 · 25 · 41 · 57), 가운데 조립기 */
+  const UPS = [9, 25], DOWNS = [41, 57];
   const column = () => {
     const g = makeGame({ ...SCENARIOS.generators.make(), levels: levelsFor('quark_queue'), energy: 1000 });
     g.main = { ...g.main, wires: [] };
     E.remove(g, p, [18, 34]);
-    [9, 17, 25, 33].forEach((c, i) => E.place(g, p, c, { kind: i < 2 ? 'manual_up' : 'manual_down', rot: 0 }));
+    [...UPS, ...DOWNS].forEach((c, i) => E.place(g, p, c, { kind: i < 2 ? 'manual_up' : 'manual_down', rot: 0 }));
     return g;
   };
   const portsOf = (g: Game) => Object.fromEntries(g.main.wires.map((w) => [w.from, w.port]));
   it('입력 하나는 먼저 이은 종류가 차지한다', () => {
     const g = column();
-    for (const c of [17, 9, 25, 33]) expect(E.connect(g, p, c, ASM, 2)).toBeNull(); // 모두 왼쪽 입력을 겨눈다
+    for (const c of [25, 9, 41, 57]) expect(E.connect(g, p, c, ASM, 2), `${c}`).toBeNull(); // 모두 왼쪽 입력을 겨눈다
     const w = portsOf(g);
-    expect([w[17], w[9]]).toEqual([2, 2]);
-    expect(w[25]).toBe(w[33]);
-    expect(w[25]).not.toBe(2);
+    expect([w[25], w[9]]).toEqual([2, 2]);
+    expect(w[41]).toBe(w[57]);
+    expect(w[41]).not.toBe(2);
     // 세 입력이 다 차면 다른 종류는 이을 수 없다
     const h = column();
-    h.main = { ...h.main, wires: [0, 1, 2].map((port) => ({ from: [9, 17, 25][port], to: ASM, port })) };
-    h.levels = levelsFor('recipe_hydrogen'); E.place(h, p, 41, { kind: 'manual_electron', rot: 0 });
-    expect(E.connect(h, p, 41, ASM)).toContain('같은 종류만');
+    for (const [c, port] of [[25, 2], [9, 0], [41, 1]]) expect(E.connect(h, p, c, ASM, port), `${c}`).toBeNull();
+    expect(h.main.wires.map((x) => x.port).sort()).toEqual([0, 1, 2]);
+    h.levels = levelsFor('recipe_hydrogen'); E.place(h, p, 13, { kind: 'manual_electron', rot: 0 });
+    expect(E.connect(h, p, 13, ASM)).toContain('같은 종류만');
   });
   it('핵자 조립기는 종류마다 6개까지 더 받아 두고, 조립 칸이 비면 올린다', () => {
     const g = column();
-    for (const c of [17, 25]) { E.connect(g, p, c, ASM); g.rt[c]!.queue = Array(12).fill(c === 17 ? 'up_quark' : 'down_quark'); }
-    g.rt[25]!.queue = [];
+    for (const c of [25, 41]) { expect(E.connect(g, p, c, ASM)).toBeNull(); g.rt[c]!.queue = Array(12).fill(c === 25 ? 'up_quark' : 'down_quark'); }
+    g.rt[41]!.queue = [];
     run(g, 15);
-    expect([g.rt[ASM]!.slots.length, g.rt[ASM]!.stock.length, g.rt[17]!.queue.length]).toEqual([2, 6, 4]);
-    g.rt[25]!.queue = Array(4).fill('down_quark'); // 업쿼크가 가득해도 다운쿼크 자리는 따로 있다
+    expect([g.rt[ASM]!.slots.length, g.rt[ASM]!.stock.length, g.rt[25]!.queue.length]).toEqual([2, 6, 4]);
+    g.rt[41]!.queue = Array(4).fill('down_quark'); // 업쿼크가 가득해도 다운쿼크 자리는 따로 있다
     run(g, 12);
     expect(g.energy - 1000 + 40).toBe(4);
     expect(deserialize(serialize(g)).rt[ASM]!.stock).toEqual(g.rt[ASM]!.stock);
@@ -344,13 +347,13 @@ describe('초반 시나리오 (PRD 10.1)', () => {
   });
   it('자동 생성기 → 핵자 조립기 → 기초 보관함', () => {
     const g = makeGame({ ...SCENARIOS.connect.make(), levels: levelsFor('assembler'), energy: 1000 });
-    for (const [c, kind] of [[17, 'gen_up'], [33, 'gen_down']] as const) { expect(E.place(g, p, c, { kind, rot: 0 })).toBeNull(); expect(E.connect(g, p, c, ASM)).toBeNull(); }
-    E.place(g, p, 25, { kind: 'gen_up', rot: 0 }); E.place(g, p, 36, { kind: 'manual_storage', rot: 0 });
-    E.connect(g, p, ASM, 36); E.connect(g, p, 25, 36);
+    for (const [c, kind] of [[9, 'gen_up'], [41, 'gen_down']] as const) { expect(E.place(g, p, c, { kind, rot: 0 })).toBeNull(); expect(E.connect(g, p, c, ASM), `${c}`).toBeNull(); }
+    E.place(g, p, 13, { kind: 'gen_up', rot: 0 }); E.place(g, p, 45, { kind: 'manual_storage', rot: 0 });
+    expect(E.connect(g, p, ASM, 45)).toBeNull(); expect(E.connect(g, p, 13, 45)).toBeNull();
     run(g, 60);
-    const total = Object.values(g.rt[36]!.store).reduce((a, x) => a + x, 0);
-    expect(g.rt[36]!.store.up_quark).toBeGreaterThan(10);
-    expect((g.rt[36]!.store.proton ?? 0) + (g.rt[36]!.store.neutron ?? 0)).toBeGreaterThan(5);
+    const total = Object.values(g.rt[45]!.store).reduce((a, x) => a + x, 0);
+    expect(g.rt[45]!.store.up_quark).toBeGreaterThan(10);
+    expect((g.rt[45]!.store.proton ?? 0) + (g.rt[45]!.store.neutron ?? 0)).toBeGreaterThan(5);
     expect(total).toBeLessThanOrEqual(1000.001);
   });
   it('클릭 강화는 0.1초에서 5레벨에 0.5초', () => {
@@ -402,9 +405,9 @@ describe('초반 시나리오 (PRD 10.1)', () => {
       return g.last.fx.energy;
     };
     close(energy([]), 6);
-    close(energy([0, 1, 2, 3]), 12); // 생성기 넷 → 양성자 · 수소 조립기 모두 2배
-    close(energy([0, 1, 2]), 6); // 전자가 그대로라 수소는 늘지 않는다
-    close(energy([4, 5]), 6);
+    close(energy([...AUTO.u, AUTO.d, AUTO.e]), 12); // 생성기 넷 → 양성자 · 수소 조립기 모두 2배
+    close(energy([...AUTO.u, AUTO.d]), 6); // 전자가 그대로라 수소는 늘지 않는다
+    close(energy([AUTO.p, AUTO.h]), 6);
   });
   it('클릭 자동화: 올려 둔 칸을 0.1초마다 저절로 누른다', () => {
     const g = makeGame({ ...SCENARIOS.generators.make(), levels: levelsFor('click_boost:1'), energy: 0 });
@@ -476,14 +479,14 @@ describe('초반 시나리오 (PRD 10.1)', () => {
     const buy = (id: string) => { for (let i = 0; nodeState(g, id) !== 'ready'; i++) { if (i > 40000) throw new Error(`막혔다: ${id}`); hand(); } expect(buyNode(g, id)).toBe(true); };
     const put = (i: number, d: Device) => { while (E.place(g, p, i, d) === 'energy') hand(); };
     buy('basic_storage');
-    put(36, { kind: 'manual_storage', rot: 0 }); box = 36;
-    E.connect(g, p, ASM, 36);
+    put(45, { kind: 'manual_storage', rot: 0 }); box = 45;
+    expect(E.connect(g, p, ASM, 45)).toBeNull();
     for (const id of ['click_boost', 'quark_queue', 'recipe_hydrogen']) buy(id);
     // 공허주머니는 수소가 든다: 핵자 조립기를 하나 더 놓고, 보관함의 양성자와 전자를 이어 수소를 만들어 보관함에 모은다
-    const H = 20;
-    put(4, { kind: 'manual_electron', rot: 0 }); gens.push(4);
+    const H = 30;
+    put(13, { kind: 'manual_electron', rot: 0 }); gens.push(13);
     put(H, { kind: 'manual_assembler', rot: 0 }); asms.push(H);
-    for (const [a, b] of [[36, H], [4, H], [H, 36]]) expect(E.connect(g, p, a, b), `${a}→${b}`).toBeNull();
+    for (const [a, b] of [[45, H], [13, H], [H, 45]]) expect(E.connect(g, p, a, b), `${a}→${b}`).toBeNull();
     // 공간 확장 1: 8 × 8 이 16 × 16 의 가운데로 (사방 4칸)
     buy('expand_1');
     const at = (i: number) => (Math.floor(i / 8) + 4) * 16 + (i % 8) + 4;
@@ -491,9 +494,10 @@ describe('초반 시나리오 (PRD 10.1)', () => {
     gens = gens.map(at); asms = asms.map(at); box = at(box);
     expect(g.main.cells[box]?.kind).toBe('manual_storage');
     for (const id of ['click_boost_auto', 'void_pouch', 'auto_generators', 'assembler']) buy(id);
-    put(0, { kind: 'gen_up', rot: 0 }); put(1, { kind: 'gen_up', rot: 0 }); put(2, { kind: 'gen_down', rot: 0 });
-    put(4, { kind: 'assembler', rot: 0, recipe: 'proton' }); put(6, { kind: 'void_in', rot: 0 });
-    for (const [a, b] of [[0, 4], [1, 4], [2, 4], [4, 6]]) expect(E.connect(g, p, a, b)).toBeNull();
+    // 왼쪽 위 빈 곳에 자동 양성자 줄: 업 둘은 조립기 위 입력, 다운은 왼쪽 입력, 조립기 오른쪽에 공허주머니 입구
+    put(0, { kind: 'gen_up', rot: 0 }); put(2, { kind: 'gen_up', rot: 0 }); put(32, { kind: 'gen_down', rot: 0 });
+    put(34, { kind: 'assembler', rot: 0, recipe: 'proton' }); put(36, { kind: 'void_in', rot: 0 });
+    for (const [a, b, port] of [[0, 34, 0], [2, 34, 0], [32, 34, 2], [34, 36, -1]]) expect(E.connect(g, p, a, b, port), `${a}→${b}`).toBeNull();
     buy('expand_2');
     expect([g.stage, g.main.size, g.main.cells[4]?.kind]).toEqual([2, 3, 'zone']);
   });
@@ -580,7 +584,7 @@ describe('판과 공허주머니', () => {
   });
   it('원소 비용은 공허주머니와 모든 보관함에서 빠진다', () => {
     const b = new Builder(10);
-    b.add({ kind: 'storage' }); b.add({ kind: 'storage' }, 5);
+    b.add({ kind: 'storage' }, 0); b.add({ kind: 'storage' }, 5);
     const need = NODE.quark_production.cost.find((c) => c.resource === 'helium')!.values[0];
     const g = makeGame({ main: b.grid(), levels: levelsFor('recipe_helium'), energy: 2e8, void: { helium: need * 0.3 } });
     g.rt[0]!.store.helium = need * 0.3;
@@ -595,7 +599,6 @@ describe('판과 공허주머니', () => {
     const g = SCENARIOS.elements.make();
     run(g, 1);
     for (const r of ELEMENTS) expect(g.last.fx.made[r] ?? 0, r).toBeGreaterThan(0);
-    for (const r of ELEMENTS) expect(g.rt.some((x) => (x?.store[r] ?? 0) > 0), `${r} 저장`).toBe(true);
   });
 });
 
@@ -608,7 +611,7 @@ describe('공간 확장과 구역 (PRD 6장)', () => {
     expect(buyNode(g, 'expand_1')).toBe(true);
     // (2, 2) → (6, 6), (3, 3) → (7, 7)
     expect([g.stage, g.main.size, g.main.cells[102]?.kind, g.main.cells[119]?.kind]).toEqual([1, 16, 'manual_up', 'manual_assembler']);
-    expect(g.main.wires).toContainEqual({ from: 102, to: 119, port: 0 });
+    expect(g.main.wires).toContainEqual(expect.objectContaining({ from: 102, to: 119, port: 0, path: [103] }));
     expect(g.rt[102]!.queue).toEqual(['up_quark']);
     expect(g.events).toContainEqual({ type: 'expand', stage: 1 });
   });
@@ -704,18 +707,18 @@ describe('공간 확장과 구역 (PRD 6장)', () => {
     expect(E.zoneName(g, g.main.cells[4]!)).toBe('첫 수소');
   });
   it('복사 · 붙여넣기는 안쪽 선까지 옮기고 값을 낸다', () => {
-    const g = SCENARIOS.auto.make(), p = E.mainPlace();
-    const clip = E.copy(g.main, [0, 1, 2, 3, 4, 5, 6])!;
+    const g = SCENARIOS.auto.make(), p = E.mainPlace(), block = [...AUTO.u, AUTO.e, AUTO.d, AUTO.p, AUTO.h, AUTO.sink];
+    const clip = E.copy(g.main, block)!;
     expect(E.paste(g, p, clip, 0, 5)).toBeNull();
     expect(g.energy).toBe(600 - 460);
     close(g.last.fx.energy, 12);
-    expect(E.paste(g, p, clip, 0, 7)).toBe('energy');
+    expect(E.paste(g, p, clip, 0, 9)).toBe('energy');
     expect(E.paste(g, p, clip, 10, 8)).toBe('occupied'); // 판 밖으로 나간다
   });
   it('여럿을 한꺼번에 옮기면 같은 간격으로 가고 선 · 상태가 따라간다. 하나라도 걸리면 그대로', () => {
     const g = SCENARIOS.auto.make(), p = E.mainPlace(), n = g.main.size;
     run(g, 1);
-    const list = [0, 1, 2, 3, 4, 5, 6].filter((i) => g.main.cells[i]), kinds = list.map((i) => g.main.cells[i]!.kind), wires = g.main.wires.length;
+    const list = [...AUTO.u, AUTO.e, AUTO.d, AUTO.p, AUTO.h, AUTO.sink], kinds = list.map((i) => g.main.cells[i]!.kind), wires = g.main.wires.length;
     const out = g.last.fx.energy, energy = g.energy;
     expect(E.moveMany(g, p, list, 0, -1)).toBe('occupied');
     expect(E.moveMany(g, p, list, 0, n)).toBe('occupied');
@@ -757,19 +760,122 @@ describe('장치 한도 (PRD 4.1)', () => {
   it('붙여넣기는 한도를 넘는 만큼 막고, 넘는 수를 알려 준다', () => {
     const g = SCENARIOS.auto.make();
     g.energy = 1e6;
-    const clip = E.copy(g.main, [0, 1, 2, 3, 4, 5, 6])!;
-    for (const y of [2, 4, 6]) expect(E.paste(g, top, clip, 0, y)).toBeNull();
+    const clip = E.copy(g.main, [...AUTO.u, AUTO.e, AUTO.d, AUTO.p, AUTO.h, AUTO.sink])!;
+    for (const y of [4, 8, 12]) expect(E.paste(g, top, clip, 0, y)).toBeNull();
     expect([E.limitedCount(g.main), E.clipOver(g, top, clip)]).toEqual([24, 6]);
-    expect(E.paste(g, top, clip, 0, 8)).toBe('limit');
+    expect(E.paste(g, top, clip, 8, 0)).toBe('limit');
   });
   it('구역마다 따로 센다. 구역 복사 · 판 전체 복사는 한도와 상관없다. 썸네일 채움은 한도 대비', () => {
     const g = SCENARIOS.zone2.make();
     expect([E.deviceLimit(g, top), E.deviceLimit(g, inside(4)), E.limitedCount(E.gridAt(g, inside(4)))]).toEqual([Infinity, 24, 24]);
-    expect(E.place(g, inside(4), 100, { kind: 'gen_up', rot: 0 })).toBe('limit');
+    expect(E.place(g, inside(4), 14, { kind: 'gen_up', rot: 0 })).toBe('limit');
     expect(E.place(g, inside(0), 0, { kind: 'gen_up', rot: 0 })).toBeNull();
     expect(E.fillZones(g, top, 4)).toBe(8);
     for (let i = 0; i < 9; i++) expect(E.limitedCount(E.gridAt(g, inside(i)))).toBe(24);
     expect([fillLevel(hydrogenZone(4, 4), 24), fillLevel(hydrogenZone(2, 2), 24), fillLevel(hydrogenZone(1), 24), fillLevel(hydrogenZone(4, 4), 64)]).toEqual([3, 2, 1, 2]);
+  });
+});
+
+describe('관 (PRD 5.4)', () => {
+  const top = E.mainPlace();
+  /** 16 × 16 빈 판에 자동 장치 몇 개 */
+  const board = () => makeGame({ levels: levelsFor('expand_1', 'assembler', 'storage', 'click_boost', 'recipe_hydrogen'), energy: 1e6 });
+  const at = (x: number, y: number) => y * 16 + x;
+  it('잇면 자동 경로로 관을 깐다. 관 칸에는 장치를 놓을 수 없고, 관은 장치 한도에 세지 않는다', () => {
+    const g = board();
+    E.place(g, top, at(1, 1), { kind: 'gen_up', rot: 0 }); E.place(g, top, at(6, 1), { kind: 'storage', rot: 0 });
+    expect(E.connect(g, top, at(1, 1), at(6, 1))).toBeNull();
+    expect(g.main.wires[0].path).toEqual([at(2, 1), at(3, 1), at(4, 1), at(5, 1)]);
+    expect(E.place(g, top, at(3, 1), { kind: 'gen_up', rot: 0 })).toBe('occupied');
+    expect(E.limitedCount(g.main)).toBe(1);
+    run(g, 2);
+    expect(g.rt[at(6, 1)]!.store.up_quark).toBeGreaterThan(0);
+  });
+  it('맞붙은 출력과 입력은 관 칸 없이 이어진다', () => {
+    const g = board();
+    E.place(g, top, at(1, 1), { kind: 'gen_up', rot: 0 }); E.place(g, top, at(2, 1), { kind: 'storage', rot: 0 });
+    expect(E.connect(g, top, at(1, 1), at(2, 1))).toBeNull();
+    expect(g.main.wires[0].path).toEqual([]);
+    expect(links(g.main)).toHaveLength(1);
+  });
+  it('다른 흐름끼리는 직각으로 곧게 지날 때만 한 칸을 함께 쓴다. 꺾는 칸은 지날 수 없다', () => {
+    const g = board();
+    // 가로 관: (1, 5) → (8, 5) 보관함. 세로 관: (4, 2) → (4, 9) 보관함 (위 입력)
+    E.place(g, top, at(1, 5), { kind: 'gen_up', rot: 0 }); E.place(g, top, at(8, 5), { kind: 'storage', rot: 0 });
+    E.place(g, top, at(4, 2), { kind: 'gen_down', rot: 1 }); E.place(g, top, at(4, 9), { kind: 'storage', rot: 0, io: ['in', 'out', null, null] });
+    expect(E.connect(g, top, at(1, 5), at(8, 5))).toBeNull();
+    expect(E.connect(g, top, at(4, 2), at(4, 9))).toBeNull();
+    const cross = pipesAt(g.main, at(4, 5));
+    expect(cross).toHaveLength(2);
+    expect(pipesOf(g.main).ok.size).toBe(2);
+    // 손으로 그린 길이 교차 칸에서 꺾으면 이어지지 않는다
+    const w = { from: at(4, 2), to: at(4, 9), port: 0 };
+    expect(routePipe({ ...g.main, wires: g.main.wires.slice(0, 1) }, w, { prefix: [at(4, 3), at(4, 4), at(4, 5), at(5, 5)] })).toBeNull();
+  });
+  it('같은 흐름은 칸을 함께 쓴다: 한 출력에서 갈라지고, 한 입력으로 합쳐진다', () => {
+    const g = board();
+    E.place(g, top, at(1, 1), { kind: 'gen_up', rot: 0 });
+    for (const y of [4, 6]) E.place(g, top, at(6, y), { kind: 'storage', rot: 0 });
+    expect(E.connect(g, top, at(1, 1), at(6, 4))).toBeNull();
+    expect(E.connect(g, top, at(1, 1), at(6, 6))).toBeNull();
+    const [a, b] = g.main.wires.map((w) => w.path!);
+    expect(a[0]).toBe(at(2, 1)); expect(b[0]).toBe(at(2, 1));
+    expect(a.filter((c) => b.includes(c)).length).toBeGreaterThan(1);
+    run(g, 4);
+    for (const y of [4, 6]) expect(g.rt[at(6, y)]!.store.up_quark).toBeGreaterThan(0);
+  });
+  it('길이 없으면 잇지 않는다. 막힌 관은 흐르지 않고, 옮겨 길이 생기면 다시 흐른다', () => {
+    const g = board();
+    E.place(g, top, at(1, 1), { kind: 'gen_up', rot: 0 }); E.place(g, top, at(6, 1), { kind: 'storage', rot: 0 });
+    // 출력 앞을 막는다
+    E.place(g, top, at(2, 1), { kind: 'gen_up', rot: 0 });
+    expect(E.connect(g, top, at(1, 1), at(6, 1))).toBe(E.NO_PATH);
+    E.remove(g, top, [at(2, 1)]);
+    expect(E.connect(g, top, at(1, 1), at(6, 1))).toBeNull();
+    // 받는 장치를 판 구석으로 옮기면 다시 그린다
+    expect(E.move(g, top, at(6, 1), at(10, 10))).toBeNull();
+    expect(links(g.main)).toHaveLength(1);
+    expect(g.main.wires[0].path!.at(-1)).toBe(at(9, 10));
+    // 둘러싸서 길을 막으면 관은 경로 없이 남고 흐르지 않는다
+    const h = board();
+    E.place(h, top, at(1, 1), { kind: 'gen_up', rot: 0 }); E.place(h, top, at(3, 1), { kind: 'storage', rot: 0 });
+    E.connect(h, top, at(1, 1), at(3, 1));
+    E.place(h, top, at(5, 5), { kind: 'gen_up', rot: 0 });
+    for (const [x, y] of [[4, 4], [5, 4], [6, 4], [4, 5], [4, 6], [5, 6], [6, 6]]) E.place(h, top, at(x, y), { kind: 'storage', rot: 0 });
+    expect(E.move(h, top, at(3, 1), at(6, 5))).toBeNull();
+    expect(h.main.wires[0].path).toBeUndefined();
+    expect(links(h.main)).toHaveLength(0);
+  });
+  it('관 고치기: 고른 칸을 지나게 다시 그린다', () => {
+    const g = board();
+    E.place(g, top, at(1, 1), { kind: 'gen_up', rot: 0 }); E.place(g, top, at(6, 1), { kind: 'storage', rot: 0 });
+    E.connect(g, top, at(1, 1), at(6, 1));
+    expect(E.reroute(g, top, g.main.wires[0], at(3, 4))).toBeNull();
+    expect(g.main.wires[0].path).toContain(at(3, 4));
+    expect(links(g.main)).toHaveLength(1);
+  });
+  it('회전하면 이어진 관을 다시 그린다', () => {
+    const g = board();
+    E.place(g, top, at(1, 1), { kind: 'gen_up', rot: 0 }); E.place(g, top, at(6, 1), { kind: 'storage', rot: 0 });
+    E.connect(g, top, at(1, 1), at(6, 1));
+    E.rotate(g, top, [at(1, 1)]); // 출력이 아래로
+    expect(g.main.wires[0].path![0]).toBe(at(1, 2));
+    expect(links(g.main)).toHaveLength(1);
+  });
+  it('낱개는 관 한 칸마다 시간이 든다. 들어서는 간격(처리량)은 그대로다', () => {
+    const arrive = (far: number) => {
+      const g = makeGame({ ...SCENARIOS.generators.make(), levels: levelsFor('basic_storage'), energy: 100 });
+      g.main = { ...g.main, wires: [] };
+      const up = 18, box = 18 + far + 1;
+      E.place(g, top, box, { kind: 'manual_storage', rot: 0 });
+      expect(E.connect(g, top, up, box)).toBeNull();
+      g.rt[up]!.queue = ['up_quark'];
+      let t = 0;
+      while (!(g.rt[box]!.store.up_quark ?? 0) && t < 5) { tick(g, 0.05); t += 0.05; }
+      return t;
+    };
+    close(Math.round(arrive(1) / CELL_TIME), 2); // 관 1칸 + 1
+    close(Math.round(arrive(4) / CELL_TIME), 5);
   });
 });
 
@@ -788,7 +894,7 @@ describe('저장과 시나리오', () => {
     const t = performance.now();
     run(g, 5);
     expect((performance.now() - t) / 100).toBeLessThan(8);
-    close(g.last.fx.made.hydrogen!, 10 * 100 * (3 * 4 * 5 * 6 * 7 * 8 * 9) ** 2 * 1e40);
+    close(g.last.fx.made.hydrogen!, 8 * 100 * (3 * 4 * 5 * 6 * 7 * 8 * 9) ** 2 * 1e40);
   });
   it('ending: 태양이 완성된다', () => {
     const g = SCENARIOS.ending.make();

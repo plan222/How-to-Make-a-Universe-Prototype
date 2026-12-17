@@ -32,6 +32,8 @@ interface Drag {
   /** 떠 있는 쿼크가 있는 동안은 영역 선택을 하지 않는다. 놓친 끌기가 조립기를 고르지 않게 */
   noArea?: boolean;
 }
+/** 판이 드러나는 시간 (ms) */
+const REVEAL_MS = 1500;
 const images = new Map<string, HTMLImageElement>();
 function image(url: string) {
   let i = images.get(url);
@@ -336,6 +338,15 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
     return () => { cancelAnimationFrame(raf); r.dispose(); };
   }, [size, cell]);
 
+  /** 처음에는 판 없이 핵자 조립기와 떠다니는 쿼크만 — 광활한 우주. 수동 쿼크 생성기를 사면 판이 서서히 드러난다 (UI U4) */
+  const reveal = useRef<{ closed: boolean; at: number | null }>({ closed: false, at: null });
+  const boardFade = (now: number) => {
+    const r = reveal.current, open = !main || store.game.stage > 0 || (store.game.levels.manual_quark_generator ?? 0) > 0;
+    if (!open) { r.closed = true; r.at = null; return 0; }
+    if (r.at === null) r.at = r.closed ? now : -1e9; // 이미 산 판을 열었으면 바로 다 보인다
+    const t = Math.min(1, (now - r.at) / REVEAL_MS);
+    return t * t * (3 - 2 * t);
+  };
   /** 미리보기 경로는 판 · 선 · 겨눈 칸이 같으면 다시 찾지 않는다 */
   const routeCache = useRef<{ grid: Grid | null; map: Map<string, number[] | null> }>({ grid: null, map: new Map() });
   const previewRoute = (w: Wire, o: { via?: number; prefix?: readonly number[] } = {}) => {
@@ -466,7 +477,7 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
         g.main.cells.forEach((c, i) => { const t = c && acceptsItem(g, i, q) ? tileAt(i) : null; if (t) t.selected = glow; });
       }
     }
-    r.draw({ size, margin, time: now / 1000, grid: true, zone: store.zoneLevel, hover: hover >= 0 ? { x: hx, y: hy } : null, tiles: [...tiles, ...extra], wires, pipes, items: items.map((x) => x.tile) });
+    r.draw({ size, margin, time: now / 1000, grid: true, gridFade: boardFade(now), zone: store.zoneLevel, hover: hover >= 0 ? { x: hx, y: hy } : null, tiles: [...tiles, ...extra], wires, pipes, items: items.map((x) => x.tile) });
 
     // 글자는 위에 겹친 2D 캔버스에 쓴다
     const cv = ctx.canvas;

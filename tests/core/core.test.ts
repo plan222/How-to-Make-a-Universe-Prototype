@@ -46,7 +46,7 @@ describe('구조', () => {
   });
   it('업그레이드 수치', () => {
     const s = computeStats({ click_boost: 1, quark_queue: 4, quark_queue_v2: 2, quark_production_v1: 5, void_io_speed: 4, void_capacity: 3, quark_production: 30 });
-    expect(s).toMatchObject({ output_queue: 20, click_boost: 0.1, make_queue: 15, manual_quark_time: 0.5, carry_rate: 1, void_io_speed: 32, void_capacity: 1e6, assembly_ratio: 1 });
+    expect(s).toMatchObject({ output_queue: 20, click_boost: 0.2, make_queue: 15, manual_quark_time: 0.5, carry_rate: 1, void_io_speed: 32, void_capacity: 1e6, assembly_ratio: 1 });
     close(s.quark_production, 1e30);
   });
 });
@@ -303,16 +303,16 @@ describe('초반 시나리오 (PRD 10.1)', () => {
     expect(startMaking(g, 18)).toBe(false);
     expect(nodeState(g, 'basic_storage')).toBe('ready');
   });
-  it('클릭 강화: 1레벨은 0.1초씩, 0.1초에 한 번만', () => {
+  it('클릭 강화: 1레벨은 0.2초씩, 0.1초에 한 번만', () => {
     const g = makeGame({ ...SCENARIOS.generators.make(), levels: levelsFor('basic_storage') });
     startMaking(g, 18);
     expect(boost(g, 18)).toBe(false);
     g.energy = 10; buyNode(g, 'click_boost');
     expect([boost(g, 18), boost(g, 18)]).toEqual([true, false]);
-    expect(g.rt[18]!.making).toBeCloseTo(0.1);
+    expect(g.rt[18]!.making).toBeCloseTo(0.2);
     tick(g, 0.1);
     expect(boost(g, 18)).toBe(true);
-    expect(g.rt[18]!.making).toBeCloseTo(0.3);
+    expect(g.rt[18]!.making).toBeCloseTo(0.5);
     g.clickWait = 0;
     expect(boost(g, ASM)).toBe(false);
   });
@@ -356,9 +356,9 @@ describe('초반 시나리오 (PRD 10.1)', () => {
     expect((g.rt[45]!.store.proton ?? 0) + (g.rt[45]!.store.neutron ?? 0)).toBeGreaterThan(5);
     expect(total).toBeLessThanOrEqual(1000.001);
   });
-  it('클릭 강화는 0.1초에서 5레벨에 0.5초', () => {
-    expect(computeStats({ click_boost: 1 }).click_boost).toBeCloseTo(0.1);
-    expect(computeStats({ click_boost: 5 }).click_boost).toBeCloseTo(0.5);
+  it('클릭 강화는 레벨당 0.2초, 5레벨에 1초', () => {
+    expect(computeStats({ click_boost: 1 }).click_boost).toBeCloseTo(0.2);
+    expect(computeStats({ click_boost: 5 }).click_boost).toBeCloseTo(1);
   });
   it('에너지 증가: 생산물마다 따로, 레벨당 +100% 최대 ×5', () => {
     const s = computeStats({ energy_nucleon: 4, energy_hydrogen: 1 });

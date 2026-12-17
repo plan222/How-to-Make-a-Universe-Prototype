@@ -459,11 +459,11 @@
         {
           "type": "add",
           "target": "click_boost",
-          "value": 0.1,
+          "value": 0.2,
           "perLevel": true
         }
       ],
-      "description": "일하는 수동 생성기 · 조립기를 누르면 그만큼 빨리 끝난다. 레벨당 {value1}초, 최대 0.5초",
+      "description": "일하는 수동 생성기 · 조립기를 누르면 그만큼 빨리 끝난다. 레벨당 {value1}초, 최대 1초",
       "designNote": "0.1초에 한 번까지만 발동한다",
       "tags": [
         "초반"

@@ -293,7 +293,7 @@ void main() { vUv = corner * 0.5 + 0.5; gl_Position = vec4(corner, 0.0, 1.0); }`
 // 구역 화면(uZone)에서는 빈 구역이 점선 테두리만 보이고 경계가 굵다 (UI U5.3 · U5.6)
 export const GRID_FS = `#version 300 es
 precision highp float;
-in vec2 vUv; uniform vec2 uView; uniform float uSize, uMargin, uTime, uZone; uniform vec4 uHover; out vec4 outColor;
+in vec2 vUv; uniform vec2 uView; uniform float uSize, uMargin, uTime, uZone, uFade; uniform vec4 uHover; out vec4 outColor;
 float sdRoundBox(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
 void main() {
   vec2 p = vec2(vUv.x, 1.0 - vUv.y) * uView - uMargin;
@@ -315,7 +315,8 @@ void main() {
   float fw = uZone > 0.5 ? 0.016 : 0.008;
   float fr = 1.0 - smoothstep(fw, fw + w * 1.5, abs(box));
   col += vec3(0.2, 0.32, 0.62) * (fr * 0.8 + exp(-abs(box) * 14.0) * 0.08); a = max(a, max(fr, exp(-abs(box) * 14.0) * 0.1));
-  outColor = vec4(col, a);
+  // 판이 드러나는 정도 (처음에는 판 없이 광활한 우주)
+  outColor = vec4(col, a) * uFade;
 }`;
 
 export const BRIGHT_FS = `#version 300 es

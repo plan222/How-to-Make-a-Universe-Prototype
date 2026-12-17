@@ -8,7 +8,7 @@ import { DISCOVERIES, discoveryLines, recipeLine } from '../../src/core/discover
 import { RESULT, ioOf, links, midIndex, portPoint, price, supplyId, type Design, type Device } from '../../src/core/design';
 import { CELESTIALS, celNeed } from '../../src/core/celestial';
 import { fmt } from '../../src/core/format';
-import { START_CELL, acceptsItem, autoTap, celBlock, celEta, celGauges, handPickHint, boost, buyNode, canRecipe, catchSky, findCel, giveItem, have, nextGoal, makeTime, pending, dropLoose, emptyStore, makeGame, newGame, nodeState, refresh, startMaking, statsOf, storeTotal, surgeOf, tick, type Game } from '../../src/core/game';
+import { START_CELL, acceptsItem, autoTap, celBlock, celEta, celGauges, celSplit, handPickHint, boost, buyNode, canRecipe, catchSky, findCel, giveItem, have, nextGoal, makeTime, pending, dropLoose, emptyStore, makeGame, newGame, nodeState, refresh, startMaking, statsOf, storeTotal, surgeOf, tick, type Game } from '../../src/core/game';
 import * as E from '../../src/core/edit';
 import { deserialize, serialize } from '../../src/core/save';
 import { share } from '../../src/core/solver';
@@ -911,6 +911,15 @@ describe('천체 목표와 핵자 고르기 (플레이 다듬기)', () => {
     expect(handPickHint(g)).toBeNull(); // 이미 골랐다
     const h = makeGame({ ...SCENARIOS.connect.make(), cel: { k: 1, got: {} } });
     expect(handPickHint(h)).toBe('proton'); // 첫 빛: 수소 = 양성자 + 전자
+  });
+  it('천체 조립기로 보내는 장치가 보관함에도 이어져 있으면 나뉜다고 알린다. 보관함 선을 끊으면 사라진다', () => {
+    const g = makeGame({ ...SCENARIOS.generators.make(), levels: levelsFor('celestial_assembler', 'quark_queue:1'), energy: 100 });
+    E.place(g, top, 29, E.celDevice(g)!); E.connect(g, top, START_CELL, 29);
+    expect(celSplit(g)).toBe(false);
+    E.place(g, top, 45, { kind: 'manual_storage', rot: 0 }); E.connect(g, top, START_CELL, 45);
+    expect(celSplit(g)).toBe(true);
+    E.disconnect(g, top, g.main.wires.find((w) => w.to === 45)!);
+    expect(celSplit(g)).toBe(false);
   });
   it('막힌 까닭: 조합법을 안 열었으면 그 노드, 열었지만 만드는 곳이 없으면 none, 만들지만 안 들어오면 idle', () => {
     const g = makeGame({ ...SCENARIOS.connect.make(), levels: levelsFor('celestial_assembler', 'quark_queue:1'), cel: { k: 1, got: {} } });

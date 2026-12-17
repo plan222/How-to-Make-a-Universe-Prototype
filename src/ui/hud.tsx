@@ -5,7 +5,7 @@ import { price, type Device } from '../core/design';
 import * as E from '../core/edit';
 import { fmtPct, fmtTime } from '../core/format';
 import { eul, recipeLine } from '../core/discoveries';
-import { celBlock, celEta, celGauges, cometMult, handPickHint, nodeState, discardVoid, findCel, have, income, madeRate, nextGoal, owned, voidTotal, type Game } from '../core/game';
+import { celBlock, celEta, celGauges, celSplit, cometMult, handPickHint, nodeState, discardVoid, findCel, have, income, madeRate, nextGoal, owned, voidTotal, type Game } from '../core/game';
 import { CELESTIALS, CEL_COUNT, SUN, sizeText } from '../core/celestial';
 import { CelIcon, goCel, placeHint } from './Celestial';
 import { NODE, kindUnlocked, levelOf, nextCost } from '../core/tree';
@@ -33,11 +33,13 @@ function celWait(s: Store, g: Game): string {
   const ga = (w: string) => (eul(w) === '을' ? '이' : '가');
   // 핵자 하나만 남았는데 핵자 조립기가 자동이면 고르라고 덧붙인다
   const hint = manual ? handPickHint(g) : null, pick = hint ? `핵자 조립기를 ${RES_NAME[hint]}${eul(RES_NAME[hint]) === '을' ? '으로' : '로'}` : '';
+  // 천체 조립기로 보내는 장치가 보관함에도 이어져 있으면 출력이 나뉜다
+  const split = celSplit(g) ? '보관함으로도 나뉜다 — 천체 조립기만 잇기' : '';
   const join = (...xs: string[]) => xs.filter(Boolean).join(' · ');
   if (Number.isFinite(eta)) {
     // 손으로 모으는 구간: 30분이 넘으면 자동화를 권하고, 1시간이 넘으면 시간은 감춘다 (평균이 흔들린다)
     const long = manual && eta > 1800 ? '손으로는 오래 걸린다 — 자동 생성기 · 공간 확장' : '';
-    return join(manual && eta > 3600 ? '' : `남은 약 ${fmtTime(eta)}`, long, pick);
+    return join(manual && eta > 3600 ? '' : `남은 약 ${fmtTime(eta)}`, split, long, pick);
   }
   const b = celBlock(g);
   if (!b) return '재료가 들어오지 않는다';
@@ -46,7 +48,7 @@ function celWait(s: Store, g: Game): string {
   if (b.why === 'none') return `${name}${eul(name)} 만드는 곳이 없다 — ${recipeLine(b.res)}`;
   // 어딘가에서 만들지만 들어오지 않는다: 천체 조립기에 이은 선이 없으면 잇기, 이었으면 손으로 모으는 중
   const linked = at.path.length > 0 || g.main.wires.some((w) => w.to === at.cell);
-  return join(`${name}${ga(name)} 들어오지 않는다${!linked ? ' — 천체 조립기에 잇기' : manual ? ' — 생성기를 눌러 모으기' : ''}`, pick);
+  return join(`${name}${ga(name)} 들어오지 않는다${!linked ? ' — 천체 조립기에 잇기' : manual ? ' — 생성기를 눌러 모으기' : ''}`, split, pick);
 }
 /** 천체가 목표일 때도 놓치지 않게: 지금 살 수 있는 큰 해금 하나 (공간 확장 · 자동 장치 · 장치 한도) */
 function bigBuy(g: Game): string | null {

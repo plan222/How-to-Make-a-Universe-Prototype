@@ -242,8 +242,8 @@ const LIST: Record<string, { text: string; make: () => Game }> = {
   bigbang: {
     text: '빅뱅 3분: 천체 조립기를 열고 8 × 8 판에 설계도를 놓았다 (양성자 40%)', make: () => {
       const h = handBoard(), cells = h.main.cells.slice(), n = stageSize(0);
-      cells[BIG_CEL] = { kind: 'celestial', rot: 0 }; cells[xy(n, 4, 2)] = { kind: 'manual_storage', rot: 0 };
-      const rt = h.rt.slice(); rt[BIG_CEL] = newRuntime(); rt[xy(n, 4, 2)] = newRuntime(true);
+      cells[BIG_CEL] = { kind: 'celestial', rot: 0 }; cells[xy(n, 6, 3)] = { kind: 'manual_storage', rot: 0 };
+      const rt = h.rt.slice(); rt[BIG_CEL] = newRuntime(); rt[xy(n, 6, 3)] = newRuntime(true);
       return makeGame({ main: { ...h.main, cells, wires: [...h.main.wires, { from: START_CELL, to: BIG_CEL, port: 0, path: [xy(n, 4, 3)] }] }, rt, energy: 40, levels: levelsFor('celestial_assembler', GUIDE_DONE), registered: ['proton', 'neutron'], cel: { k: 0, got: { proton: 28, neutron: 2 } } });
     },
   },

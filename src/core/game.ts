@@ -681,6 +681,13 @@ export function celBlock(g: Game): { res: Res; why: 'locked' | 'none' | 'idle'; 
   if (none) return { res: none, why: 'none' };
   return stuck.length ? { res: stuck[0], why: 'idle' } : null;
 }
+/** 천체 조립기로 재료를 보내는 장치가 보관함에도 이어져 출력이 나뉘는가 (판 전체에 놓인 천체 조립기만). 낱개는 n 등분이라 천체 쪽이 그만큼 느려진다 */
+export function celSplit(g: Game): boolean {
+  const at = findCel(g);
+  if (!at || at.path.length || g.cel.k >= CEL_COUNT) return false;
+  const ls = g.last.links, from = new Set(ls.filter((l) => l.to === at.cell).map((l) => l.from));
+  return ls.some((l) => from.has(l.from) && l.to !== at.cell && l.to >= 0 && isStore(g.main.cells[l.to]));
+}
 /** 지금 천체에 남은 재료가 핵자 하나만 필요로 하면 그것. 핵자 조립기가 자동이면 고르라고 알린다 (양성자만 드는 수소 등) */
 export function handPickHint(g: Game): 'proton' | 'neutron' | null {
   const needs = (r: Res, n: Res): boolean => r === n || Object.keys(RECIPES[r] ?? {}).some((k) => k !== r && needs(k as Res, n));

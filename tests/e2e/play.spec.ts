@@ -548,6 +548,10 @@ test('천체가 목표여도 살 수 있는 큰 해금을 알리고, 핵자 하�
   const chip = page.getByTestId('buy-chip');
   await expect(chip).toContainText('공간 확장 1 살 수 있음');
   await expect(page.getByTestId('cel-wait')).toContainText('핵자 조립기를 양성자로');
+  // 핵자 조립기 출력이 보관함에도 가면 나뉜다고 알린다
+  await menu(page, 3.9, 3.1); await page.getByTestId('popup').getByRole('button', { name: '출력 연결하기' }).click(); await click(page, 6.5, 3.5);
+  expect(await game(page, (g) => g.main.wires.some((w: any) => w.from === 27 && w.to === 30 && w.path))).toBe(true);
+  await expect(page.getByTestId('cel-wait')).toContainText('보관함으로도 나뉜다 — 천체 조립기만 잇기');
   await chip.click();
   await expect(page.locator('[data-node=expand_1]')).toHaveClass(/pulse/);
 });

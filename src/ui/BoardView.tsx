@@ -593,7 +593,8 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
         ctx.globalAlpha = 1 - t * t;
         // 칸 크기와 상관없이 같은 픽셀 크기 (구역 화면은 칸이 크다)
         if (f.cell < 0) text(f.text, size / 2, -Math.min(margin, 34 / cell) / 2, 20 / cell, f.color); // 판 테두리 바로 위라 떠오르지 않고 흐려지기만 한다
-        else text(f.text, (f.cell % size) + 0.5, Math.floor(f.cell / size) + 0.32 - t * 0.35, Math.min(0.24, 22 / cell), f.color);
+        // 클릭 강화 글자는 칸 위쪽 테두리의 대기 배지(진행 막대 · ×N)와 겹치지 않게 그 위에서 시작한다
+        else text(f.text, (f.cell % size) + 0.5, Math.floor(f.cell / size) + (f.above ? -0.16 - 18 / cell : 0.32) - t * 0.35, Math.min(0.24, 22 / cell), f.color);
         ctx.globalAlpha = 1;
       }
     }

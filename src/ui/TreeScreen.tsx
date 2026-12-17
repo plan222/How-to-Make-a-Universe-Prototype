@@ -50,7 +50,11 @@ export function TreeScreen() {
     const el = box.current!, ids = ready();
     // 처음에는 지금 살 수 있는 쪽이 보이게 연다
     const fit = (list: string[]) => { const xs = list.map((id) => xy(id).x); if (xs.length) el.scrollLeft = Math.min(...xs.filter((x) => x >= Math.max(...xs) - 900)) - 300; };
-    if (!last) fit(ids);
+    if (s.treeFocus) {
+      // 천체 목표에서 왔으면 그 노드가 보이게 연다
+      const q = xy(s.treeFocus);
+      el.scrollLeft = q.x - el.clientWidth / 2 + W / 2; el.scrollTop = q.y - el.clientHeight / 2 + H / 2;
+    } else if (!last) fit(ids);
     else {
       el.scrollLeft = last.l; el.scrollTop = last.t;
       // 새로 살 수 있게 된 노드가 화면 밖에 있을 때만 다시 맞춘다
@@ -62,7 +66,7 @@ export function TreeScreen() {
     const keep = () => { at = { l: el.scrollLeft, t: el.scrollTop }; };
     el.addEventListener('scroll', keep);
     // 닫을 때 그때 살 수 있던 노드까지 적어 둔다. 열어 둔 채 산 노드의 다음 노드는 이미 본 것이다
-    return () => { el.removeEventListener('scroll', keep); last = { ...at, open: new Set(ready()) }; };
+    return () => { el.removeEventListener('scroll', keep); last = { ...at, open: new Set(ready()) }; s.treeFocus = null; };
   }, []);
   const buy = (id: string, many: boolean) => {
     let n = 0;

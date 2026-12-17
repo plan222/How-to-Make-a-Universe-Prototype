@@ -4,7 +4,8 @@ import { starPercent } from '../core/analysis';
 import { price, type Device } from '../core/design';
 import * as E from '../core/edit';
 import { fmtPct, fmtTime } from '../core/format';
-import { celEta, celGauges, cometMult, discardVoid, findCel, have, income, madeRate, nextGoal, owned, voidTotal, type Game } from '../core/game';
+import { eul, recipeLine } from '../core/discoveries';
+import { celBlock, celEta, celGauges, cometMult, discardVoid, findCel, have, income, madeRate, nextGoal, owned, voidTotal, type Game } from '../core/game';
 import { CELESTIALS, CEL_COUNT, SUN, sizeText } from '../core/celestial';
 import { CelIcon, goCel, placeHint } from './Celestial';
 import { NODE, kindUnlocked, levelOf, nextCost } from '../core/tree';
@@ -20,17 +21,31 @@ export function GuideBar() {
     : s.mode?.kind === 'move' ? (s.mode.cells ? '옮길 자리를 누르기 · 장치들이 함께 옮겨진다 · Esc 취소' : '옮길 빈 칸을 누르기 · Esc 취소') : guide(s)?.text;
   return t && s.screen !== 'elements' && s.screen !== 'ending' ? <div class="guide" data-testid="guide" key={t.split('—')[0]}>{t}</div> : null;
 }
-export const pulse = (s: Store, key: string) => (guide(s)?.ui?.includes(key) ? 'pulse' : '');
+export const pulse = (s: Store, key: string) => (guide(s)?.ui?.includes(key) || s.treeFocus === key ? 'pulse' : '');
 
 /** 다음 목표가 지금 천체일 때 (UI 11.2): 아이콘 · 이름 · 재료마다 막대와 % · 남은 시간 */
+/** 천체 목표의 남은 시간 줄. 막혔으면 왜 막혔는지 (PRD 11, UI 11.2) */
+function celWait(s: Store, g: Game): string {
+  if (!findCel(g)) return '설계도를 놓으세요';
+  const eta = celEta(g), manual = !s.has('auto_generators');
+  if (eta === 0) return '곧 완성';
+  // 손으로 모으는 구간은 평균이 흔들려 1시간이 넘게 나오면 감춘다 (B61 과 같게)
+  if (Number.isFinite(eta)) return manual && eta > 3600 ? '생성기를 눌러 모으기' : `남은 약 ${fmtTime(eta)}`;
+  const b = celBlock(g);
+  if (!b) return '재료가 들어오지 않는다';
+  const name = RES_NAME[b.res];
+  if (b.why === 'locked') return `${name} 필요 — ‘${NODE[b.node!].name}’ 해금`;
+  if (b.why === 'none') return `${name}${eul(name)} 만드는 곳이 없다 — ${recipeLine(b.res)}`;
+  return manual ? '생성기를 눌러 모으기' : `${name}${eul(name) === '을' ? '이' : '가'} 들어오지 않는다 — 천체 조립기에 잇기`;
+}
 function CelGoal({ g }: { g: Game }) {
-  const k = g.cel.k, placed = !!findCel(g), eta = celEta(g);
+  const s = useStore(), k = g.cel.k;
   return (
     <>
       <CelIcon k={k} size={30} />
       <b>{CELESTIALS[k].name}</b>
       <span class="mats">{celGauges(g).map((x) => <span key={x.res} title={RES_NAME[x.res]}><ResIcon res={x.res} size={14} /><i class="mini"><i style={{ width: `${Math.min(100, (x.got / x.need) * 100)}%` }} /></i>{fmtPct(x.got / x.need)}</span>)}</span>
-      <span class="wait">{!placed ? '설계도를 놓으세요' : eta === 0 ? '곧 완성' : Number.isFinite(eta) ? `남은 약 ${fmtTime(eta)}` : '재료가 들어오지 않는다'}</span>
+      <span class="wait" data-testid="cel-wait">{celWait(s, g)}</span>
     </>
   );
 }
@@ -50,7 +65,7 @@ export function TopBar() {
       <div class="stat energy" data-testid="energy"><ResIcon res="energy" size={30} /><div><b>{num(g.energy)}</b><small>+{num(rate)}/초</small></div></div>
       {s.has('auto_generators') && <Reveal from="top" class="stat"><ResIcon res="hydrogen" size={30} /><div><b>{num(madeRate(g, 'hydrogen'))}/초</b><small>수소</small></div></Reveal>}
       {s.stage >= 2 && <Reveal from="top" class="stat where"><Where /></Reveal>}
-      <button class={`goal ${cel ? 'cel' : ''} ${!cel && cost?.every((c) => have(g, c.res) >= c.amount) && goal ? 'ready' : ''}`} data-testid="goal" onClick={() => { s.screen = cel ? 'cel' : 'tree'; s.celPick = null; s.notify(); }}>
+      <button class={`goal ${cel ? 'cel' : ''} ${!cel && cost?.every((c) => have(g, c.res) >= c.amount) && goal ? 'ready' : ''}`} data-testid="goal" onClick={() => { const b = cel && findCel(g) ? celBlock(g) : null; if (b?.why === 'locked') { s.screen = 'tree'; s.treeFocus = b.node!; } else s.screen = cel ? 'cel' : 'tree'; s.celPick = null; s.notify(); }}>
         <small>{g.pinned ? '고정한 목표' : '다음 목표'}</small>
         {cel ? <CelGoal g={g} /> : goal && cost ? <><b>{NODE[goal].name}{NODE[goal].maxLevel > 1 ? ` Lv.${levelOf(g.levels, goal) + 1}` : ''}</b><Cost list={cost.map((c) => ({ ...c, have: have(g, c.res) }))} /><span class="wait">{waitText}</span></> : <b>모두 해금했다</b>}
         {boost && <span class="comet-pill" data-testid="comet-boost">혜성 가속 ×{cometMult(g)} · {Math.ceil(g.sky.boost)}초 남음<i style={{ width: `${(g.sky.boost / g.stats.comet_time) * 100}%` }} /></span>}

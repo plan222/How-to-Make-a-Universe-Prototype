@@ -8,7 +8,7 @@ import { DISCOVERIES, discoveryLines, recipeLine } from '../../src/core/discover
 import { RESULT, ioOf, links, midIndex, portPoint, price, supplyId, type Design, type Device } from '../../src/core/design';
 import { CELESTIALS, celNeed } from '../../src/core/celestial';
 import { fmt } from '../../src/core/format';
-import { START_CELL, acceptsItem, autoTap, boost, buyNode, canRecipe, catchSky, findCel, giveItem, have, nextGoal, makeTime, pending, dropLoose, emptyStore, makeGame, newGame, nodeState, refresh, startMaking, statsOf, storeTotal, surgeOf, tick, type Game } from '../../src/core/game';
+import { START_CELL, acceptsItem, autoTap, celBlock, celEta, celGauges, boost, buyNode, canRecipe, catchSky, findCel, giveItem, have, nextGoal, makeTime, pending, dropLoose, emptyStore, makeGame, newGame, nodeState, refresh, startMaking, statsOf, storeTotal, surgeOf, tick, type Game } from '../../src/core/game';
 import * as E from '../../src/core/edit';
 import { deserialize, serialize } from '../../src/core/save';
 import { share } from '../../src/core/solver';
@@ -16,7 +16,7 @@ import { NODE, NODES, computeStats, nextCost, validateTree, type TreeData } from
 import { fillLevel, route } from '../../src/ui/scene';
 import { guide } from '../../src/ui/guide';
 import type { Store } from '../../src/app/store';
-import { AUTO, Builder, SCENARIOS, hydrogenZone, levelsFor, stack, zone } from '../../src/app/scenarios';
+import { AUTO, BIG_CEL, Builder, SCENARIOS, hydrogenZone, levelsFor, stack, zone } from '../../src/app/scenarios';
 
 const env = (s: Partial<Stats> = {}): Env => ({ ...BASE_STATS, voidFull: false, celWants: [], ...s });
 const run = (g: Game, sec: number, dt = 0.05) => { for (let t = 0; t < sec - 1e-9; t += dt) tick(g, dt); };
@@ -876,6 +876,44 @@ describe('관 (PRD 5.4)', () => {
     };
     close(Math.round(arrive(1) / CELL_TIME), 2); // 관 1칸 + 1
     close(Math.round(arrive(4) / CELL_TIME), 5);
+  });
+});
+
+describe('천체 목표와 핵자 고르기 (플레이 다듬기)', () => {
+  const top = E.mainPlace();
+  it('빅뱅 3분: 낱개로 넣은 재료도 유입 속도에 들어가 남은 시간이 나온다', () => {
+    const g = SCENARIOS.bigbang.make();
+    g.main = { ...g.main, wires: g.main.wires.filter((w) => w.to !== BIG_CEL) };
+    refresh(g);
+    expect(celEta(g)).toBe(Infinity);
+    for (let k = 0; k < 10; k++) { giveItem(g, BIG_CEL, 'proton'); giveItem(g, BIG_CEL, 'neutron'); tick(g, 0.5); }
+    const eta = celEta(g);
+    expect(Number.isFinite(eta)).toBe(true);
+    expect(celGauges(g).every((x) => x.rate > 0)).toBe(true);
+  });
+  it('막힌 까닭: 조합법을 안 열었으면 그 노드, 열었지만 만드는 곳이 없으면 none, 만들지만 안 들어오면 idle', () => {
+    const g = makeGame({ ...SCENARIOS.connect.make(), levels: levelsFor('celestial_assembler', 'quark_queue:1'), cel: { k: 1, got: {} } });
+    expect(celBlock(g)).toEqual({ res: 'hydrogen', why: 'locked', node: 'recipe_hydrogen' });
+    g.levels = levelsFor('celestial_assembler', 'recipe_hydrogen'); refresh(g);
+    expect(celBlock(g)).toEqual({ res: 'hydrogen', why: 'none' });
+    g.rt[27]!.queue.push('hydrogen');
+    expect(celBlock(g)?.why).toBe('idle');
+  });
+  it('핵자 조립기에서 만들 것을 고르면 그 조합법의 재료만 받고, 남는 쿼크는 생성기에서 기다린다', () => {
+    const made = (pick: 'proton' | 'neutron' | null) => {
+      const g = makeGame({ ...SCENARIOS.generators.make(), levels: levelsFor('basic_storage') });
+      E.setHandPick(g, top, START_CELL, pick);
+      g.rt[18]!.queue = Array(6).fill('up_quark'); g.rt[34]!.queue = Array(6).fill('down_quark');
+      run(g, 20);
+      return { out: g.rt[START_CELL]!.queue, up: g.rt[18]!.queue.length, down: g.rt[34]!.queue.length };
+    };
+    const p = made('proton');
+    expect(new Set(p.out)).toEqual(new Set(['proton']));
+    expect(p.out).toHaveLength(3); expect(p.up).toBe(0); expect(p.down).toBeGreaterThan(0);
+    const n = made('neutron');
+    expect(new Set(n.out)).toEqual(new Set(['neutron']));
+    expect(n.out).toHaveLength(3); expect(n.down).toBe(0); expect(n.up).toBeGreaterThan(0);
+    expect(made(null).out).toHaveLength(4); // 자동은 오는 대로 섞어 만든다
   });
 });
 

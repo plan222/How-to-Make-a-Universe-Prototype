@@ -6,7 +6,7 @@ import {
   type Design, type Device, type Grid, type Io, type Wire,
 } from './design';
 import { CEL_COUNT, celNeed, celSpan, celViewTier } from './celestial';
-import { canRecipe, celBlocked, envOf, findCel, newRuntime, refresh, storeBlocked, type Game } from './game';
+import { canRecipe, celBlocked, envOf, findCel, newRuntime, refresh, repackSlots, storeBlocked, type Game } from './game';
 import { canDemolish, kindUnlocked } from './tree';
 import { isPipeGrid, pipesOf, routePipe, sameWire } from './pipe';
 
@@ -222,6 +222,16 @@ export function modify(g: Game, p: Place, i: number, change: Partial<Pick<Device
   cells[i] = { ...d, ...change };
   if (isMain(p) && change.recipe) g.rt[i]!.buf = {};
   put(g, p, { ...grid, cells });
+}
+/** 핵자 조립기가 만들 것: 양성자 · 중성자 중 하나로 고정하거나, 없으면 자동(재료가 오는 대로) (PRD 10.1) */
+export function setHandPick(g: Game, p: Place, i: number, pick: Res | null) {
+  const grid = gridAt(g, p), d = grid.cells[i];
+  if (!d || d.kind !== 'manual_assembler') return;
+  const cells = grid.cells.slice();
+  const { recipe: _, ...rest } = d;
+  cells[i] = pick ? { ...rest, recipe: pick } : rest;
+  put(g, p, { ...grid, cells });
+  if (isMain(p)) repackSlots(g, i);
 }
 /** 구역 · 천체 조립기는 돌지 않는다 (PRD 6.2). 보관함은 네 변 포트가 함께 돌고, 이어진 선도 따라간다 */
 export const rotate = (g: Game, p: Place, list: number[]) => {

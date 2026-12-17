@@ -50,7 +50,11 @@ export function Popup({ x, y, cell }: { x: number; y: number; cell: number }) {
         <div class="io" data-testid="stock">대기 {rt.stock.length ? [...new Set(rt.stock)].map((r) => <span key={r}><ResIcon res={r} size={17} />{rt.stock.filter((x) => x === r).length} / {ASSEMBLER_STOCK}</span>) : <span>없음</span>}</div>
         <p>쌓임 {rt.queue.length} / {g.stats.output_queue}{rt.slots.length > 0 && s.showPalette && <button class="link" onClick={set(() => emptySlots(g, i))}>재료 비우기</button>}</p>
         {full && <p class="note">가득 쌓여 멈췄다. 출력을 보관함에 잇는다</p>}
-        <p class="note">양성자 u u d · 중성자 u d d{recipeUnlocked(g.levels, 'hydrogen') ? ' · 수소 p e' : ''}</p>
+        {/* 만들 것 고르기: 자동은 재료가 오는 대로, 고르면 그 조합법의 재료만 받는다 */}
+        <div class="pick" data-testid="hand-pick">{([null, 'proton', 'neutron'] as const).map((r) => (
+          <button key={r ?? 'auto'} class={(d.recipe ?? null) === r ? 'on' : ''} data-pick={r ?? 'auto'} onClick={set(() => E.setHandPick(g, p, i, r))}>
+            {r ? <><ResIcon res={r} size={16} />{RES_NAME[r]}</> : '자동'}</button>))}</div>
+        <p class="note">{d.recipe ? `${RES_NAME[d.recipe]}만 만든다 · 남는 쿼크는 기다린다` : `양성자 u u d · 중성자 u d d${recipeUnlocked(g.levels, 'hydrogen') ? ' · 수소 p e' : ''}`}</p>
       </>}
       {rt && d.kind === 'manual_storage' && <p>담김 {num(storeTotal(rt))} / {BASIC_STORAGE_CAP}</p>}
       {isStore(d) && <StorePorts i={i} d={d} />}

@@ -19,7 +19,8 @@ export interface Dialog {
   onCancel?: () => void;
 }
 export interface Toast { id: number; text: string; kind: 'info' | 'warn' }
-export interface Float { cell: number; text: string; born: number; color: string }
+/** 떠오르는 글자. above 면 칸 위쪽 대기 배지보다 위에서 떠오른다 (클릭 강화) */
+export interface Float { cell: number; text: string; born: number; color: string; above?: boolean }
 export interface Settings { notation: Notation; showWires: boolean }
 
 const SAVE_KEY = 'how-to-make-a-universe';
@@ -150,7 +151,7 @@ export class Store {
       if (e.type === 'unlock') { const n = NODE[e.node], l = levelOf(this.game.levels, e.node); this.toast(`해금: ${n.name}${n.maxLevel > 1 ? ` Lv.${l}` : ''}`); }
       else if (e.type === 'register') { if (isMade(e.res)) this.showFound(e.res); }
       else if (e.type === 'made') { if (e.energy > 0) this.floats.push({ cell: e.cell, text: `+${e.energy}`, born: performance.now(), color: '#ffd84a' }); }
-      else if (e.type === 'boost') this.floats.push({ cell: e.cell, text: `−${Math.round(e.amount * 100) / 100}초`, born: performance.now(), color: '#9fd0ff' });
+      else if (e.type === 'boost') this.floats.push({ cell: e.cell, text: `−${Math.round(e.amount * 100) / 100}초`, born: performance.now(), color: '#9fd0ff', above: true });
       else if (e.type === 'surge') this.floats.push({ cell: e.cell, text: `×${e.mult} · ${e.seconds}초`, born: performance.now(), color: '#ffc861' });
       else if (e.type === 'voidFull') this.toast('공허주머니가 가득 찼다', 'warn');
       else if (e.type === 'expand') this.expanded(e.stage);
@@ -207,6 +208,8 @@ export class Store {
   get locked() { return performance.now() - this.expandAt < EXPAND_LOCK; }
   /** 단을 오르내릴 때의 0.3초 전환: 들어가면 누른 구역에서 커지고, 나오면 그 구역으로 줄어든다. side 는 옆으로 밀린다 (UI U5.6) */
   zoom: { kind: 'in' | 'out' | 'side'; x: number; y: number; n: number } | null = null;
+  /** 해금 트리를 이 노드에 맞춰 강조한 채 연다 (천체 목표가 막힌 조합법을 누를 때) */
+  treeFocus: string | null = null;
   private go(view: number[], zoom: Store['zoom'] = null) {
     this.zoom = zoom ? { ...zoom, n: (this.zoom?.n ?? 0) + 1 } : null;
     this.view = view; this.sel = []; this.mode = null; this.pasting = false; this.hoverCell = -1;

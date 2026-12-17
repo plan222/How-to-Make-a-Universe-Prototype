@@ -516,3 +516,26 @@ test('관: 끌면 지나는 칸을 따라 그리고 끝은 자동으로 잇는�
   expect(await path()).toEqual([at(10, 9), at(11, 9), at(12, 9)]);
 });
 const at_ = (page: Page, x: number, y: number) => at(page, x, y);
+
+test('천체 목표가 막힌 까닭을 말하고 누르면 그 노드로 트리를 연다. 핵자 조립기에서 만들 것을 고른다', async ({ page }) => {
+  await open(page, 'bigbang');
+  // 핵자 조립기 팝업: 자동 · 양성자 · 중성자
+  await menu(page, 3.9, 3.1);
+  const pick = page.getByTestId('hand-pick');
+  await expect(pick.locator('[data-pick=auto]')).toHaveClass(/on/);
+  await pick.locator('[data-pick=proton]').click();
+  expect(await game(page, (g) => g.main.cells[27].recipe)).toBe('proton');
+  await expect(page.getByTestId('popup')).toContainText('양성자만 만든다');
+  await page.keyboard.press('Escape');
+  // 첫 빛은 수소가 든다. 아직 전자 · 수소를 안 열었다
+  await game(page, (g) => { g.cel = { k: 1, got: {} }; });
+  await expect(page.getByTestId('cel-wait')).toContainText('수소 필요 — ‘전자 · 수소’ 해금');
+  await page.getByTestId('goal').click();
+  await expect(page.getByTestId('tree')).toBeVisible();
+  await expect(page.locator('[data-node=recipe_hydrogen]')).toHaveClass(/pulse/);
+  await expect(page.locator('[data-node=recipe_hydrogen]')).toBeInViewport();
+  await page.keyboard.press('t');
+  // 열었지만 만드는 곳이 없다
+  await game(page, (g) => { g.levels = { ...g.levels, recipe_hydrogen: 1 }; });
+  await expect(page.getByTestId('cel-wait')).toContainText('수소를 만드는 곳이 없다 — 양성자 1 + 전자 1');
+});

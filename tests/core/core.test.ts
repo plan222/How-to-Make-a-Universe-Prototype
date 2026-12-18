@@ -8,7 +8,7 @@ import { DISCOVERIES, discoveryLines, recipeLine } from '../../src/core/discover
 import { RESULT, inPorts, ioOf, links, midIndex, outPorts, outSide, portPoint, portSide, price, resultId, supplyId, wireLength, wireRoute, type Design, type Device } from '../../src/core/design';
 import { CELESTIALS, celNeed } from '../../src/core/celestial';
 import { fmt } from '../../src/core/format';
-import { START_CELL, acceptsItem, autoTap, celBlock, celEta, celGauges, celSplit, handPickHint, boost, buyNode, canRecipe, catchSky, findCel, giveItem, have, nextGoal, makeTime, pending, dropLoose, emptyStore, makeGame, newGame, nodeState, refresh, startMaking, statsOf, storeTotal, surgeOf, tick, type Game } from '../../src/core/game';
+import { START_CELL, acceptsItem, autoTap, celBlock, celEta, celGauges, celJam, celSplit, celSplitLinks, handPickHint, boost, buyNode, canRecipe, catchSky, findCel, giveItem, have, nextGoal, makeTime, pending, dropLoose, emptyStore, makeGame, newGame, nodeState, refresh, startMaking, statsOf, storeTotal, surgeOf, tick, type Game } from '../../src/core/game';
 import * as E from '../../src/core/edit';
 import { deserialize, serialize } from '../../src/core/save';
 import { share } from '../../src/core/solver';
@@ -872,6 +872,21 @@ describe('천체 목표와 핵자 고르기 (플레이 다듬기)', () => {
     expect(celSplit(g)).toBe(true);
     E.disconnect(g, top, g.main.wires.find((w) => w.to === 45)!);
     expect(celSplit(g)).toBe(false);
+  });
+  it('첫 빛: 수소 조립기에 양성자를 대는 핵자 조립기가 보관함에도 이어지면 나뉜다고 알리고, 전자 생성기가 가득 차면 양성자가 모자라다고 알린다', () => {
+    const g = makeGame({ ...SCENARIOS.generators.make(), levels: levelsFor('celestial_assembler', 'recipe_hydrogen', 'basic_storage', 'quark_queue:1'), energy: 1000, cel: { k: 1, got: {} } });
+    const ele = 11, hasm = 13, box = 45;
+    E.place(g, top, 30, E.celDevice(g)!); E.place(g, top, ele, { kind: 'manual_electron', rot: 0 }); E.place(g, top, hasm, { kind: 'manual_assembler', rot: 0 }); E.place(g, top, box, { kind: 'manual_storage', rot: 0 });
+    for (const [a, b] of [[ele, hasm], [START_CELL, hasm], [hasm, 30], [START_CELL, box]]) expect(E.connect(g, top, a, b)).toBeNull();
+    refresh(g);
+    expect(celSplitLinks(g).map((l) => [l.from, l.to])).toEqual([[START_CELL, box]]);
+    expect(celJam(g)).toBeNull();
+    g.rt[ele]!.queue = Array(g.stats.output_queue).fill('electron');
+    expect(celJam(g)).toEqual({ cell: ele, res: 'electron', lack: 'proton' });
+    // 양성자로 골랐으면 수소를 만드는 핵자 조립기(고를 것 없음) 때문에 다시 고르라고 하지 않는다
+    expect(handPickHint(g)).toBe('proton');
+    E.setHandPick(g, top, START_CELL, 'proton');
+    expect(handPickHint(g)).toBeNull();
   });
   it('막힌 까닭: 조합법을 안 열었으면 그 노드, 열었지만 만드는 곳이 없으면 none, 만들지만 안 들어오면 idle', () => {
     const g = makeGame({ ...SCENARIOS.connect.make(), levels: levelsFor('celestial_assembler', 'quark_queue:1'), cel: { k: 1, got: {} } });

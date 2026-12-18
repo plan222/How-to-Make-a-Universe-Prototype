@@ -6,13 +6,13 @@ import { mainProduct } from '../core/analysis';
 import { CELESTIALS, celNeed } from '../core/celestial';
 import { drawCel } from './celIcons';
 import * as E from '../core/edit';
-import { acceptsItem, analysisOf, autoTap, boost, cometMult, dragItem, dropLoose, envOf, pending, startMaking, storeTotal, surgeOf, type Loose } from '../core/game';
+import { acceptsItem, analysisOf, celSplitLinks, autoTap, boost, cometMult, dragItem, dropLoose, envOf, pending, startMaking, storeTotal, surgeOf, type Loose } from '../core/game';
 import { fmt, fmtPct } from '../core/format';
 import { EXPAND_SHOW, store } from '../app/store';
 import { RES_COLOR, chipText, deviceLook } from '../render/colors';
 import { portsOf, resImage } from '../render/icons';
 import { Renderer, type Seg, type Tile } from '../render/renderer';
-import { borderPort, buildItems, buildTiles, buildWires, fillLevel, ghostTile, ghostWire, item, SHOWN, queuePos, stockKinds, stockPos, outPoint, route, sidePoint, viewRoute, type Pt } from './scene';
+import { borderPort, buildItems, buildTiles, buildWires, fillLevel, ghostTile, ghostWire, item, SHOWN, queuePos, stockKinds, stockPos, outPoint, route, sidePoint, viewRoute, wireKey, type Pt } from './scene';
 import { guide } from './guide';
 import { px } from './px';
 
@@ -36,6 +36,8 @@ interface Drag {
 const REVEAL_MS = 1500;
 /** 포트 원의 반지름: 마우스를 올린 장치 · 선을 끄는 동안 (UI U5.2) */
 const PORT_R = 0.1, PORT_R_DRAG = 0.12;
+/** 마우스를 올린 장치의 포트가 뜨는 때: 꼭짓점 가까이(가운데에서 이만큼 밖) 가거나, 누르지 않고 이만큼(ms) 머무르면 */
+const PORT_NEAR = 0.3, PORT_DWELL = 400;
 /** 육각 경로 (화면 좌표). r 은 평평한 변까지 거리 */
 function hexPath(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
   const k = r / Math.cos(Math.PI / 6);
@@ -53,6 +55,7 @@ function image(url: string) {
 /** 지금 보는 단의 판 하나. 판 전체(main)면 장치마다 살아 있는 상태가 있고, 구역 안이면 테두리에 공급 · 결과 포트가 있다 */
 export function BoardView({ cell, margin, onSupply }: { cell: number; margin: number; onSupply?: (port: number) => void }) {
   const glRef = useRef<HTMLCanvasElement>(null), txRef = useRef<HTMLCanvasElement>(null), boxRef = useRef<HTMLDivElement>(null);
+  const dwell = useRef<{ cell: number; since: number }>({ cell: -1, since: 0 });
   const drag = useRef<Drag | null>(null), mouse = useRef<Pt | null>(null), energyAt = useRef(0), wheelAt = useRef(0);
   const main = !store.view.length;
   const place = () => store.place;
@@ -194,6 +197,8 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
   };
 
   const down = (e: PointerEvent) => {
+    // 누를 때마다 머무른 시간을 다시 잰다 — 생성기를 연타하는 동안 포트가 튀어나오지 않게
+    dwell.current.since = performance.now();
     if (!active()) return;
     // 맥의 Ctrl+클릭도 오른쪽 클릭이다
     if (e.button === 2 || (e.button === 0 && e.ctrlKey)) {
@@ -358,7 +363,11 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
     const hotPipe = on && m && !d && !onBody(m) && store.showWires ? wireAt(m) : null;
     // 끝이 장치 몸체로 꽂혀 들어가 보이게 장치 위에 그린다
     const pipes: Seg[] = [];
-    const wires: Seg[] = buildWires(gr, res.links, margin, store.showWires || d?.kind === 'wire', focus, hotPipe);
+    // 섞여 흐르는 선은 지금 타고 가는 낱개의 색, 천체 목표 줄이 끊으라는 선은 빛난다
+    const flying = new Map<string, Res>();
+    if (main) for (const f of g.flights) flying.set(wireKey(f), f.res);
+    const split = main ? new Set(celSplitLinks(g).map(wireKey)) : new Set<string>();
+    const wires: Seg[] = buildWires(gr, res.links, margin, store.showWires || d?.kind === 'wire', focus, hotPipe, { flying, warn: (l) => split.has(wireKey(l)), pulse: 0.5 + 0.5 * Math.sin(now / 220) });
     const items = main ? buildItems(g, margin, d?.kind === 'item' && d.moved ? { cell: d.cell, index: d.index } : null) : [];
     const extra: Tile[] = [];
     const labels: { x: number; y: number; text: string; warn?: boolean }[] = [];
@@ -426,8 +435,12 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
     } else if (on && !d && m && store.tool === 'select' && !store.mode && !store.pasting) {
       const near = [...(hover >= 0 && gr.cells[hover] ? [hover] : []), ...(main ? [] : BORDER)];
       const hit = portHit(m, near, PORT_R * 1.5);
-      if (hover >= 0 && gr.cells[hover]) for (const q of portsOfCell(hover)) portDots.push({ q, r: PORT_R, hot: !!hit && hit.n === q.n && hit.io === q.io, dim: false });
-      if (hit) labels.push({ x: hit.at.x, y: hit.at.y - 0.22, text: hit.io === 'out' ? '끌어서 입력에 잇기' : '끌어서 출력에 잇기' });
+      if (dwell.current.cell !== hover) dwell.current = { cell: hover, since: now };
+      // 장치 가운데를 누르는 동안은 숨기고, 꼭짓점 쪽으로 가거나 잠시 머무르면 보인다
+      const c = hover >= 0 ? vc(hover) : null, edge = !!c && Math.hypot(m.x - c.x, m.y - c.y) > PORT_NEAR + flowerR(gr.cells[hover]?.span) * 0.9;
+      const show = !!hit || edge || now - dwell.current.since > PORT_DWELL;
+      if (show && hover >= 0 && gr.cells[hover]) for (const q of portsOfCell(hover)) portDots.push({ q, r: PORT_R, hot: !!hit && hit.n === q.n && hit.io === q.io, dim: false });
+      if (hit && show) labels.push({ x: hit.at.x, y: hit.at.y - 0.22, text: hit.io === 'out' ? '끌어서 입력에 잇기' : '끌어서 출력에 잇기' });
     }
     const group = store.mode?.kind === 'move' ? store.mode.cells : d?.kind === 'move' && d.moved ? d.group : undefined;
     const ghost = store.mode?.kind === 'move' ? store.mode.cell : d?.kind === 'move' && d.moved ? d.cell : -1;

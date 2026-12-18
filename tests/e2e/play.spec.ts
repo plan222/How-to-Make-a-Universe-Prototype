@@ -581,7 +581,10 @@ test('천체가 목표여도 살 수 있는 큰 해금을 알리고, 핵자 하�
   // 핵자 조립기 출력이 보관함에도 가면 나뉜다고 알린다
   await link(page, [3.5, 3.5], [6.5, 3.5]);
   expect(await game(page, (g) => g.main.wires.some((w: any) => w.from === 27 && w.to === 30))).toBe(true);
-  await expect(page.getByTestId('cel-wait')).toContainText('보관함으로도 나뉜다 — 천체 조립기만 잇기');
+  await expect(page.getByTestId('cel-wait')).toContainText('보관함으로도 나뉜다 — 빛나는 보관함 선을 우클릭해 끊기');
+  // 빛나는 선을 우클릭해 끊으면 알림이 사라진다
+  { const q = await wireMid(page, (w) => w.from === 27 && w.to === 30); await page.mouse.click(q.x, q.y, { button: 'right' }); }
+  await expect(page.getByTestId('cel-wait')).not.toContainText('보관함으로도 나뉜다');
   await chip.click();
   await expect(page.locator('[data-node=expand_1]')).toHaveClass(/pulse/);
 });

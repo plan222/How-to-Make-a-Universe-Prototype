@@ -202,18 +202,34 @@ export const BAD_COLOR = '#ff4455';
 export function ghostWire(pts: Pt[], ok: boolean, margin: number): Seg[] {
   return segments(pts, ok ? '#e8f2ff' : BAD_COLOR, margin, { width: 0.022, flow: 1, dashed: ok ? 0 : 1 });
 }
+/** 여러 종류가 섞여 흐르는 선(핵자 조립기 → 보관함 등)의 색. 가는 선에서도 보이게 밝게 */
+export const MIXED_COLOR = '#d6e4ff';
+/** 천체 목표 줄이 끊으라고 한 선 */
+export const WARN_COLOR = '#ffa53d';
+export interface WireLook {
+  /** 선마다 지금 타고 가는 낱개의 자원 (keyOf) — 섞여 흐르는 선은 그 색으로 */
+  flying?: Map<string, Res>;
+  /** 빛낼 선 (천체 목표 줄이 끊으라고 한 선 등) */
+  warn?: (l: WireKey) => boolean;
+  /** 빛남의 세기 0 ~ 1 (깜빡임) */
+  pulse?: number;
+}
+export const wireKey = keyOf;
 /** 가는 자원 색 선 + 흐르는 점. all 이면 모든 선, 아니면 focus 에 닿은 선만. 모두 보일 때 focus 가 있으면 나머지는 흐리게. hot 은 마우스를 올린 선 */
-export function buildWires(grid: Grid, ls: LinkStatus[], margin: number, all: boolean, focus: Set<number>, hot: WireKey | null = null): Seg[] {
+export function buildWires(grid: Grid, ls: LinkStatus[], margin: number, all: boolean, focus: Set<number>, hot: WireKey | null = null, look: WireLook = {}): Seg[] {
   const under: Seg[] = [], out: Seg[] = [];
   for (const l of ls) {
-    const near = focus.has(l.from) || focus.has(l.to), lit = !!hot && sameWire(hot, l);
-    // 선 보기(L)를 끄면 고른 장치 · 마우스를 올린 장치에 닿은 선만 보인다
-    if (!all && !near && !lit) continue;
-    const color = l.bad ? BAD_COLOR : l.res ? RES_COLOR[l.res] : '#8fb4e8';
-    const path = route(grid, l), alpha = focus.size && !near && !lit ? 0.45 : 1;
+    const near = focus.has(l.from) || focus.has(l.to), lit = !!hot && sameWire(hot, l), warn = !!look.warn?.(l);
+    // 선 보기(L)를 끄면 고른 장치 · 마우스를 올린 장치에 닿은 선만 보인다. 빛낼 선은 늘 보인다
+    if (!all && !near && !lit && !warn) continue;
+    const ride = look.flying?.get(keyOf(l));
+    // 끊으라는 선은 주황으로 깜빡인다
+    const color = warn ? WARN_COLOR : l.bad ? BAD_COLOR : l.res ? RES_COLOR[l.res] : ride ? RES_COLOR[ride] : MIXED_COLOR;
+    const path = route(grid, l), alpha = focus.size && !near && !lit && !warn ? 0.45 : 1;
     // 칸을 차지하지 않던 시절의 선과 같은 질감: 가는 자원 색 선 하나 + 은은한 번짐 + 흐르는 점. 마우스를 올리면 조금 굵게
     if (lit) under.push(...segments(path, '#ffffff', margin, { width: 0.03, alpha: 0.35 }));
-    out.push(...segments(path, color, margin, { width: lit ? 0.024 : 0.018, flow: l.flow > 0 ? 1 : 0, alpha, dashed: l.bad ? 1 : 0 }));
+    if (warn) under.push(...segments(path, WARN_COLOR, margin, { width: 0.07, alpha: 0.2 + 0.45 * (look.pulse ?? 1) }));
+    out.push(...segments(path, color, margin, { width: lit || warn ? 0.024 : 0.018, flow: l.flow > 0 || ride ? 1 : 0, alpha, dashed: l.bad ? 1 : 0 }));
   }
   return [...under, ...out];
 }

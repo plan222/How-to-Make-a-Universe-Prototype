@@ -4,7 +4,7 @@ import {
 } from './data';
 import { addAmounts, analyze, evaluate, type Env, type GridResult } from './analysis';
 import { boardH, boardW, cellAt, center, COL_STEP } from './hex';
-import { anchorOf, coverOf, emptyGrid, wireLength, hasCel, hasStorage, intern, isStore, midIndex, outPick, type Design, type Device, type Grid } from './design';
+import { anchorOf, coverOf, emptyGrid, wireLength, hasCel, hasStorage, intern, isStore, midIndex, outPick, type Design, type Device, type Grid, type Link } from './design';
 import { CEL_COUNT, SUN, celNeed, celWants } from './celestial';
 import { BIG } from './solver';
 import { NODE, computeStats, levelOf, nextCost, recipeUnlocked, requirementsMet, stageOf, NODES, type Levels } from './tree';
@@ -683,17 +683,47 @@ export function celBlock(g: Game): { res: Res; why: 'locked' | 'none' | 'idle'; 
   return stuck.length ? { res: stuck[0], why: 'idle' } : null;
 }
 /** 천체 조립기로 재료를 보내는 장치가 보관함에도 이어져 출력이 나뉘는가 (판 전체에 놓인 천체 조립기만). 낱개는 n 등분이라 천체 쪽이 그만큼 느려진다 */
-export function celSplit(g: Game): boolean {
-  const at = findCel(g);
-  if (!at || at.path.length || g.cel.k >= CEL_COUNT) return false;
-  const ls = g.last.links, from = new Set(ls.filter((l) => l.to === at.cell).map((l) => l.from));
-  return ls.some((l) => from.has(l.from) && l.to !== at.cell && l.to >= 0 && isStore(g.main.cells[l.to]));
+/** 천체 조립기로 가는 사슬(천체 조립기에 잇거나, 천체 조립기로 가는 조립기에 재료를 대는 장치) */
+function celChain(g: Game): Set<number> {
+  const at = findCel(g), out = new Set<number>();
+  if (!at || at.path.length || g.cel.k >= CEL_COUNT) return out;
+  const ls = g.last.links, todo = [at.cell];
+  while (todo.length) {
+    const t = todo.pop()!;
+    for (const l of ls) if (l.to === t && l.from >= 0 && !out.has(l.from)) {
+      out.add(l.from);
+      const k = g.main.cells[l.from]?.kind;
+      if (k === 'assembler' || k === 'manual_assembler') todo.push(l.from);
+    }
+  }
+  return out;
+}
+/** 천체로 가는 사슬의 장치가 보관함에도 이어져 출력이 나뉘는 선들 */
+export function celSplitLinks(g: Game): Link[] {
+  const chain = celChain(g);
+  return g.last.links.filter((l) => chain.has(l.from) && l.to >= 0 && isStore(g.main.cells[l.to]));
+}
+export const celSplit = (g: Game) => celSplitLinks(g).length > 0;
+/** 천체로 가는 사슬에서 가득 찬 수동 생성기: 받는 조립기에 다른 재료가 모자라 밀렸다. res 가 밀린 것, lack 이 모자란 것 */
+export function celJam(g: Game): { cell: number; res: Res; lack: Res } | null {
+  const chain = celChain(g), wants = celGauges(g).filter((x) => x.got < x.need * (1 - 1e-9)).map((x) => x.res);
+  for (const i of chain) {
+    const d = g.main.cells[i], res = d && GEN_RES[d.kind];
+    if (!d || !isManual(d.kind) || !res || g.rt[i]!.queue.length < g.stats.output_queue) continue;
+    const r = wants.find((w) => RECIPES[w]?.[res]);
+    const lack = r && (Object.keys(RECIPES[r]!) as Res[]).find((k) => k !== res);
+    if (lack) return { cell: i, res, lack };
+  }
+  return null;
 }
 /** 지금 천체에 남은 재료가 핵자 하나만 필요로 하면 그것. 핵자 조립기가 자동이면 고르라고 알린다 (양성자만 드는 수소 등) */
 export function handPickHint(g: Game): 'proton' | 'neutron' | null {
   const needs = (r: Res, n: Res): boolean => r === n || Object.keys(RECIPES[r] ?? {}).some((k) => k !== r && needs(k as Res, n));
   const left = celGauges(g).filter((x) => x.got < x.need * (1 - 1e-9)).map((x) => x.res);
-  if (!left.length || !g.main.cells.some((c) => c?.kind === 'manual_assembler' && !c.recipe)) return null;
+  // 쿼크를 받는(또는 아직 아무것도 받지 않는) 핵자 조립기만 본다. 수소를 만드는 핵자 조립기는 고를 것이 없다
+  const QUARK_SRC = ['manual_up', 'manual_down', 'gen_up', 'gen_down'];
+  const nucleonMaker = (i: number) => { const ins = g.main.wires.filter((w) => w.to === i); return !ins.length || ins.some((w) => QUARK_SRC.includes(g.main.cells[w.from]?.kind ?? '')); };
+  if (!left.length || !g.main.cells.some((c, i) => c?.kind === 'manual_assembler' && !c.recipe && nucleonMaker(i))) return null;
   const p = left.some((r) => needs(r, 'proton')), n = left.some((r) => needs(r, 'neutron'));
   return p && !n ? 'proton' : n && !p ? 'neutron' : null;
 }

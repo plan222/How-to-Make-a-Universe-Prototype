@@ -1,8 +1,8 @@
 // 게임 상태 → 그릴 것. 상태를 바꾸지 않는다.
 import { analyze, type Analysis, type GridResult, type LinkStatus } from '../core/analysis';
 import { BASIC_STORAGE_CAP, isManual, type Res } from '../core/data';
-import { deviceCount, isEmptyZone, limitedDevices, links, outSide, portPoint, portSide, portSideOf, wireRoute, zoneCells, type Design, type Grid, type Wire } from '../core/design';
-import { HEX_R, cornerDir, flowerR, flowerReach, toView, viewCenter } from '../core/hex';
+import { deviceCount, dimOf, isEmptyZone, limitedDevices, links, outSide, portPoint, portSide, portSideOf, wireRoute, zoneCells, type Design, type Grid, type Wire } from '../core/design';
+import { HEX_R, cornerDir, flowerR, flowerReach, toView, viewCenter, type Dim } from '../core/hex';
 import { envOf, makeTime, storeTotal, type Game, type Loose } from '../core/game';
 import { RES_COLOR, deviceLook, resIcon, rgb } from '../render/colors';
 import { portsOf } from '../render/icons';
@@ -58,7 +58,7 @@ export function buildTiles(g: Game, grid: Grid, r: GridResult, main: boolean, ma
     if (d.kind === 'zone') {
       const out = analyze(d.design!, envOf(g)).outRes, look = deviceLook(d, out);
       tiles.push({
-        x: viewCenter(grid.size, i).x + margin, y: viewCenter(grid.size, i).y + margin, scale: 1, icon: look.icon, color: rgb(look.color), kind: 3, fill: fillLevel(d.design!, g.stats.device_limit),
+        x: viewCenter(dimOf(grid), i).x + margin, y: viewCenter(dimOf(grid), i).y + margin, scale: 1, icon: look.icon, color: rgb(look.color), kind: 3, fill: fillLevel(d.design!, g.stats.device_limit),
         act: Math.min(1, Math.max(0.5, (s?.act ?? 0) ** 0.5)), selected: sel.has(i) ? 1 : 0, phase: (i * 1.7) % 6.28, ports: portsOf(d),
         blocked: innerBlocked(d.design!, g) || (s && BLOCKED.includes(s.reason)) ? 1 : 0,
       });
@@ -68,7 +68,7 @@ export function buildTiles(g: Game, grid: Grid, r: GridResult, main: boolean, ma
     const manual = isManual(d.kind);
     const making = rt && rt.making >= 0;
     // 꽃모양 천체 조립기는 차지한 칸 전체에 걸쳐 크게 그린다
-    const k = flowerR(d.span) * 2 + 1, c = viewCenter(grid.size, i);
+    const k = flowerR(d.span) * 2 + 1, c = viewCenter(dimOf(grid), i);
     tiles.push({
       x: c.x + margin, y: c.y + margin, scale: k, icon: look.icon, color: rgb(look.color),
       act: manual ? (making ? 1 : 0.25) : Math.min(1, Math.max(s?.reason === 'ok' ? 0.5 : 0, (s?.act ?? 0) ** 0.5)),
@@ -85,7 +85,7 @@ export const item = (res: Res, x: number, y: number, scale: number, phase = 0): 
 
 /** 쌓인 낱개 · 홈 · 선을 타는 낱개 */
 export function buildItems(g: Game, margin: number, hide: { cell: number; index: number } | null): { tile: Tile; res: Res }[] {
-  const out: { tile: Tile; res: Res }[] = [], n = g.main.size;
+  const out: { tile: Tile; res: Res }[] = [], n = dimOf(g.main);
   g.main.cells.forEach((d, i) => {
     if (!d || !isManual(d.kind)) return;
     const c = viewCenter(n, i), rt = g.rt[i]!, ox = c.x - 0.5 + margin, oy = c.y - 0.5 + margin;
@@ -109,7 +109,7 @@ export function buildItems(g: Game, margin: number, hide: { cell: number; index:
 }
 
 /** 칸 가운데 (화면 좌표) */
-export const cellCenter = (g: Grid, i: number): Pt => viewCenter(g.size, i);
+export const cellCenter = (g: Grid, i: number): Pt => viewCenter(dimOf(g), i);
 /** 장치 변 side 쪽으로 가운데에서 r 만큼 (화면 좌표). 큰 장치는 꽃모양 바깥 변까지 */
 export function sidePoint(g: Grid, i: number, side: number, r: number): Pt {
   // r 은 1칸 장치 기준. 큰 장치는 꽃모양 꼭짓점까지 늘어난 만큼 바깥으로
@@ -117,12 +117,12 @@ export function sidePoint(g: Grid, i: number, side: number, r: number): Pt {
   return { x: c.x + d.x * k, y: c.y + d.y * k };
 }
 /** 테두리 포트 자리 (화면 좌표). off 만큼 바깥으로 */
-export function borderPort(size: number, id: number, off = 0): Pt {
+export function borderPort(size: Dim, id: number, off = 0): Pt {
   const q = toView(size, portPoint(size, id)), d = cornerDir(portSideOf(id));
   return { x: q.x + d.x * off, y: q.y + d.y * off };
 }
 /** 선이 나가는 자리 */
-export const outPoint = (g: Grid, from: number, out?: number): Pt => (from >= 0 ? sidePoint(g, from, outSide(g.cells[from]!, out), HEX_R) : borderPort(g.size, from));
+export const outPoint = (g: Grid, from: number, out?: number): Pt => (from >= 0 ? sidePoint(g, from, outSide(g.cells[from]!, out), HEX_R) : borderPort(dimOf(g), from));
 
 type WireKey = Pick<Wire, 'from' | 'to' | 'port' | 'out'>;
 const keyOf = (l: WireKey) => `${l.from},${l.to},${l.port},${l.out ?? 0}`;
@@ -141,7 +141,7 @@ const PLUG = 0.4;
 /** 화면 좌표 길. 장치 끝은 포트 쪽으로 꺾여 장치 몸체로 들어간다 — 틈을 따라가다 장치 앞에서 꺾어 꽂힌다.
  *  맞붙은 장치(두 포트가 한 점)는 두 토막이 곧게 이어진다 */
 export function viewRoute(g: Grid, l: Pick<Wire, 'from' | 'to' | 'port' | 'out'>): Pt[] {
-  const path = wireRoute(g, l as Wire).map((p) => toView(g.size, p));
+  const path = wireRoute(g, l as Wire).map((p) => toView(dimOf(g), p));
   const head = l.from >= 0 ? [sidePoint(g, l.from, outSide(g.cells[l.from]!, l.out), PLUG)] : [];
   const tail = l.to >= 0 ? [sidePoint(g, l.to, portSide(g.cells[l.to]!, l.port), PLUG)] : [];
   // 맞붙은 장치는 길이 한 점이다

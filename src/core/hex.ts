@@ -1,5 +1,5 @@
-// 육각 판의 기하 (PRD 4). 위아래가 수평인 육각 칸을 열마다 반 칸씩 엇갈려(홀수 열이 아래로) n × n 으로 깐다.
-// 칸 번호는 지금처럼 y * n + x (x = 열, y = 줄). 좌표 단위: 육각의 위아래 폭(평평한 변 사이)이 1.
+// 육각 판의 기하 (PRD 4). 위아래가 수평인 육각 칸을 열마다 반 칸씩 엇갈려(홀수 열이 아래로) 가로 w × 세로 h 로 깐다.
+// 칸 번호는 y * w + x (x = 열, y = 줄). 판 크기 n 은 정사각이면 한 변(수), 아니면 { w, h }. 좌표 단위: 육각의 위아래 폭(평평한 변 사이)이 1.
 // 변: 0 위 · 1 오른위 · 2 오른아래 · 3 아래 · 4 왼아래 · 5 왼위 (이웃 칸 방향)
 // 꼭짓점: 0 오른쪽 · 1 오른아래 · 2 왼아래 · 3 왼쪽 · 4 왼위 · 5 오른위 — 장치의 포트는 꼭짓점에 있다
 
@@ -8,43 +8,52 @@ export const HEX_R = 1 / Math.sqrt(3);
 /** 열 사이 가로 간격 */
 export const COL_STEP = 1.5 * HEX_R;
 export type XY = { x: number; y: number };
+/** 판 크기: 정사각이면 한 변, 아니면 가로 · 세로 칸 수 */
+export type Dim = number | { readonly w: number; readonly h: number };
+export const dimW = (n: Dim) => (typeof n === 'number' ? n : n.w);
+export const dimH = (n: Dim) => (typeof n === 'number' ? n : n.h);
+/** 칸 수 */
+export const dimCount = (n: Dim) => dimW(n) * dimH(n);
+/** 가로 w · 세로 h 의 판 크기. 같으면 수 하나 */
+export const dim = (w: number, h: number): Dim => (w === h ? w : { w, h });
+const dimKey = (n: Dim) => `${dimW(n)}x${dimH(n)}`;
 
 /** 판의 가로 · 세로 크기 */
-export const boardW = (n: number) => 2 * HEX_R + (n - 1) * COL_STEP;
-export const boardH = (n: number) => n + (n > 1 ? 0.5 : 0);
+export const boardW = (n: Dim) => 2 * HEX_R + (dimW(n) - 1) * COL_STEP;
+export const boardH = (n: Dim) => dimH(n) + (dimW(n) > 1 ? 0.5 : 0);
 
 /** 칸 가운데 */
-export function center(n: number, i: number): XY {
-  const x = i % n, y = Math.floor(i / n);
+export function center(n: Dim, i: number): XY {
+  const w = dimW(n), x = i % w, y = Math.floor(i / w);
   return { x: HEX_R + x * COL_STEP, y: 0.5 + y + (x & 1 ? 0.5 : 0) };
 }
 /** 변 s 의 바깥쪽 방향 (단위 벡터). 변 가운데는 가운데에서 0.5 만큼 */
 export const sideDir = (s: number): XY => { const a = ((-90 + 60 * s) * Math.PI) / 180; return { x: Math.cos(a), y: Math.sin(a) }; };
-export const sideMid = (n: number, i: number, s: number): XY => { const c = center(n, i), d = sideDir(s); return { x: c.x + d.x * 0.5, y: c.y + d.y * 0.5 }; };
+export const sideMid = (n: Dim, i: number, s: number): XY => { const c = center(n, i), d = sideDir(s); return { x: c.x + d.x * 0.5, y: c.y + d.y * 0.5 }; };
 /** 꼭짓점 k (0 = 오른쪽, 시계 방향 60도씩) */
-export const corner = (n: number, i: number, k: number): XY => { const c = center(n, i), a = (60 * k * Math.PI) / 180; return { x: c.x + Math.cos(a) * HEX_R, y: c.y + Math.sin(a) * HEX_R }; };
+export const corner = (n: Dim, i: number, k: number): XY => { const c = center(n, i), a = (60 * k * Math.PI) / 180; return { x: c.x + Math.cos(a) * HEX_R, y: c.y + Math.sin(a) * HEX_R }; };
 /** 변 s 의 두 꼭짓점 */
 export const sideCorners = (s: number): [number, number] => [(s + 4) % 6, (s + 5) % 6];
 
 // ── 칸 좌표 ─────────────────────────────────────────
 /** 세 축 좌표 (q + r + s = 0). 옮기기 · 붙여넣기는 이 좌표로 더한다 — 열 엇갈림 때문에 (dx, dy) 로 더하면 모양이 일그러진다 */
 export interface Cube { q: number; r: number }
-export const toCube = (n: number, i: number): Cube => { const x = i % n, y = Math.floor(i / n); return { q: x, r: y - (x - (x & 1)) / 2 }; };
-export const fromCube = (n: number, c: Cube): number => {
-  const x = c.q, y = c.r + (x - (x & 1)) / 2;
-  return x < 0 || y < 0 || x >= n || y >= n ? -1 : y * n + x;
+export const toCube = (n: Dim, i: number): Cube => { const w = dimW(n), x = i % w, y = Math.floor(i / w); return { q: x, r: y - (x - (x & 1)) / 2 }; };
+export const fromCube = (n: Dim, c: Cube): number => {
+  const x = c.q, y = c.r + (x - (x & 1)) / 2, w = dimW(n);
+  return x < 0 || y < 0 || x >= w || y >= dimH(n) ? -1 : y * w + x;
 };
 export const cubeAdd = (a: Cube, b: Cube): Cube => ({ q: a.q + b.q, r: a.r + b.r });
 export const cubeSub = (a: Cube, b: Cube): Cube => ({ q: a.q - b.q, r: a.r - b.r });
 export const cubeDist = (a: Cube, b: Cube) => (Math.abs(a.q - b.q) + Math.abs(a.r - b.r) + Math.abs(a.q + a.r - b.q - b.r)) / 2;
 /** 변 s 쪽 이웃 (세 축 좌표의 방향) */
 const CUBE_DIR: Cube[] = [{ q: 0, r: -1 }, { q: 1, r: -1 }, { q: 1, r: 0 }, { q: 0, r: 1 }, { q: -1, r: 1 }, { q: -1, r: 0 }];
-export const neighbor = (n: number, i: number, s: number) => fromCube(n, cubeAdd(toCube(n, i), CUBE_DIR[s]));
+export const neighbor = (n: Dim, i: number, s: number) => fromCube(n, cubeAdd(toCube(n, i), CUBE_DIR[s]));
 /** 칸 i 에서 변 s 쪽으로 k 칸 (판 밖이면 -1) */
-export const walk = (n: number, i: number, s: number, k: number) => fromCube(n, { q: toCube(n, i).q + CUBE_DIR[s].q * k, r: toCube(n, i).r + CUBE_DIR[s].r * k });
+export const walk = (n: Dim, i: number, s: number, k: number) => fromCube(n, { q: toCube(n, i).q + CUBE_DIR[s].q * k, r: toCube(n, i).r + CUBE_DIR[s].r * k });
 
 /** 점이 놓인 칸. 판 밖이면 -1 */
-export function cellAt(n: number, p: XY): number {
+export function cellAt(n: Dim, p: XY): number {
   const x = p.x - HEX_R, y = p.y - 0.5;
   // 축 좌표 (위아래 평평한 육각: 가로 간격 1.5R, 세로 간격 1)
   const q = (2 / 3) * x / HEX_R, r = (-1 / 3) * x / HEX_R + (1 / Math.sqrt(3)) * y / HEX_R;
@@ -58,7 +67,7 @@ export function cellAt(n: number, p: XY): number {
 /** 큰 천체 조립기의 반지름: span 1 → 1칸, 2 → 7칸, 3 · 4 → 19칸 */
 export const flowerR = (span = 1) => (span <= 1 ? 0 : span === 2 ? 1 : 2);
 /** 가운데 칸 i 에서 반지름 R 안의 칸들. 판을 벗어나면 null */
-export function flower(n: number, i: number, R: number): number[] | null {
+export function flower(n: Dim, i: number, R: number): number[] | null {
   const c = toCube(n, i), out: number[] = [];
   for (let q = -R; q <= R; q++) for (let r = Math.max(-R, -q - R); r <= Math.min(R, -q + R); r++) {
     const k = fromCube(n, { q: c.q + q, r: c.r + r });
@@ -81,7 +90,7 @@ export function flowerReach(R: number, k: number): number {
   return best;
 }
 /** 장치의 꼭짓점 k 포트 (판 좌표). 큰 장치는 꽃모양 바깥 꼭짓점 */
-export function portCorner(n: number, i: number, R: number, k: number): XY {
+export function portCorner(n: Dim, i: number, R: number, k: number): XY {
   const c = center(n, i), d = cornerDir(k), r = flowerReach(R, k);
   return { x: c.x + d.x * r, y: c.y + d.y * r };
 }
@@ -89,22 +98,22 @@ export function portCorner(n: number, i: number, R: number, k: number): XY {
 // ── 틈을 따라가는 선 (PRD 5.4) ─────────────────────────
 // 장치는 칸보다 살짝 작아 칸 사이 틈(육각의 변)이 선의 길이다. 꼭짓점과 변 가운데를 마디로 하는 그래프에서 가장 짧은 길을 찾는다
 interface Graph { pts: XY[]; adj: number[][]; key: Map<string, number> }
-const graphs = new Map<number, Graph>();
+const graphs = new Map<string, Graph>();
 const keyOf = (p: XY) => `${Math.round(p.x * 1000)},${Math.round(p.y * 1000)}`;
-function graph(n: number): Graph {
-  let g = graphs.get(n);
+function graph(n: Dim): Graph {
+  let g = graphs.get(dimKey(n));
   if (g) return g;
   g = { pts: [], adj: [], key: new Map() };
   const node = (p: XY) => { const k = keyOf(p); let i = g!.key.get(k); if (i === undefined) { i = g!.pts.length; g!.pts.push(p); g!.adj.push([]); g!.key.set(k, i); } return i; };
   const link = (a: number, b: number) => { if (!g!.adj[a].includes(b)) { g!.adj[a].push(b); g!.adj[b].push(a); } };
-  for (let i = 0; i < n * n; i++) for (let s = 0; s < 6; s++) {
+  for (let i = 0; i < dimCount(n); i++) for (let s = 0; s < 6; s++) {
     const [ka, kb] = sideCorners(s), a = node(corner(n, i, ka)), b = node(corner(n, i, kb)), m = node(sideMid(n, i, s));
     link(a, m); link(m, b);
   }
-  graphs.set(n, g);
+  graphs.set(dimKey(n), g);
   return g;
 }
-export const nodeAt = (n: number, p: XY) => graph(n).key.get(keyOf(p)) ?? -1;
+export const nodeAt = (n: Dim, p: XY) => graph(n).key.get(keyOf(p)) ?? -1;
 /** 가장 가까운 마디 (판 테두리 포트처럼 그래프 밖의 점에서 들어올 때) */
 function nearest(g: Graph, p: XY): number {
   let best = 0, d = Infinity;
@@ -112,7 +121,7 @@ function nearest(g: Graph, p: XY): number {
   return best;
 }
 /** a 에서 b 까지 틈을 따라가는 꺾은선. ban 은 지나지 않을 마디 (큰 장치 안쪽) */
-export function hexRoute(n: number, a: XY, b: XY, ban?: (p: XY) => boolean): XY[] {
+export function hexRoute(n: Dim, a: XY, b: XY, ban?: (p: XY) => boolean): XY[] {
   const g = graph(n), s = nodeAt(n, a) >= 0 ? nodeAt(n, a) : nearest(g, a), t = nodeAt(n, b) >= 0 ? nodeAt(n, b) : nearest(g, b);
   const dist = new Float64Array(g.pts.length).fill(Infinity), prev = new Int32Array(g.pts.length).fill(-1), done = new Uint8Array(g.pts.length);
   dist[s] = 0;
@@ -140,11 +149,11 @@ export function hexRoute(n: number, a: XY, b: XY, ban?: (p: XY) => boolean): XY[
 export const pathLength = (p: XY[]) => p.slice(1).reduce((s, q, k) => s + Math.hypot(q.x - p[k].x, q.y - p[k].y), 0);
 
 // ── 화면 좌표 ─────────────────────────────────────────
-// 화면은 지금처럼 한 변 n 인 정사각형 (칸 크기 1). 육각 판을 그 가운데에 놓는다
-export const viewOff = (n: number): XY => ({ x: (n - boardW(n)) / 2, y: (n - boardH(n)) / 2 });
-export const toView = (n: number, p: XY): XY => { const o = viewOff(n); return { x: p.x + o.x, y: p.y + o.y }; };
-export const fromView = (n: number, p: XY): XY => { const o = viewOff(n); return { x: p.x - o.x, y: p.y - o.y }; };
+// 화면은 가로 w · 세로 h 인 직사각형 (칸 크기 1). 육각 판을 그 가운데에 놓는다
+export const viewOff = (n: Dim): XY => ({ x: (dimW(n) - boardW(n)) / 2, y: (dimH(n) - boardH(n)) / 2 });
+export const toView = (n: Dim, p: XY): XY => { const o = viewOff(n); return { x: p.x + o.x, y: p.y + o.y }; };
+export const fromView = (n: Dim, p: XY): XY => { const o = viewOff(n); return { x: p.x - o.x, y: p.y - o.y }; };
 /** 칸 가운데 (화면 좌표) */
-export const viewCenter = (n: number, i: number): XY => toView(n, center(n, i));
+export const viewCenter = (n: Dim, i: number): XY => toView(n, center(n, i));
 /** 화면 점이 놓인 칸 (판 밖이면 -1) */
-export const viewCell = (n: number, p: XY): number => cellAt(n, fromView(n, p));
+export const viewCell = (n: Dim, p: XY): number => cellAt(n, fromView(n, p));

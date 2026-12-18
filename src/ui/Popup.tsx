@@ -1,6 +1,6 @@
 import { ASSEMBLER_STOCK, BASIC_STORAGE_CAP, KIND_NAME, RECIPES, RECIPE_IDS, RESOURCES, RES_NAME, SYMBOL, isManualGen, type Res } from '../core/data';
 import { REASON_TEXT, type CellStatus } from '../core/analysis';
-import { isResult, designPrice, hasOutput, ioOf, isStore, links, price, stripCel, type Device, type Io } from '../core/design';
+import { dimOf, isResult, designPrice, hasOutput, ioOf, isStore, links, price, stripCel, type Device, type Io } from '../core/design';
 import { CELESTIALS, CEL_COUNT, sizeText } from '../core/celestial';
 import { canRecipe, celBlocked, celEta } from '../core/game';
 import { fmtTime } from '../core/format';
@@ -31,7 +31,7 @@ export function Popup({ x, y, cell }: { x: number; y: number; cell: number }) {
   if (d.kind === 'zone') return <ZonePopup x={x} y={y} cell={cell} i={i} d={d} />;
   if (d.kind === 'celestial') return <CelPopup x={x} y={y} cell={cell} i={i} />;
   const st = (main ? g.last : analysisOf(g, grid as never).grid).cells[i], rt = main ? g.rt[i] : null;
-  const cx = x + viewCenter(grid.size, i).x * cell, top = y + (viewCenter(grid.size, i).y - 0.5) * cell;
+  const cx = x + viewCenter(dimOf(grid), i).x * cell, top = y + (viewCenter(dimOf(grid), i).y - 0.5) * cell;
   // 바로 위 장치를 되도록 가리지 않게, 수동 생성기 팝업은 낮게 만든다
   const below = top < (isManualGen(d.kind) ? 230 : 360);
   const left = Math.max(150, Math.min(innerWidth - 150, cx));
@@ -89,7 +89,7 @@ export function Popup({ x, y, cell }: { x: number; y: number; cell: number }) {
 function ZonePopup({ x, y, cell, i, d }: { x: number; y: number; cell: number; i: number; d: Device }) {
   const s = useStore(), g = s.game, p = s.place, grid = E.gridAt(g, p), main = !p.path.length;
   const st = (main ? g.last : analysisOf(g, grid as never).grid).cells[i], a = analysisOf(g, d.design!);
-  const cx = x + viewCenter(grid.size, i).x * cell, top = y + (viewCenter(grid.size, i).y - 0.5) * cell;
+  const cx = x + viewCenter(dimOf(grid), i).x * cell, top = y + (viewCenter(dimOf(grid), i).y - 0.5) * cell;
   const below = top < 380, left = Math.max(150, Math.min(innerWidth - 150, cx));
   const outs = links(grid).filter((l) => l.from === i), n = s.settings.notation;
   const rename = () => { s.dialog = { title: '구역 이름', input: E.zoneName(g, d), ok: '바꾸기', cancel: '취소', onOk: (t) => E.modify(g, p, i, { name: t.trim() || undefined }) }; s.notify(); };
@@ -144,7 +144,7 @@ const fmtE = (v: number, n: Parameters<typeof fmt>[1]) => `에너지 ${fmt(v, n)
 
 /** 여럿을 골랐을 때 */
 function Many({ x, y, cell }: { x: number; y: number; cell: number }) {
-  const s = useStore(), g = s.game, p = s.place, grid = E.gridAt(g, p), n = grid.size;
+  const s = useStore(), g = s.game, p = s.place, grid = E.gridAt(g, p), n = dimOf(grid);
   const xs = s.sel.map((i) => viewCenter(n, i).x), ys = s.sel.map((i) => viewCenter(n, i).y), top = y + (Math.min(...ys) - 0.5) * cell;
   const below = top < 190;
   return (
@@ -158,7 +158,7 @@ function Many({ x, y, cell }: { x: number; y: number; cell: number }) {
 /** 천체 조립기 팝업 (UI 11.3): 재료 게이지 · 가장 느린 재료 · 남은 시간 · 옮기기 · 천체 목록 · 철거 */
 function CelPopup({ x, y, cell, i }: { x: number; y: number; cell: number; i: number }) {
   const s = useStore(), g = s.game, p = s.place, grid = E.gridAt(g, p), d = grid.cells[i]!, k = Math.min(g.cel.k, CEL_COUNT - 1), span = flowerR(d.span) * 2 + 1;
-  const cx = x + viewCenter(grid.size, i).x * cell, top = y + (viewCenter(grid.size, i).y - span / 2) * cell;
+  const cx = x + viewCenter(dimOf(grid), i).x * cell, top = y + (viewCenter(dimOf(grid), i).y - span / 2) * cell;
   const below = top < 420, left = Math.max(190, Math.min(innerWidth - 190, cx)), eta = celEta(g), stuck = celBlocked(g);
   return (
     <div class={`popup panel cel-pop ${below ? 'below' : ''}`} style={px({ left, top: below ? top + span * cell + 8 : top - 8 })} data-testid="popup" onPointerDown={(e) => e.stopPropagation()}>

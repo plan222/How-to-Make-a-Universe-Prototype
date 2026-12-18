@@ -76,9 +76,9 @@ export function longPace(opt: { start: number; startIncome: number }) {
       out.push({ what: NODE[id].name, cost: stepCost(lv, id) + more * zonePrice(lv, r), gain: more * lines(lv, r) * m, apply: () => { lv = buyChain(lv, id); } });
     }
     // 장치 한도: 모든 1단 구역에 줄이 는다. 늘어난 장치 값까지 (판 전체 복사로 다시 깐다)
-    if (levelOf(lv, 'device_limit') < NODE.device_limit.maxLevel) {
-      const next = buyChain(lv, 'device_limit'), more = lines(next, r) - lines(lv, r);
-      out.push({ what: `장치 한도 Lv.${levelOf(lv, 'device_limit') + 1}`, cost: stepCost(lv, 'device_limit') + zones(s) * (zonePrice(next, r) - zonePrice(lv, r)), gain: zones(s) * more * m, apply: () => { lv = next; } });
+    if (levelOf(lv, 'device_limit_3') < NODE.device_limit_3.maxLevel) {
+      const next = buyChain(lv, 'device_limit_3'), more = lines(next, r) - lines(lv, r);
+      out.push({ what: `장치 한도 III Lv.${levelOf(lv, 'device_limit_3') + 1}`, cost: stepCost(lv, 'device_limit_3') + zones(s) * (zonePrice(next, r) - zonePrice(lv, r)), gain: zones(s) * more * m, apply: () => { lv = next; } });
     }
     // 생산량: 쿼크 · 전자를 한 레벨씩 같이 (둘 다 올라야 수소가 는다)
     const q = levelOf(lv, 'quark_production');

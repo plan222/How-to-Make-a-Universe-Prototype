@@ -3,10 +3,10 @@ import { intern, type Design, type Device, type Grid, type Wire } from './design
 import { applyLevels, makeGame, newRuntime, newSky, type CelState, type Flight, type Game, type Loose, type Runtime, type Sky } from './game';
 import { NODE } from './tree';
 
-/** 6: 관(연결이 칸을 차지한다). 그 전 저장은 읽지 않고 새로 시작한다 (ROADMAP 결정 11 · 13 · 14 · 15) */
-export const SAVE_VERSION = 7;
+/** 8: 직사각 판 (8 × 6 → 12 × 9 → 16 × 12). 그 전 저장은 읽지 않고 새로 시작한다 (ROADMAP 결정 11 · 13 · 14 · 15 · B109) */
+export const SAVE_VERSION = 8;
 type SavedDevice = Omit<Device, 'design'> & { design?: number };
-interface SavedGrid { size: number; cells: (SavedDevice | null)[]; wires: readonly Wire[]; tier?: number; supply?: readonly (Res | null)[] }
+interface SavedGrid { size: number; h?: number; cells: (SavedDevice | null)[]; wires: readonly Wire[]; tier?: number; supply?: readonly (Res | null)[] }
 interface Saved {
   version: number;
   /** 설계는 한 번씩만 적고 번호로 가리킨다. 안쪽 것이 먼저 온다 */
@@ -50,7 +50,7 @@ export function deserialize(text: string): Game & { view: number[] } {
   if (!Number.isFinite(s.energy) || !Number.isFinite(s.time) || !Number.isInteger(s.stage)) throw new Error('저장이 손상되었다');
   const made: Design[] = [];
   const grid = (x: SavedGrid): Grid => {
-    if (x.cells.length !== x.size * x.size) throw new Error('격자 크기가 맞지 않는다');
+    if (x.cells.length !== x.size * (x.h ?? x.size)) throw new Error('격자 크기가 맞지 않는다');
     return {
       ...x, cells: x.cells.map((c) => {
         if (!c) return null;

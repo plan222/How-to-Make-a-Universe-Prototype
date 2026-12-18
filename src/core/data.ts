@@ -1,5 +1,6 @@
 // 자원 · 조합법 · 장치 가격. 트리 노드 값은 여기가 아니라 Data/upgrade-tree.json 에 있다.
 
+import { dim, dimH, dimW, type Dim } from './hex';
 export const ELEMENTS = [
   'hydrogen', 'helium', 'lithium', 'beryllium', 'boron', 'carbon', 'nitrogen', 'oxygen', 'neon',
   'magnesium', 'silicon', 'sulfur', 'argon', 'calcium', 'titanium', 'chromium', 'iron',
@@ -93,20 +94,17 @@ export const GEN_RES: Partial<Record<Kind, Res>> = {
 export const isManual = (k: Kind) => k.startsWith('manual_');
 export const isManualGen = (k: Kind) => isManual(k) && !!GEN_RES[k];
 
-/** 시작 판의 한 변 */
-export const START_SIZE = 8;
-/** 1단 구역(공간 확장 1 의 판)의 한 변 */
-export const ZONE1_SIZE = 16;
-/** 시작 판의 장치 한도. 한도 업그레이드는 공간 확장 1 뒤에 열리므로 시작 판은 늘 이 값이다 (PRD 4.1) */
-export const START_LIMIT = 12;
+/** 시작 판 가로 × 세로. 판 넓히기를 사면 WIDE, 공간 확장 1 의 판(1단 구역)은 ZONE1 (ROADMAP B109) */
+export const START_DIM = dim(8, 6), WIDE_DIM = dim(12, 9), ZONE1_DIM = dim(16, 12);
+export const ZONE1_W = dimW(ZONE1_DIM), ZONE1_H = dimH(ZONE1_DIM);
 /** 장치 한도에 세는 장치: 생성기 · 조립기 (수동 · 자동 모두). 물류 장치와 천체 조립기는 세지 않는다 (PRD 4.1) */
 export const isLimited = (k: Kind) => GEN_RES[k] !== undefined || k === 'assembler' || k === 'manual_assembler';
 /** 마지막 판 단계 (공간 확장 9) */
 export const MAX_STAGE = 9;
-/** N단 구역의 한 변: 1단은 16 × 16 칸, 그 위는 (N−1)단 구역을 (N+1) × (N+1) (PRD 6.1) */
-export const zoneSize = (tier: number) => (tier <= 1 ? ZONE1_SIZE : tier + 1);
-/** 판 단계 s 의 판 한 변. 0 은 시작 판 8 × 8 */
-export const stageSize = (s: number) => (s === 0 ? START_SIZE : zoneSize(s));
+/** N단 구역의 크기: 1단은 16 × 12 칸, 그 위는 (N−1)단 구역을 (N+1) × (N+1) (PRD 6.1) */
+export const zoneDim = (tier: number): Dim => (tier <= 1 ? ZONE1_DIM : tier + 1);
+/** 판 단계 s 의 판 크기. 0 은 시작 판 8 × 6 (판 넓히기 뒤 12 × 9) */
+export const stageDim = (s: number, wide = false): Dim => (s === 0 ? (wide ? WIDE_DIM : START_DIM) : zoneDim(s));
 export const STAR_GOAL = 1e57;
 export const MANUAL_TIME = 1;
 export const isQuark = (r: Res | undefined) => r === 'up_quark' || r === 'down_quark';
@@ -129,7 +127,7 @@ export type Made = (typeof MADE)[number];
 const ENERGY_STATS = Object.fromEntries(MADE.map((r) => [`energy_${r}`, 1])) as Record<`energy_${Made}`, number>;
 export const BASE_STATS = {
   quark_production: 1, electron_production: 1, assembly_ratio: 1, carry_rate: 1, output_queue: 20, click_boost: 0, make_queue: 1, manual_quark_time: 1, auto_click: 0, auto_click_mult: 2, click_boost_auto: 0, auto_click_auto: 0,
-  void_io_speed: 2, void_capacity: 1000, device_limit: 24, ...ENERGY_STATS,
+  void_io_speed: 2, void_capacity: 1000, device_limit: 12, ...ENERGY_STATS,
   // 천체 보상 (PRD 11.7). 트리 노드가 아니라 만든 천체 수에서 나온다
   /** 종류마다 무료로 놓는 업 · 다운쿼크 수동 생성기 수 */
   manual_free: 1, drawer: 0,

@@ -262,19 +262,19 @@ layout(location=0) in vec2 corner; out vec2 vUv;
 void main() { vUv = corner * 0.5 + 0.5; gl_Position = vec4(corner, 0.0, 1.0); }`;
 
 // 칸은 위아래가 평평한 육각 판이다. 열마다 반 칸씩 엇갈린다 (홀수 열이 아래로). 칸 사이 틈(변)이 선이 다니는 길이다.
-// 판은 화면 가운데 놓인다 (가로 2R + (n − 1)·1.5R, 세로 n + 0.5).
+// 판은 화면 가운데 놓인다 (가로 2R + (w − 1)·1.5R, 세로 h + 0.5).
 // 구역 화면(uZone)에서는 빈 구역이 점선 테두리만 보이고 경계가 굵다 (UI U5.3 · U5.6)
 export const GRID_FS = `#version 300 es
 precision highp float;
-in vec2 vUv; uniform vec2 uView; uniform float uSize, uMargin, uTime, uZone, uFade; uniform vec4 uHover; out vec4 outColor;
+in vec2 vUv; uniform vec2 uView, uSize; uniform float uMargin, uTime, uZone, uFade; uniform vec4 uHover; out vec4 outColor;
 const float R = 0.577350269;
 float sdRoundBox(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
 float sdHex(vec2 p, float r) { const vec3 k = vec3(-0.866025404, 0.5, 0.577350269); p = abs(p); p -= 2.0 * min(dot(k.xy, p), 0.0) * k.xy; p -= vec2(clamp(p.x, -k.z * r, k.z * r), r); return length(p) * sign(p.y); }
 void main() {
   vec2 v = vec2(vUv.x, 1.0 - vUv.y) * uView - uMargin;
   float w = fwidth(v.x);
-  float bw = 2.0 * R + (uSize - 1.0) * 1.5 * R, bh = uSize + (uSize > 1.0 ? 0.5 : 0.0);
-  vec2 o = vec2((uSize - bw) * 0.5, (uSize - bh) * 0.5), p = v - o;
+  float bw = 2.0 * R + (uSize.x - 1.0) * 1.5 * R, bh = uSize.y + (uSize.x > 1.0 ? 0.5 : 0.0);
+  vec2 o = vec2((uSize.x - bw) * 0.5, (uSize.y - bh) * 0.5), p = v - o;
   float box = sdRoundBox(v - uSize * 0.5, vec2(bw, bh) * 0.5 + 0.13, 0.2);
   float inside = 1.0 - smoothstep(-w, w, box);
   vec3 col = vec3(0.012, 0.02, 0.05) * inside; float a = 0.9 * inside;
@@ -286,7 +286,7 @@ void main() {
   if (dq > dr && dq > ds) rq = -rr - rs; else if (dr > ds) rr = -rq - rs;
   float cx = rq, odd = mod(cx, 2.0), cy = rr + (cx - odd) * 0.5;
   vec2 c = vec2(R + cx * 1.5 * R, 0.5 + cy + odd * 0.5), lp = p - c;
-  bool on = cx >= 0.0 && cy >= 0.0 && cx < uSize && cy < uSize;
+  bool on = cx >= 0.0 && cy >= 0.0 && cx < uSize.x && cy < uSize.y;
   float d = sdHex(lp, uZone > 0.5 ? 0.41 : 0.47);
   float plate = (1.0 - smoothstep(-w, w, d)) * (on ? 1.0 : 0.0);
   float hot = uHover.z > 0.5 && vec2(cx, cy) == uHover.xy ? 1.0 : 0.0;

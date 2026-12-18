@@ -1,12 +1,12 @@
 import { useEffect, useRef } from 'preact/hooks';
-import { BASIC_STORAGE_CAP, GEN_RES, RES_NAME, SYMBOL, isManual, isManualGen, type Res } from '../core/data';
-import { RESULT, anchorOf, hasCel, hasOutput, inPorts, isResult, links, midIndex, outPorts, portSideOf, outSide, portSide, resultId, supplyId, supplyPort, type Design, type Grid, type Wire } from '../core/design';
-import { cubeAdd, cubeSub, flowerR, fromCube, toCube, toView, fromView, viewCell, viewCenter } from '../core/hex';
+import { BASIC_STORAGE_CAP, GEN_RES, stageDim, RES_NAME, SYMBOL, isManual, isManualGen, type Res } from '../core/data';
+import { RESULT, anchorOf, dimOf, midCell, hasCel, hasOutput, inPorts, isResult, links, outPorts, portSideOf, outSide, portSide, resultId, supplyId, supplyPort, type Design, type Grid, type Wire } from '../core/design';
+import { HEX_R, boardH, boardW, cubeAdd, cubeSub, dimH, flowerR, fromCube, toCube, toView, fromView, viewCell, viewCenter } from '../core/hex';
 import { mainProduct } from '../core/analysis';
 import { CELESTIALS, celNeed } from '../core/celestial';
 import { drawCel } from './celIcons';
 import * as E from '../core/edit';
-import { acceptsItem, analysisOf, celSplitLinks, autoTap, boost, cometMult, dragItem, dropLoose, envOf, pending, startMaking, storeTotal, surgeOf, type Loose } from '../core/game';
+import { acceptsItem, analysisOf, growOffset, celSplitLinks, autoTap, boost, cometMult, dragItem, dropLoose, envOf, pending, startMaking, storeTotal, surgeOf, type Loose } from '../core/game';
 import { fmt, fmtPct } from '../core/format';
 import { EXPAND_SHOW, store } from '../app/store';
 import { RES_COLOR, chipText, deviceLook } from '../render/colors';
@@ -58,34 +58,35 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
   const place = () => store.place;
   const active = () => !store.screen && !store.dialog && !store.locked;
   const grid = (): Grid => E.gridAt(store.game, place());
-  const size = grid().size, span = (size + margin * 2) * cell;
+  /** 판 크기: size 는 가로, high 는 세로 칸 수 */
+  const dm = dimOf(grid()), size = grid().size, high = dimH(dm), span = (size + margin * 2) * cell, spanH = (high + margin * 2) * cell, dkey = `${size}x${high}`;
   /** 테두리 포트 화살표는 칸 크기와 상관없이 같은 픽셀 크기 (10 × 10 의 칸 약 90px 기준) */
   const pk = Math.min(1, 90 / cell);
 
-  const pos = (e: PointerEvent | MouseEvent): Pt => { const r = glRef.current!.getBoundingClientRect(); return { x: ((e.clientX - r.left) / r.width) * (size + margin * 2) - margin, y: ((e.clientY - r.top) / r.height) * (size + margin * 2) - margin }; };
+  const pos = (e: PointerEvent | MouseEvent): Pt => { const r = glRef.current!.getBoundingClientRect(); return { x: ((e.clientX - r.left) / r.width) * (size + margin * 2) - margin, y: ((e.clientY - r.top) / r.height) * (high + margin * 2) - margin }; };
   /** 칸 가운데 · 칸을 감싼 1 × 1 상자의 왼쪽 위 (화면 좌표) */
-  const vc = (i: number) => viewCenter(size, i);
+  const vc = (i: number) => viewCenter(dm, i);
   const box = (i: number) => { const c = vc(i); return { x: c.x - 0.5, y: c.y - 0.5 }; };
   /** 누른 칸. 큰 천체 조립기가 덮은 칸이면 그 조립기 칸 */
-  const rawAt = (p: Pt) => viewCell(size, p);
+  const rawAt = (p: Pt) => viewCell(dm, p);
   const cellAt = (p: Pt) => { const i = rawAt(p); return i >= 0 ? anchorOf(grid(), i) : -1; };
   const BORDER = [supplyId(0), supplyId(1), supplyId(2), resultId(0), resultId(1), resultId(2)];
   const portAt = (p: Pt): number | null => {
     if (main) return null;
-    for (const id of BORDER) { const q = borderPort(size, id, 0.42 * pk); if (Math.hypot(p.x - q.x, p.y - q.y) < 0.4 * pk) return id; }
+    for (const id of BORDER) { const q = borderPort(dm, id, 0.42 * pk); if (Math.hypot(p.x - q.x, p.y - q.y) < 0.4 * pk) return id; }
     return null;
   };
   /** 끌어 그린 사각형 안에 가운데가 든 칸들 */
   const areaOf = (d: Drag) => {
     const x0 = Math.min(d.from.x, d.now.x), x1 = Math.max(d.from.x, d.now.x), y0 = Math.min(d.from.y, d.now.y), y1 = Math.max(d.from.y, d.now.y);
     const out: number[] = [];
-    for (let i = 0; i < size * size; i++) { const c = vc(i); if (c.x >= x0 && c.x <= x1 && c.y >= y0 && c.y <= y1) out.push(i); }
+    for (let i = 0; i < grid().cells.length; i++) { const c = vc(i); if (c.x >= x0 && c.x <= x1 && c.y >= y0 && c.y <= y1) out.push(i); }
     if (!out.length) { const i = rawAt(d.now); if (i >= 0) out.push(i); }
     return out;
   };
   /** 장치의 포트들: 입력 · 출력 (안 쓰는 변은 없다). 판 테두리 포트(음수)는 그 자리 하나 */
   const portsOfCell = (i: number): Port[] => {
-    if (i < 0) return [{ cell: i, io: isResult(i) ? 'in' : 'out', n: 0, side: 0, at: borderPort(size, i, 0.42 * pk) }];
+    if (i < 0) return [{ cell: i, io: isResult(i) ? 'in' : 'out', n: 0, side: 0, at: borderPort(dm, i, 0.42 * pk) }];
     const d = grid().cells[i];
     if (!d || (d.kind === 'zone' && !d.design!.cells.some((x) => x))) return [];
     const r = 0.36;
@@ -133,7 +134,7 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
   const looseAt = (p: Pt) => {
     // 움직이는 대상이라 넉넉하게: 누른 곳에서 반 칸 안이면 잡는다
     let best: Loose | null = null, near = 0.5;
-    if (main) for (const l of store.game.loose) { const v = toView(size, l), d = Math.hypot(p.x - v.x, p.y - v.y); if (d < near) { near = d; best = l; } }
+    if (main) for (const l of store.game.loose) { const v = toView(dm, l), d = Math.hypot(p.x - v.x, p.y - v.y); if (d < near) { near = d; best = l; } }
     return best;
   };
   /** 장치 몸체 위인가 (틈이 아니라) */
@@ -157,7 +158,7 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
   /** 겨눈 입력 포트. 포트를 겨눠 놓은 것만 친다. 장치를 아무 데나 겨누면 알맞은 입력을 골라 준다 */
   const nearPort = (p: Pt, i: number) => { const q = portHit(p, [i], PORT_R_DRAG * 1.6); return q?.io === 'in' ? q.n : -1; };
   /** from 칸이 to 칸으로 가면 list 의 칸들이 가는 곳 (육각 세 축 좌표로 더한다) */
-  const shifted = (list: number[], from: number, to: number) => { const d = cubeSub(toCube(size, to), toCube(size, from)); return list.map((c) => fromCube(size, cubeAdd(toCube(size, c), d))); };
+  const shifted = (list: number[], from: number, to: number) => { const d = cubeSub(toCube(dm, to), toCube(dm, from)); return list.map((c) => fromCube(dm, cubeAdd(toCube(dm, c), d))); };
   const moveGroup = (list: number[], from: number, to: number) => {
     const f = E.moveMany(store.game, place(), list, from, to);
     if (f) store.fail(f); else store.sel = shifted(list, from, to).filter((c) => c >= 0 && grid().cells[c]);
@@ -281,7 +282,7 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
     const p = pos(e), i = cellAt(p);
     d.now = p;
     const refused = '지금은 그 재료가 들어갈 자리가 없다';
-    if (d.kind === 'loose') { const h = fromView(size, p); if (!dropLoose(g, d.loose!, h.x, h.y)) store.toast(refused, 'warn'); }
+    if (d.kind === 'loose') { const h = fromView(dm, p); if (!dropLoose(g, d.loose!, h.x, h.y)) store.toast(refused, 'warn'); }
     else if (d.kind === 'move' && d.group) {
       if (d.moved) { if (i >= 0 && i !== d.cell) moveGroup(d.group, d.cell, i); }
       else if (isGen(d.cell)) make(d.cell);
@@ -334,7 +335,7 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
     };
     raf = requestAnimationFrame(frame);
     return () => { cancelAnimationFrame(raf); r.dispose(); };
-  }, [size, cell]);
+  }, [dkey, cell]);
 
   /** 처음에는 판 없이 핵자 조립기와 떠다니는 쿼크만 — 광활한 우주. 수동 쿼크 생성기를 사면 판이 서서히 드러난다 (UI U4) */
   const reveal = useRef<{ closed: boolean; at: number | null }>({ closed: false, at: null });
@@ -349,9 +350,9 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
   const preview = (w: Wire): Pt[] => viewRoute(grid(), w);
   function draw(r: Renderer, ctx: CanvasRenderingContext2D, now: number) {
     const g = store.game, gr = grid(), p = place(), on = active();
-    if (gr.size !== size) return;
+    if (gr.size !== size || dimH(dimOf(gr)) !== high) return;
     const dpr = Math.min(devicePixelRatio || 1, 2), W = Math.round(span * dpr);
-    r.resize(W, W);
+    r.resize(W, Math.round(spanH * dpr));
     const res = main ? g.last : analysisOf(g, gr as Design).grid;
     const m = mouse.current, hover = on && m ? cellAt(m) : -1, d = drag.current;
     const hb = hover >= 0 ? box(hover) : { x: 0, y: 0 }, hx = hb.x, hy = hb.y;
@@ -388,7 +389,7 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
       extra.push({ ...ghostTile(hx + 0.5 + margin, hy + 0.5 + margin, look, portsOf(src), false, ok && cost <= g.energy), kind: 3, fill: fillLevel(src.design!, g.stats.device_limit) });
       labels.push({ x: hx + 0.5, y: hy - 0.06, text: cost > 0 ? `비용 ${fmt(cost, store.settings.notation)}` : cost < 0 ? `환불 ${fmt(-cost, store.settings.notation)}` : '무료', warn: cost > g.energy });
     } else if (on && hover >= 0 && store.pasting && store.clip) {
-      const at = E.clipCells(store.clip, size, hover);
+      const at = E.clipCells(store.clip, dm, hover);
       store.clip.cells.forEach((c, k) => {
         const ok = at[k] >= 0 && !gr.cells[at[k]] && !E.fitFail(g, p, c.d) && !E.clipOver(g, p, store.clip!);
         if (at[k] >= 0) extra.push(ghostTile(vc(at[k]).x + margin, vc(at[k]).y + margin, deviceLook(c.d, null), portsOf(c.d), isManual(c.d.kind), ok));
@@ -459,7 +460,7 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
       // 이을 수 있는 장치를 밝히고, 나머지는 흐리게
       gr.cells.forEach((c, i) => { const t = c && tileAt(i); if (t) { t.blocked = 0; if (from.includes(i)) t.selected = 1; else if ('port' in E.pickPort(g, gr, from[0], i)) t.selected = glow; else t.alpha = 0.4; } });
       const bp = m ? portAt(m) : null, rp = bp !== null && isResult(bp) ? bp : null;
-      const end = m && rp !== null ? borderPort(size, rp) : m, to = rp ?? hover;
+      const end = m && rp !== null ? borderPort(dm, rp) : m, to = rp ?? hover;
       if (end && (to >= 0 || rp !== null) && !from.includes(to)) {
         for (const f of from) { const plan = E.planWire(g, p, f, to, to >= 0 && m ? nearPort(m, to) : -1); if (typeof plan !== 'string') wires.push(...ghostWire(preview(plan), true, margin)); }
       } else if (end) for (const f of from) wires.push(...ghostWire([outPoint(gr, f), end], true, margin));
@@ -471,14 +472,15 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
         g.main.cells.forEach((c, i) => { const t = c && acceptsItem(g, i, q) ? tileAt(i) : null; if (t) t.selected = glow; });
       }
     }
-    r.draw({ size, margin, time: now / 1000, grid: true, gridFade: boardFade(now), zone: store.zoneLevel, hover: hover >= 0 ? { x: hover % size, y: Math.floor(hover / size) } : null, tiles: [...tiles, ...extra], wires, pipes, items: items.map((x) => x.tile) });
+    r.draw({ size, h: high, margin, time: now / 1000, grid: true, gridFade: boardFade(now), zone: store.zoneLevel, hover: hover >= 0 ? { x: hover % size, y: Math.floor(hover / size) } : null, tiles: [...tiles, ...extra], wires, pipes, items: items.map((x) => x.tile) });
 
     // 글자는 위에 겹친 2D 캔버스에 쓴다
     const cv = ctx.canvas;
-    if (cv.width !== W) { cv.width = W; cv.height = W; }
+    const WH = Math.round(spanH * dpr);
+    if (cv.width !== W || cv.height !== WH) { cv.width = W; cv.height = WH; }
     const k = cell * dpr;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, W, W);
+    ctx.clearRect(0, 0, W, WH);
     ctx.setTransform(k, 0, 0, k, margin * k, margin * k);
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const text = (s: string, x: number, y: number, h: number, color: string, w = 700) => {
@@ -580,7 +582,7 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
 
     if (!main) {
       for (const id of BORDER) {
-        const out = isResult(id), q = borderPort(size, id, 0.42 * pk), port = out ? -1 : supplyPort(id), rs = out ? res.outs[[RESULT, -5, -6].indexOf(id)]?.res ?? null : gr.supply![port];
+        const out = isResult(id), q = borderPort(dm, id, 0.42 * pk), port = out ? -1 : supplyPort(id), rs = out ? res.outs[[RESULT, -5, -6].indexOf(id)]?.res ?? null : gr.supply![port];
         // 화살표는 판 안쪽으로 (공급) · 바깥으로 (결과)
         const side = portSideOf(id), dir = (60 * side) * Math.PI / 180, color = rs ? RES_COLOR[rs] : '#5d78a8', ang = out ? dir : dir + Math.PI;
         const hot = on && m && portAt(m) === id;
@@ -658,29 +660,32 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
   function expanding(ctx: CanvasRenderingContext2D, now: number) {
     const box = boxRef.current!, t = now - store.expandAt, s = store.expandStage;
     if (t >= EXPAND_SHOW || t < 0) { if (box.style.transform) box.style.transform = ''; return; }
-    const m = midIndex(size), r = s === 1 ? { x: 2, w: 5 } : { x: m, w: 1 }, hold = s === 1 ? 0 : 800, run = 1000;
+    // 옛 판이 차지한 자리 (화면 좌표): 판 넓히기 · 공간 확장 1 은 옛 판 전체, 2 부터는 가운데 한 칸
+    const grows = s <= 1, old = grows ? stageDim(0, s === 1) : 1, o = growOffset(old, dm);
+    const a0 = vc(grows ? o.y * size + o.x : midCell(dm)), r = grows ? { x: a0.x - HEX_R, y: a0.y - 0.5, w: boardW(old), h: boardH(old) } : { x: a0.x - 0.5, y: a0.y - 0.5, w: 1, h: 1 };
+    const hold = grows ? 0 : 800, run = 1000;
     const e = Math.min(1, Math.max(0, (t - hold) / run)), ease = 1 - (1 - e) ** 3;
-    const k = (size / r.w) ** (1 - ease), M = margin * cell, off = M - k * (M + r.x * cell);
+    const k = Math.min(size / r.w, high / r.h) ** (1 - ease), M = margin * cell, offX = M - k * (M + r.x * cell), offY = M - k * (M + r.y * cell);
     box.style.transformOrigin = '0 0';
-    box.style.transform = `translate(${off}px, ${off}px) scale(${k})`;
-    if (s === 1) return;
+    box.style.transform = `translate(${offX}px, ${offY}px) scale(${k})`;
+    if (grows) return;
     // 테두리 (0 ~ 0.4초) → 포트 (0.4 ~ 0.8초)
-    const a = Math.min(1, t / 400), b = Math.min(1, Math.max(0, (t - 400) / 400)), x0 = r.x, w = r.w;
+    const a = Math.min(1, t / 400), b = Math.min(1, Math.max(0, (t - 400) / 400)), x0 = r.x, y0 = r.y, w = r.w;
     ctx.strokeStyle = `rgba(150,200,255,${0.9 * a})`; ctx.lineWidth = 0.03 / k * size / 3;
-    ctx.beginPath(); ctx.roundRect(x0 - 0.04, x0 - 0.04, w + 0.08, w + 0.08, 0.08); ctx.stroke();
+    ctx.beginPath(); ctx.roundRect(x0 - 0.04, y0 - 0.04, w + 0.08, w + 0.08, 0.08); ctx.stroke();
     if (b > 0) {
       ctx.fillStyle = `rgba(150,200,255,${b})`;
       const tri = (cx: number, cy: number, dx: number, dy: number) => { const z = 0.08 * b; ctx.beginPath(); ctx.moveTo(cx + dx * z * 1.4, cy + dy * z * 1.4); ctx.lineTo(cx - dy * z, cy + dx * z); ctx.lineTo(cx + dy * z, cy - dx * z); ctx.closePath(); ctx.fill(); };
-      tri(x0 + w / 2, x0 - 0.05, 0, 1); tri(x0 + w / 2, x0 + w + 0.05, 0, -1); tri(x0 - 0.05, x0 + w / 2, 1, 0); tri(x0 + w + 0.05, x0 + w / 2, 1, 0);
+      tri(x0 + w / 2, y0 - 0.05, 0, 1); tri(x0 + w / 2, y0 + w + 0.05, 0, -1); tri(x0 - 0.05, y0 + w / 2, 1, 0); tri(x0 + w + 0.05, y0 + w / 2, 1, 0);
     }
   }
 
   return (
-    <div ref={boxRef} class="board" style={px({ width: span, height: span })} data-testid="board" data-size={size} data-margin={margin} data-view={store.view.join('.')} onWheel={wheel}>
-      <canvas ref={glRef} style={px({ width: span, height: span, cursor: store.tool === 'select' && !store.mode ? 'default' : 'crosshair' })}
+    <div ref={boxRef} class="board" style={px({ width: span, height: spanH })} data-testid="board" data-size={size} data-high={high} data-margin={margin} data-view={store.view.join('.')} onWheel={wheel}>
+      <canvas ref={glRef} style={px({ width: span, height: spanH, cursor: store.tool === 'select' && !store.mode ? 'default' : 'crosshair' })}
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={() => { if (!drag.current) mouse.current = null; }}
         onPointerCancel={() => { if (drag.current?.loose) drag.current.loose.held = false; drag.current = null; }} onContextMenu={(e) => e.preventDefault()} />
-      <canvas ref={txRef} class="text" style={px({ width: span, height: span })} />
+      <canvas ref={txRef} class="text" style={px({ width: span, height: spanH })} />
     </div>
   );
 }

@@ -199,7 +199,7 @@
     {
       "id": "device_limit",
       "name": "장치 한도",
-      "note": "기본 24. 1단 구역 하나에 놓는 생성기 · 조립기 수. 시작 판은 12 로 고정"
+      "note": "기본 12. 시작 판과 1단 구역 하나에 놓는 생성기 · 조립기 수 (12 → 24 → 48 → 72 → 96 → 120 → 144)"
     },
     {
       "id": "click_boost",
@@ -1048,6 +1048,86 @@
       "pos": null
     },
     {
+      "id": "board_widen",
+      "name": "판 넓히기",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            300
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "device_limit",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "unlock",
+          "target": "판 12 × 9 칸",
+          "value": 1,
+          "perLevel": false
+        },
+        {
+          "type": "add",
+          "target": "device_limit",
+          "value": 24,
+          "perLevel": false
+        }
+      ],
+      "description": "판이 8 × 6 에서 12 × 9 로 넓어지고 장치 한도가 24 → 48 이 된다",
+      "designNote": "공간 확장이 아니다 (판 단계는 그대로 0). 8 × 6 은 12 × 9 의 가운데에 그대로 놓인다 (ROADMAP B109)",
+      "tags": [
+        "초반"
+      ],
+      "pos": null
+    },
+    {
+      "id": "device_limit_2",
+      "name": "장치 한도 II",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            500
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "board_widen",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "add",
+          "target": "device_limit",
+          "value": 24,
+          "perLevel": false
+        }
+      ],
+      "description": "12 × 9 판에 놓는 생성기 · 조립기 48 → 72",
+      "designNote": "공간 확장 1 의 선행 (ROADMAP B109)",
+      "tags": [
+        "초반"
+      ],
+      "pos": null
+    },
+    {
       "id": "expand_1",
       "name": "공간 확장 1",
       "status": "idea",
@@ -1056,7 +1136,50 @@
         {
           "resource": "energy",
           "values": [
-            300
+            800
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "device_limit_2",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "unlock",
+          "target": "판 16 × 12 칸 (1단 구역)",
+          "value": 1,
+          "perLevel": false
+        },
+        {
+          "type": "add",
+          "target": "device_limit",
+          "value": 24,
+          "perLevel": false
+        }
+      ],
+      "description": "판이 12 × 9 에서 16 × 12 로 넓어지고 장치 한도가 72 → 96 이 된다",
+      "designNote": "장치 한도 II 다음에 연다. 12 × 9 는 16 × 12 의 가운데에 그대로 놓인다 (ROADMAP B109)",
+      "tags": [
+        "공간 확장"
+      ],
+      "pos": null
+    },
+    {
+      "id": "device_limit",
+      "name": "장치 한도",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            150
           ]
         }
       ],
@@ -1071,32 +1194,30 @@
       },
       "effects": [
         {
-          "type": "unlock",
-          "target": "판 16 × 16 칸 (1단 구역)",
-          "value": 1,
+          "type": "add",
+          "target": "device_limit",
+          "value": 12,
           "perLevel": false
         }
       ],
-      "description": "판이 8 × 8 에서 16 × 16 으로 넓어진다. 장치 한도가 12 에서 24 가 된다",
-      "designNote": "수소를 조금 만들어 본 뒤 연다. 200 ~ 500 E (PRD 6.1). 8 × 8 은 16 × 16 의 5 ~ 12번째 칸에 놓인다",
+      "description": "시작 판(8 × 6)에 놓는 생성기 · 조립기 12 → 24",
+      "designNote": "칸은 그대로 두고 한도만 는다. 판 넓히기의 선행 (2026-12-18 사용자 요청, ROADMAP B109)",
       "tags": [
-        "공간 확장"
+        "초반"
       ],
       "pos": null
     },
     {
-      "id": "device_limit",
-      "name": "장치 한도",
+      "id": "device_limit_3",
+      "name": "장치 한도 III",
       "status": "idea",
-      "maxLevel": 4,
+      "maxLevel": 2,
       "cost": [
         {
           "resource": "energy",
           "values": [
-            300,
-            1000,
-            5000,
-            30000
+            1500,
+            5000
           ]
         }
       ],
@@ -1113,20 +1234,17 @@
         {
           "type": "add",
           "target": "device_limit",
-          "value": 8,
+          "value": 24,
           "perLevel": true,
           "values": [
-            8,
-            8,
-            8,
-            16
+            24,
+            24
           ]
         }
       ],
-      "description": "1단 구역마다 놓을 수 있는 생성기 · 조립기 24 → 32 → 40 → 48 → 64",
-      "designNote": "초반에 다 사는 항목이다. 공간 확장 2 ~ 3 무렵까지 4레벨을 모두 사는 것을 목표로 한다. 이미 있는 구역과 새로 생기는 구역 모두 이 값을 쓴다 (PRD 4.1)",
+      "description": "1단 구역(16 × 12)마다 놓는 생성기 · 조립기 96 → 120 → 144",
+      "designNote": "이미 있는 구역과 새로 생기는 구역 모두 이 값을 쓴다 (PRD 4.1, ROADMAP B109)",
       "tags": [
-        "초반",
         "공간 확장"
       ],
       "pos": null

@@ -1,5 +1,5 @@
-import { PRICE, isLimited, zoneSize, type Kind, type Res } from './data';
-import { boardH, boardW, center, flower, flowerR, hexRoute, pathLength, portCorner, type XY } from './hex';
+import { PRICE, isLimited, zoneDim, type Kind, type Res } from './data';
+import { boardH, boardW, center, dim, dimCount, dimH, dimW, flower, flowerR, hexRoute, pathLength, portCorner, type Dim, type XY } from './hex';
 
 /** 포트가 놓이는 육각의 꼭짓점: 0 오른쪽 · 1 오른아래 · 2 왼아래 · 3 왼쪽 · 4 왼위 · 5 오른위 */
 export type Side = 0 | 1 | 2 | 3 | 4 | 5;
@@ -26,7 +26,10 @@ export type Io = 'in' | 'out' | null;
 /** port: 받는 쪽 입력 포트 (0 · 1 · 2, 보관함은 변). out: 선이 나가는 출력 포트 (0 · 1 · 2, 보관함은 변). 없으면 0 */
 export interface Wire { readonly from: number; readonly to: number; readonly port: number; readonly out?: number }
 export interface Grid {
+  /** 가로 칸 수 */
   readonly size: number;
+  /** 세로 칸 수. 없으면 size (정사각) */
+  readonly h?: number;
   readonly cells: readonly (Device | null)[];
   readonly wires: readonly Wire[];
   readonly tier?: number;
@@ -79,24 +82,27 @@ export const designId = (d: Design) => ids.get(d)!;
 
 export function intern(d: Design): Design {
   if (ids.has(d)) return d;
-  const key = JSON.stringify([d.tier, d.size, d.supply, d.wires.map((w) => [w.from, w.to, w.port]),
+  const key = JSON.stringify([d.tier, d.size, d.h, d.supply, d.wires.map((w) => [w.from, w.to, w.port]),
     d.wires.map((w) => w.out ?? -9), d.cells.map((c) => c && [c.kind, c.rot, c.recipe ?? 0, c.res ?? 0, c.name ?? 0, c.span ?? 0, c.io ?? 0, c.outs ?? 0, c.design ? designId(intern(c.design)) : 0])]);
   const hit = pool.get(key);
   if (hit) return hit;
-  const made: Design = { tier: d.tier, size: d.size, supply: d.supply, wires: d.wires, cells: d.cells.map((c) => (c?.design ? { ...c, design: intern(c.design) } : c)) };
+  const made: Design = { tier: d.tier, size: d.size, ...(d.h !== undefined && d.h !== d.size ? { h: d.h } : {}), supply: d.supply, wires: d.wires, cells: d.cells.map((c) => (c?.design ? { ...c, design: intern(c.design) } : c)) };
   ids.set(made, nextId++);
   pool.set(key, made);
   return made;
 }
 export const emptyDesign = (tier: number): Design => {
-  const size = zoneSize(tier);
-  return intern({ tier, size, cells: Array(size * size).fill(null), wires: [], supply: [null, null, null] });
+  return intern({ tier, ...emptyGrid(zoneDim(tier)), supply: [null, null, null] });
 };
 /** 빈 구역 하나 */
 export const emptyZone = (tier: number): Device => ({ kind: 'zone', rot: 0, design: emptyDesign(tier) });
 /** 안에 아무것도 없는 구역 (빈 칸과 같다) */
 export const isEmptyZone = (d: Device | null | undefined) => !d || (d.kind === 'zone' && !d.design!.cells.some((c) => c));
-export const emptyGrid = (size: number): Grid => ({ size, cells: Array(size * size).fill(null), wires: [] });
+export const emptyGrid = (n: Dim): Grid => ({ ...dimFields(n), cells: Array(dimCount(n)).fill(null), wires: [] });
+/** 판 크기 (hex 함수에 넘긴다) */
+export const dimOf = (g: { readonly size: number; readonly h?: number }): Dim => dim(g.size, g.h ?? g.size);
+/** Grid 에 적는 크기: size(가로)와, 정사각이 아니면 h */
+export const dimFields = (n: Dim): { size: number; h?: number } => (dimW(n) === dimH(n) ? { size: dimW(n) } : { size: dimW(n), h: dimH(n) });
 
 /** 설계마다 한 번만 계산하는 함수 */
 export function memoDesign<T>(fn: (d: Design) => T): (d: Design) => T {
@@ -120,7 +126,7 @@ export const limitedDevices = memoDesign((d): number => d.cells.reduce((s, c) =>
 /** N단 구역에 들어가는 칸 수 */
 export function zoneCells(tier: number): number {
   let n = 1;
-  for (let t = 1; t <= tier; t++) n *= zoneSize(t) ** 2;
+  for (let t = 1; t <= tier; t++) n *= dimCount(zoneDim(t));
   return n;
 }
 const containsIn = (kind: Kind) => {
@@ -148,7 +154,7 @@ export function coverOf(g: Grid): Map<number, number> {
     g.cells.forEach((c, i) => {
       // 꽃모양: 가운데 칸이 장치 칸이고 둘레 칸이 덮인다
       const R = flowerR(c?.span);
-      if (R) for (const k of flower(g.size, i, R) ?? []) if (k !== i) m!.set(k, i);
+      if (R) for (const k of flower(dimOf(g), i, R) ?? []) if (k !== i) m!.set(k, i);
     });
     coverCache.set(g, m);
   }
@@ -165,9 +171,11 @@ export const isFreeCell = (g: Grid, i: number) => !g.cells[i] && !coverOf(g).has
 export type Link = Wire;
 /** 판 한 변의 가운데 칸 번호(⌊(k − 1) / 2⌋). 확장할 때 옛 판이 놓이는 자리 (PRD 6.3) */
 export const midIndex = (size: number) => Math.floor((size - 1) / 2);
+/** 판 가운데 칸 */
+export const midCell = (n: Dim) => midIndex(dimH(n)) * dimW(n) + midIndex(dimW(n));
 /** 판 테두리 포트의 자리 (육각 좌표). 구역의 포트(꼭짓점)와 같은 쪽에 둔다 (PRD 6.2):
  *  공급구 0 · 1 · 2 = 왼쪽 · 왼아래 · 왼위, 결과구 0 · 1 · 2 = 오른쪽 · 오른위 · 오른아래 */
-export function portPoint(size: number, id: number): { x: number; y: number } {
+export function portPoint(size: Dim, id: number): { x: number; y: number } {
   const W = boardW(size), H = boardH(size);
   // 꼭짓점 0 ~ 5 쪽의 테두리 자리
   const at = [{ x: W, y: H / 2 }, { x: W, y: H * 0.82 }, { x: 0, y: H * 0.82 }, { x: 0, y: H / 2 }, { x: 0, y: H * 0.18 }, { x: W, y: H * 0.18 }];
@@ -175,13 +183,13 @@ export function portPoint(size: number, id: number): { x: number; y: number } {
 }
 /** 장치 포트(꼭짓점 side)의 자리 (큰 장치는 꽃모양 바깥 꼭짓점). 판 테두리 포트(음수)는 그 자리 */
 export function sidePt(grid: Grid, i: number, side: number): XY {
-  if (i < 0) return portPoint(grid.size, i);
-  return portCorner(grid.size, i, flowerR(grid.cells[i]?.span), side);
+  if (i < 0) return portPoint(dimOf(grid), i);
+  return portCorner(dimOf(grid), i, flowerR(grid.cells[i]?.span), side);
 }
 /** 선의 두 끝: 출력 포트 → 입력 포트 */
 export function wireEnds(g: Grid, w: Wire): [XY, XY] {
-  const a = w.from >= 0 ? sidePt(g, w.from, outSide(g.cells[w.from]!, w.out)) : portPoint(g.size, w.from);
-  const b = w.to >= 0 ? sidePt(g, w.to, portSide(g.cells[w.to]!, w.port)) : portPoint(g.size, w.to);
+  const a = w.from >= 0 ? sidePt(g, w.from, outSide(g.cells[w.from]!, w.out)) : portPoint(dimOf(g), w.from);
+  const b = w.to >= 0 ? sidePt(g, w.to, portSide(g.cells[w.to]!, w.port)) : portPoint(dimOf(g), w.to);
   return [a, b];
 }
 const routeCache = new WeakMap<Grid, Map<string, XY[]>>();
@@ -194,8 +202,8 @@ export function wireRoute(g: Grid, w: Wire): XY[] {
   if (!r) {
     const [a, b] = wireEnds(g, w), cover = coverOf(g);
     // 큰 장치 안쪽으로는 다니지 않는다
-    const big = [...new Set(cover.values())].map((c) => ({ at: center(g.size, c), r: flowerR(g.cells[c]?.span) + 0.2 }));
-    r = hexRoute(g.size, a, b, big.length ? (p) => big.some((k) => Math.hypot(p.x - k.at.x, p.y - k.at.y) < k.r) : undefined);
+    const big = [...new Set(cover.values())].map((c) => ({ at: center(dimOf(g), c), r: flowerR(g.cells[c]?.span) + 0.2 }));
+    r = hexRoute(dimOf(g), a, b, big.length ? (p) => big.some((k) => Math.hypot(p.x - k.at.x, p.y - k.at.y) < k.r) : undefined);
     m.set(k, r);
   }
   return r;

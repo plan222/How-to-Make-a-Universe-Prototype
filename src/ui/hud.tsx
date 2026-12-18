@@ -55,7 +55,7 @@ function celWait(s: Store, g: Game): string {
 }
 /** 천체가 목표일 때도 놓치지 않게: 지금 살 수 있는 큰 해금 하나 (공간 확장 · 자동 장치 · 장치 한도) */
 function bigBuy(g: Game): string | null {
-  const list = [`expand_${g.stage + 1}`, 'auto_generators', 'assembler', 'device_limit'];
+  const list = [`expand_${g.stage + 1}`, 'board_widen', 'device_limit', 'device_limit_2', 'auto_generators', 'assembler', 'device_limit_3'];
   return list.find((id) => NODE[id] && nodeState(g, id) === 'ready') ?? null;
 }
 function CelGoal({ g }: { g: Game }) {

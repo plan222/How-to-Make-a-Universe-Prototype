@@ -11,7 +11,7 @@ const COL = 206, ROW = 112, W = 176, H = 92, PAD = 28;
 const POS: Record<string, [number, number]> = {
   manual_quark_generator: [-3, 3], basic_storage: [-2, 3], click_boost: [-1, 3], quark_queue: [0, 3], quark_queue_v2: [1, 2], quark_production_v1: [2, 2], recipe_hydrogen: [1, 3],
   auto_generators: [2, 3], auto_click: [3, 2], auto_click_mult: [3, 1], void_pouch: [2, 5], assembler: [3, 3], void_io_speed: [3, 6], void_capacity: [3, 7], storage: [4, 5],
-  celestial_assembler: [-1, 4], expand_1: [2, 4], recipe_helium: [4, 3], recipe_nitrogen: [9, 4],
+  celestial_assembler: [-1, 4], recipe_helium: [4, 3], recipe_nitrogen: [9, 4],
   quark_production: [5, 6], electron_production: [5, 7],
 };
 // 공간 확장 줄: 확장 2 부터 맨 위로 뻗는다
@@ -23,6 +23,8 @@ POS.energy_hydrogen = [1, 4]; POS.energy_nucleon = [-2, 4];
 POS.click_boost_auto = [-1, 2];
 // 클릭 강화 다음 확장 둘: 수동 쿼크 생성기 확장 → 핵자 조립기 확장
 POS.manual_quark_expand = [0, 4]; POS.hand_assembler_expand = [1, 5];
+// 판 넓히기 사슬: 장치 한도 → 판 넓히기 → 장치 한도 II → 공간 확장 1 → 장치 한도 III
+['device_limit', 'board_widen', 'device_limit_2', 'expand_1', 'device_limit_3'].forEach((id, i) => { POS[id] = [3 + i, 4]; });
 // 데이터에 새 노드가 생겨도 화면에서 빠지지 않게 맨 아래에 둔다
 NODES.filter((n) => !POS[n.id]).forEach((n, i) => { POS[n.id] = [6 + i, 7]; });
 

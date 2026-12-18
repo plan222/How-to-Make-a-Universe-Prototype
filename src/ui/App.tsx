@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import * as E from '../core/edit';
+import { dimOf } from '../core/design';
 import { store, useStore } from '../app/store';
 import { BoardView } from './BoardView';
 import { GuideBar, Palette, Toolbar, TopBar, firstCard, pressCard } from './hud';
@@ -84,13 +85,13 @@ function zoomStyle(z: ReturnType<typeof useStore>['zoom']): Record<string, strin
 
 /** 옆 구역 화살표 자리: 판 둘레 여백 안, 테두리 포트 화살표 옆 (위 · 아래는 왼쪽으로, 왼쪽 · 오른쪽은 아래로 비킨다) */
 function sideAt(l: Layout, dx: number, dy: number) {
-  const cx = l.x + l.span / 2, cy = l.y + l.span / 2, edge = 6;
-  if (dy) return { left: cx - 64 - 16, top: dy < 0 ? l.y + edge : l.y + l.span - 32 - edge };
+  const cx = l.x + l.span / 2, cy = l.y + l.spanH / 2, edge = 6;
+  if (dy) return { left: cx - 64 - 16, top: dy < 0 ? l.y + edge : l.y + l.spanH - 32 - edge };
   return { left: dx < 0 ? l.x + edge : l.x + l.span - 32 - edge, top: cy + 56 - 16 };
 }
 
 export function App() {
-  const s = useStore(), zone = s.view.length > 0, size = E.gridAt(s.game, s.place).size, l = useLayout(size, zone);
+  const s = useStore(), zone = s.view.length > 0, grid = E.gridAt(s.game, s.place), size = `${grid.size}x${grid.h ?? grid.size}`, l = useLayout(dimOf(grid), zone);
   const [port, setPort] = useState<number | null>(null);
   const key = s.view.join('.');
   useEffect(() => setPort(null), [key]);
@@ -102,7 +103,7 @@ export function App() {
   return (
     <main class={s.sky ? 'sky-view' : ''}>
       <Backdrop />
-      <div key={`z${s.zoom?.n ?? 0}`} class={`field ${s.zoom ? `zoom-${s.zoom.kind}` : ''}`} style={{ ...px({ left: l.x, top: l.y, width: l.span, height: l.span }), ...zoomStyle(s.zoom) }}><BoardView key={`${key}|${size}|${l.cell}`} cell={l.cell} margin={l.margin} onSupply={setPort} /></div>
+      <div key={`z${s.zoom?.n ?? 0}`} class={`field ${s.zoom ? `zoom-${s.zoom.kind}` : ''}`} style={{ ...px({ left: l.x, top: l.y, width: l.span, height: l.spanH }), ...zoomStyle(s.zoom) }}><BoardView key={`${key}|${size}|${l.cell}`} cell={l.cell} margin={l.margin} onSupply={setPort} /></div>
       {zone && ([[-1, 0, '←', 'A'], [1, 0, '→', 'D'], [0, -1, '↑', 'W'], [0, 1, '↓', 'S']] as const).map(([dx, dy, t, k]) => (
         <button key={k} class="side-nav" data-side={k} disabled={!s.canSide(dx, dy)} title={`옆 구역으로 (${k})`} aria-label={`옆 구역으로 ${t}`} onClick={() => s.side(dx, dy)}
           style={px(sideAt(l, dx, dy))}>{t}</button>))}

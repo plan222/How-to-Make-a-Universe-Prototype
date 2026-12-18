@@ -1,14 +1,14 @@
 // 판과 구역 안을 고치는 모든 동작. 놓으면 바로 내고 빼면 바로 돌려받는다 (ROADMAP 결정 4).
-import { GEN_RES, RECIPES, RES_NAME, START_LIMIT, isLimited, isManual, type BasicKind, type Res } from './data';
+import { GEN_RES, RECIPES, RES_NAME, isLimited, isManual, type BasicKind, type Res } from './data';
 import { mainProduct, outResAt } from './analysis';
 import {
-  anchorOf, isResult, outPorts, resultId, sidePt, coverOf, emptyDesign, emptyZone, hasCel, hasOutput, hasStorage, inPorts, intern, ioOf, isEmptyZone, isFreeCell, isStore, links, outSide, portPoint, portSide, price, stripCel, supplyId, supplyPort,
+  anchorOf, dimOf, isResult, outPorts, resultId, sidePt, coverOf, emptyDesign, emptyZone, hasCel, hasOutput, hasStorage, inPorts, intern, ioOf, isEmptyZone, isFreeCell, isStore, links, outSide, portPoint, portSide, price, stripCel, supplyId, supplyPort,
   type Design, type Device, type Grid, type Io, type Wire,
 } from './design';
 import { CEL_COUNT, celNeed, celSpan, celViewTier } from './celestial';
 import { canRecipe, celBlocked, envOf, findCel, newRuntime, refresh, repackSlots, storeBlocked, type Game } from './game';
 import { canDemolish, kindUnlocked } from './tree';
-import { center, cubeAdd, cubeSub, flower, flowerR, fromCube, toCube } from './hex';
+import { center, cubeAdd, cubeSub, dimW, flower, flowerR, fromCube, toCube, type Dim } from './hex';
 
 /** 보고 있는 곳. path 는 가장 높은 단의 판부터 고른 구역 칸들이다. 비면 판 전체 (PRD 6.4) */
 export interface Place { path: number[] }
@@ -82,10 +82,9 @@ export function fitFail(g: Game, p: Place, d: Device): Fail | null {
   return d.kind === 'zone' && d.design!.tier === t - 1 ? null : 'tier';
 }
 // ── 장치 한도 (PRD 4.1) ─────────────────────────────
-/** 이 화면(칸 화면)의 장치 한도. 시작 판은 12, 1단 구역은 해금 트리의 장치 한도. 구역 화면에는 한도가 없다 */
+/** 이 화면(칸 화면)의 장치 한도. 시작 판 · 1단 구역 모두 해금 트리의 장치 한도 (12 → … → 144). 구역 화면에는 한도가 없다 */
 export function deviceLimit(g: Game, p: Place): number {
-  const t = tierAt(g, p);
-  return t <= 0 ? START_LIMIT : t === 1 ? g.stats.device_limit : Infinity;
+  return tierAt(g, p) <= 1 ? g.stats.device_limit : Infinity;
 }
 /** 격자에 놓인, 한도에 세는 장치 수 */
 export const limitedCount = (grid: Grid) => grid.cells.reduce((n, c) => n + (c && isLimited(c.kind) ? 1 : 0), 0);
@@ -94,10 +93,10 @@ export const limitLeft = (g: Game, p: Place) => deviceLimit(g, p) - limitedCount
 
 /** 칸 i 에 놓으면 차지하는 칸들. 판을 벗어나면 null */
 export function footprint(grid: Grid, i: number, d: Device): number[] | null {
-  if (i < 0 || i >= grid.size * grid.size) return null;
+  if (i < 0 || i >= grid.cells.length) return null;
   // 큰 천체 조립기는 i 를 가운데로 한 꽃모양 (PRD 11.4)
   const R = flowerR(d.span);
-  return R ? flower(grid.size, i, R) : [i];
+  return R ? flower(dimOf(grid), i, R) : [i];
 }
 /** 칸 i 에 d 를 놓을 자리가 비었는가. 구역 크기 천체 조립기는 빈 구역 칸에도 놓는다 */
 export function roomFor(grid: Grid, i: number, d: Device): boolean {
@@ -171,7 +170,7 @@ export const move = (g: Game, p: Place, from: number, to: number): Fail | null =
  *  판 밖으로 나가거나 남의 칸에 겹치면 하나도 옮기지 않는다. 구역은 옮기지 않는다 */
 export { sidePt };
 export function moveMany(g: Game, p: Place, list: number[], from: number, to: number): Fail | null {
-  const grid = gridAt(g, p), n = grid.size;
+  const grid = gridAt(g, p), n = dimOf(grid);
   if (!isCellLevel(g, p)) return 'tier';
   const sel = [...new Set(list.map((i) => anchorOf(grid, i)))].filter((i) => grid.cells[i]);
   const delta = cubeSub(toCube(n, to), toCube(n, from));
@@ -260,8 +259,8 @@ export function setSupply(g: Game, p: Place, port: number, res: Res | null) {
 // ── 선 ────────────────────────────────────────────
 /** 출력 포트에서 입력 포트까지의 곧은 거리 */
 function reach(grid: Grid, from: number, to: number, port: number, out?: number): number {
-  const a = from >= 0 ? sidePt(grid, from, outSide(grid.cells[from]!, out)) : portPoint(grid.size, from);
-  const b = to >= 0 ? sidePt(grid, to, portSide(grid.cells[to]!, port)) : portPoint(grid.size, to);
+  const a = from >= 0 ? sidePt(grid, from, outSide(grid.cells[from]!, out)) : portPoint(dimOf(grid), from);
+  const b = to >= 0 ? sidePt(grid, to, portSide(grid.cells[to]!, port)) : portPoint(dimOf(grid), to);
   return Math.hypot(a.x - b.x, a.y - b.y);
 }
 /** 받는 쪽을 바라보는 출력 포트 (보관함은 출력 변) */
@@ -270,7 +269,7 @@ export function bestOut(grid: Grid, from: number, to: number): number | undefine
   if (!d) return undefined;
   const ports = outPorts(d);
   if (!ports.length) return undefined;
-  const t = to >= 0 ? center(grid.size, to) : portPoint(grid.size, to);
+  const t = to >= 0 ? center(dimOf(grid), to) : portPoint(dimOf(grid), to);
   return ports.slice().sort((a, b) => { const p = sidePt(grid, from, outSide(d, a)), q = sidePt(grid, from, outSide(d, b)); return Math.hypot(p.x - t.x, p.y - t.y) - Math.hypot(q.x - t.x, q.y - t.y); })[0];
 }
 /** from 에서 to 로 이을 포트를 고른다. 이을 수 없으면 이유를 돌려준다 */
@@ -348,9 +347,9 @@ export function connectRest(g: Game, p: Place): number {
 export interface Clip { w: number; h: number; cells: { dq: number; dr: number; d: Device }[]; wires: Wire[] }
 /** 천체 조립기는 복사되지 않는다 (판에 하나뿐, PRD 11.3) */
 export function copy(grid: Grid, list: number[]): Clip | null {
-  const n = grid.size, sel = list.filter((i) => grid.cells[i] && grid.cells[i]!.kind !== 'celestial').sort((a, b) => a - b);
+  const n = dimOf(grid), w = grid.size, sel = list.filter((i) => grid.cells[i] && grid.cells[i]!.kind !== 'celestial').sort((a, b) => a - b);
   if (!sel.length) return null;
-  const o = toCube(n, sel[0]), xs = sel.map((i) => i % n), ys = sel.map((i) => Math.floor(i / n));
+  const o = toCube(n, sel[0]), xs = sel.map((i) => i % w), ys = sel.map((i) => Math.floor(i / w));
   const at = new Map(sel.map((i, k) => [i, k]));
   // 칸 번호 대신 목록 순서로 적는다. 테두리 포트(음수)는 그대로 둔다
   const kept = grid.wires.filter((w) => (at.has(w.from) || w.from < 0) && (at.has(w.to) || w.to < 0) && (at.has(w.from) || at.has(w.to)));
@@ -361,12 +360,12 @@ export function copy(grid: Grid, list: number[]): Clip | null {
   };
 }
 /** 칸 i 에 붙이면 놓이는 칸들 (판 밖은 -1) */
-export const clipCells = (c: Clip, size: number, i: number) => c.cells.map((k) => (i < 0 ? -1 : fromCube(size, cubeAdd(toCube(size, i), { q: k.dq, r: k.dr }))));
+export const clipCells = (c: Clip, size: Dim, i: number) => c.cells.map((k) => (i < 0 ? -1 : fromCube(size, cubeAdd(toCube(size, i), { q: k.dq, r: k.dr }))));
 export const clipCost = (c: Clip) => c.cells.reduce((s, k) => s + price(k.d), 0);
 /** 붙여넣으면 한도를 몇 대 넘는가. 0 이면 들어간다 */
 export const clipOver = (g: Game, p: Place, c: Clip) => Math.max(0, c.cells.filter((k) => isLimited(k.d.kind)).length - limitLeft(g, p));
 export function paste(g: Game, p: Place, c: Clip, i: number): Fail | null {
-  const grid = gridAt(g, p), at = clipCells(c, grid.size, i);
+  const grid = gridAt(g, p), at = clipCells(c, dimOf(grid), i);
   if (at.some((k) => k < 0 || !isFreeCell(grid, k))) return 'occupied';
   if (c.cells.some((k) => !canUse(g, k.d))) return 'locked';
   const bad = c.cells.map((k) => fitFail(g, p, k.d)).find((f) => f);
@@ -463,4 +462,4 @@ export function zoneName(g: Game, d: Device): string {
   return r ? `${RES_NAME[r]} 구역` : '구역';
 }
 /** 좌표 이름: 열은 A, B, C…, 줄은 1, 2, 3… (UI U5.6) */
-export const coordName = (size: number, i: number) => `${String.fromCharCode(65 + (i % size))}${Math.floor(i / size) + 1}`;
+export const coordName = (size: Dim, i: number) => { const w = dimW(size); return `${String.fromCharCode(65 + (i % w))}${Math.floor(i / w) + 1}`; };

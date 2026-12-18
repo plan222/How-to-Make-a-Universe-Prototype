@@ -1,10 +1,10 @@
 import {
-  ASSEMBLER_STOCK, BASIC_STORAGE_CAP, CELL_TIME, CLICK_INTERVAL, START_SIZE, stageSize, energyOf, WAVES, MANUAL_TIME, RECIPES, RECIPE_IDS, GEN_RES, isManual, isManualGen, isQuark,
+  ASSEMBLER_STOCK, BASIC_STORAGE_CAP, CELL_TIME, CLICK_INTERVAL, START_DIM, stageDim, energyOf, WAVES, MANUAL_TIME, RECIPES, RECIPE_IDS, GEN_RES, isManual, isManualGen, isQuark,
   type Amounts, type CostRes, type Kind, type Res, type Stats,
 } from './data';
 import { addAmounts, analyze, evaluate, type Env, type GridResult } from './analysis';
-import { boardH, boardW, cellAt, center, COL_STEP } from './hex';
-import { anchorOf, coverOf, emptyGrid, wireLength, hasCel, hasStorage, intern, isStore, midIndex, outPick, type Design, type Device, type Grid, type Link } from './design';
+import { boardH, boardW, cellAt, center, COL_STEP, dimCount, dimH, dimW, type Dim } from './hex';
+import { anchorOf, coverOf, dimFields, dimOf, emptyGrid, midCell, wireLength, hasCel, hasStorage, intern, isStore, outPick, type Design, type Device, type Grid, type Link } from './design';
 import { CEL_COUNT, SUN, celNeed, celWants } from './celestial';
 import { BIG } from './solver';
 import { NODE, computeStats, levelOf, nextCost, recipeUnlocked, requirementsMet, stageOf, NODES, type Levels } from './tree';
@@ -86,7 +86,7 @@ export interface Game {
   /** 지금까지 나타난 쿼크 묶음 수 (WAVES) */
   wave: number;
   void: Amounts;
-  /** 판 단계 = 지금까지 한 공간 확장 수 (PRD 6.1). 0 이면 시작 판 8 × 8 */
+  /** 판 단계 = 지금까지 한 공간 확장 수 (PRD 6.1). 0 이면 시작 판 8 × 6 (판 넓히기 뒤 12 × 9) */
   stage: number;
   /** 한 번 겪은 일. 확장 직후 안내를 한 번만 띄운다 */
   seen: string[];
@@ -121,11 +121,11 @@ export const newRuntime = (free = false): Runtime => ({
   free, queue: [], making: -1, orders: 0, crafting: null, slots: [], stock: [], lock: {}, part: {}, buf: {}, store: {}, wait: 0, turn: 0, surge: 0,
 });
 
-/** 시작 조립기 자리 (8 × 8 판 가운데, 짝수라 조금 왼쪽 위) */
-export const START_CELL = midIndex(START_SIZE) * START_SIZE + midIndex(START_SIZE);
+/** 시작 조립기 자리 (8 × 6 판 가운데, 짝수라 조금 왼쪽 위) */
+export const START_CELL = midCell(START_DIM);
 
 export function newGame(): Game {
-  const main = emptyGrid(START_SIZE), cells = main.cells.slice();
+  const main = emptyGrid(START_DIM), cells = main.cells.slice();
   cells[START_CELL] = { kind: 'manual_assembler', rot: 0 };
   const g = makeGame({ main: { ...main, cells }, rt: cells.map((c) => (c ? newRuntime(true) : null)), wave: 0 });
   nextWave(g);
@@ -137,8 +137,8 @@ export function nextWave(g: Game) {
   // 번갈아 놓아 두 색이 섞이게 한다
   const list: Res[] = [];
   for (let i = 0; i < Math.max(w.up_quark, w.down_quark); i++) { if (i < w.up_quark) list.push('up_quark'); if (i < w.down_quark) list.push('down_quark'); }
-  // 판 크기에 맞춰 가운데 둘레에 흩는다 (10 × 10 기준 거리 2.2 · 3.4)
-  const n = g.main.size, k = n / 10, c = center(n, START_CELL);
+  // 판 크기에 맞춰 가운데 둘레에 흩는다 (세로 10 칸 기준 거리 2.2 · 3.4)
+  const n = dimOf(g.main), k = Math.min(dimW(n), dimH(n)) / 8.5, c = center(n, START_CELL);
   g.loose = list.map((res, i): Loose => {
     const a = (i / list.length) * Math.PI * 2 + g.wave, d = (list.length > 3 && i % 2 ? 3.4 : 2.2) * k, v = a * 3 + 1;
     return { res, x: c.x + Math.cos(a) * d, y: c.y + Math.sin(a) * d, vx: Math.cos(v) * 0.3 * k, vy: Math.sin(v) * 0.3 * k, age: 0 };
@@ -146,7 +146,7 @@ export function nextWave(g: Game) {
 }
 export function makeGame(p: Partial<Game>): Game {
   const stage = p.stage ?? stageOf(p.levels ?? {});
-  const main = p.main ?? emptyGrid(stageSize(stage));
+  const main = p.main ?? emptyGrid(stageDim(stage, levelOf(p.levels ?? {}, 'board_widen') > 0));
   const g: Game = {
     energy: 0, levels: {}, main, rt: main.cells.map((c) => (c ? newRuntime() : null)), flights: [], loose: [], wave: WAVES.length, void: {},
     seen: [], registered: [], pinned: null, time: 0, endedAt: null, cel: { k: 0, got: {} }, celAt: [], sky: newSky(), drawer: [],
@@ -455,7 +455,7 @@ export function dragItem(g: Game, from: number, index: number, to: number): bool
 /** 떠다니는 쿼크를 놓는다. 받는 장치 위가 아니면 놓은 자리에서 다시 떠다닌다 */
 export function dropLoose(g: Game, l: Loose, x: number, y: number): boolean {
   l.held = false;
-  const n = g.main.size, at = cellAt(n, { x, y }), cell = at >= 0 ? anchorOf(g.main, at) : -1;
+  const n = dimOf(g.main), at = cellAt(n, { x, y }), cell = at >= 0 ? anchorOf(g.main, at) : -1;
   if (cell >= 0 && g.main.cells[cell]) {
     if (!acceptsItem(g, cell, l.res)) return false;
     g.loose = g.loose.filter((o) => o !== l);
@@ -469,7 +469,7 @@ export function dropLoose(g: Game, l: Loose, x: number, y: number): boolean {
 function tickLoose(g: Game, dt: number) {
   // 앞 묶음을 모두 조립하면 다음 묶음이 나타난다
   if (g.wave < WAVES.length && !g.loose.length && g.rt.every((x) => !x || (x.making < 0 && !x.slots.length && !x.stock.length))) nextWave(g);
-  const n = g.main.size, r = 0.18, W = boardW(n), H = boardH(n);
+  const n = dimOf(g.main), r = 0.18, W = boardW(n), H = boardH(n);
   const cover = coverOf(g.main);
   const solid = (x: number, y: number) => { const i = cellAt(n, { x, y }); return x < r || y < r || x > W - r || y > H - r || i < 0 || !!g.main.cells[i] || cover.has(i); };
   for (const l of g.loose) {
@@ -786,31 +786,39 @@ export function buyNode(g: Game, id: string): boolean {
 }
 export function applyLevels(g: Game) {
   g.stats = statsOf(g.levels, g.cel.k);
+  // 판 넓히기: 판 단계는 그대로 0 이고 판만 넓어진다. 연출은 공간 확장과 같다 (stage 0)
+  if (g.stage === 0 && levelOf(g.levels, 'board_widen') > 0 && g.main.size < dimW(stageDim(0, true))) { grow(g, stageDim(0, true)); g.events.push({ type: 'expand', stage: 0 }); }
   while (g.stage < stageOf(g.levels)) expand(g);
   refresh(g);
 }
+/** 작은 판을 큰 판 n 의 가운데에 놓을 때 옮기는 칸 수. 가로는 짝수 칸만 옮겨 열 엇갈림이 그대로다 */
+export const growOffset = (old: Dim, n: Dim) => ({ x: Math.floor((dimW(n) - dimW(old)) / 2) & ~1, y: Math.floor((dimH(n) - dimH(old)) / 2) });
+/** 판을 n 으로 넓혀 지금 판을 그 가운데에 그대로 펼친다 */
+function grow(g: Game, n: Dim) {
+  const old = g.main, ow = old.size, w = dimW(n), { x: ox, y: oy } = growOffset(dimOf(old), n);
+  const at = (i: number) => (i < 0 ? i : (Math.floor(i / ow) + oy) * w + (i % ow) + ox);
+  const cells: (Device | null)[] = Array(dimCount(n)).fill(null), rt: (Runtime | null)[] = Array(dimCount(n)).fill(null);
+  old.cells.forEach((c, i) => { cells[at(i)] = c; rt[at(i)] = g.rt[i]; });
+  g.main = { ...dimFields(n), cells, wires: old.wires.map((x) => ({ ...x, from: at(x.from), to: at(x.to) })) };
+  g.rt = rt;
+  g.flights = g.flights.map((f) => ({ ...f, from: at(f.from), to: at(f.to) }));
+  for (const l of g.loose) { l.x += ox * COL_STEP; l.y += oy; }
+}
 /** 공간 확장 한 번 (PRD 6.3). 지금까지의 판 전체가 새 판의 가운데 칸이 된다. 짝수면 조금 왼쪽 위.
- *  1 은 8 × 8 을 16 × 16 의 가운데에 그대로 펼친다. 2 부터는 판이 구역(벽 · 포트가 있는 설계)이 된다 */
+ *  1 은 시작 판(8 × 6 · 12 × 9)을 16 × 12 의 가운데에 그대로 펼친다. 2 부터는 판이 구역(벽 · 포트가 있는 설계)이 된다 */
 export function expand(g: Game) {
-  const s = g.stage + 1, old = g.main, n = stageSize(s);
-  if (s === 1) {
-    const off = Math.floor((n - old.size) / 2), at = (i: number) => (i < 0 ? i : (Math.floor(i / old.size) + off) * n + (i % old.size) + off);
-    const cells: (Device | null)[] = Array(n * n).fill(null), rt: (Runtime | null)[] = Array(n * n).fill(null);
-    old.cells.forEach((c, i) => { cells[at(i)] = c; rt[at(i)] = g.rt[i]; });
-    g.main = { size: n, cells, wires: old.wires.map((w) => ({ ...w, from: at(w.from), to: at(w.to) })) };
-    g.rt = rt;
-    g.flights = g.flights.map((f) => ({ ...f, from: at(f.from), to: at(f.to) }));
-    for (const l of g.loose) { l.x += off * COL_STEP; l.y += off; } // 짝수 칸만큼 옮기니 열 엇갈림이 그대로다
-  } else {
+  const s = g.stage + 1, old = g.main, n = stageDim(s);
+  if (s === 1) grow(g, n);
+  else {
     // 수동 장치의 낱개는 구역이 되면 돌지 않는다 (ROADMAP 결정 10). 보관함에 든 것은 구역 한 칸의 합으로 남는다
-    const design = intern({ tier: s - 1, size: old.size, cells: old.cells, wires: old.wires, supply: [null, null, null] });
-    const m = midIndex(n), center = m * n + m;
-    const cells: (Device | null)[] = Array(n * n).fill(null), rt: (Runtime | null)[] = Array(n * n).fill(null);
+    const design = intern({ tier: s - 1, ...dimFields(dimOf(old)), cells: old.cells, wires: old.wires, supply: [null, null, null] });
+    const center = midCell(n);
+    const cells: (Device | null)[] = Array(dimCount(n)).fill(null), rt: (Runtime | null)[] = Array(dimCount(n)).fill(null);
     cells[center] = { kind: 'zone', rot: 0, design };
     const r = newRuntime();
     for (const x of g.rt) if (x) addAmounts(r.store, x.store, 1);
     rt[center] = r;
-    g.main = { size: n, cells, wires: [] };
+    g.main = { ...dimFields(n), cells, wires: [] };
     g.rt = rt;
     g.flights = [];
     g.loose = [];

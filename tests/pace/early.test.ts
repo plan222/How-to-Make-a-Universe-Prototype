@@ -1,12 +1,12 @@
-// 초반 페이스: 새 게임(8 × 8)에서 공간 확장 2 까지 core 함수만으로 플레이하는 봇 (PRD 12.5)
+// 초반 페이스: 새 게임(8 × 6)에서 공간 확장 2 까지 core 함수만으로 플레이하는 봇 (PRD 12.5)
 // 실행: npm run pace
 import { expect, it } from 'vitest';
 import { PRICE, isManual, isManualGen, type BasicKind } from '../../src/core/data';
-import type { Device } from '../../src/core/design';
-import { center } from '../../src/core/hex';
+import { dimOf, type Device } from '../../src/core/design';
+import { center, dimH, dimW } from '../../src/core/hex';
 import * as E from '../../src/core/edit';
 import {
-  START_CELL, acceptsItem, boost, buyNode, dropLoose, emptyStore, have, income, newGame, refresh, startMaking, storeTotal, tick, type Game,
+  START_CELL, acceptsItem, boost, growOffset, buyNode, dropLoose, emptyStore, have, income, newGame, refresh, startMaking, storeTotal, tick, type Game,
 } from '../../src/core/game';
 import { NODE, NODES, levelOf, nextCost, requirementsMet } from '../../src/core/tree';
 import { clock, report } from './report';
@@ -24,7 +24,7 @@ export interface EarlyOpt {
   limit?: number;
 }
 const p = E.mainPlace();
-const REQUIRED = ['manual_quark_generator', 'basic_storage', 'click_boost', 'manual_quark_expand', 'quark_queue', 'hand_assembler_expand', 'recipe_hydrogen', 'expand_1', 'auto_generators', 'assembler', 'expand_2'];
+const REQUIRED = ['manual_quark_generator', 'basic_storage', 'click_boost', 'manual_quark_expand', 'quark_queue', 'hand_assembler_expand', 'recipe_hydrogen', 'auto_generators', 'assembler', 'device_limit', 'board_widen', 'device_limit_2', 'expand_1', 'expand_2'];
 
 export function earlyPace(o: EarlyOpt) {
   const g: Game = newGame();
@@ -32,8 +32,8 @@ export function earlyPace(o: EarlyOpt) {
   const optional = ['quark_queue', 'click_boost', 'quark_queue_v2', 'quark_production_v1', ...(o.autoClick ? ['auto_click'] : [])];
   // 선은 칸을 차지하지 않는다. 판 가운데에서 가까운 빈 칸부터
   const frees = () => {
-    const c: number[] = [], N = g.main.size, m = center(N, START_CELL);
-    for (let i = 0; i < N * N; i++) if (E.roomFor(g.main, i, { kind: 'gen_up', rot: 0 })) c.push(i);
+    const c: number[] = [], N = dimOf(g.main), m = center(N, asm0);
+    for (let i = 0; i < g.main.cells.length; i++) if (E.roomFor(g.main, i, { kind: 'gen_up', rot: 0 })) c.push(i);
     const d = (i: number) => { const q = center(N, i); return Math.hypot(q.x - m.x, q.y - m.y); };
     return c.sort((a, b) => d(a) - d(b));
   };
@@ -74,15 +74,16 @@ export function earlyPace(o: EarlyOpt) {
   // 수동 묶음: 핵자 조립기 + 업 2 · 다운 1, 수소가 열리면 전자 생성기 · 수소 조립기
   const groups: { asm: number; gens: number[]; h?: number; sink: number }[] = [];
   const autos: { h: number; sink: number }[] = [];
-  let sink = -1, clickT = 0, dragT = 0, rr = 0, asm0 = START_CELL, stage = 0;
+  let sink = -1, clickT = 0, dragT = 0, rr = 0, asm0 = START_CELL, was = dimOf(g.main);
   const dt = 0.05, limit = o.limit ?? 7200;
-  // 공간 확장 1: 8 × 8 이 16 × 16 의 가운데로 옮겨져 칸 번호가 바뀐다
+  // 판 넓히기 · 공간 확장 1: 옛 판이 새 판의 가운데로 옮겨져 칸 번호가 바뀐다
   const sync = () => {
-    if (g.stage === stage) return;
-    const from = stage;
-    stage = g.stage;
-    if (from !== 0) return;
-    const at = (i: number) => (i < 0 ? i : (Math.floor(i / 8) + 4) * 16 + (i % 8) + 4);
+    const now = dimOf(g.main), ow = dimW(was);
+    if (dimW(now) === ow && dimH(now) === dimH(was)) return;
+    const o = growOffset(was, now);
+    was = now;
+    if (g.stage >= 2) return;
+    const at = (i: number) => (i < 0 ? i : (Math.floor(i / ow) + o.y) * dimW(now) + (i % ow) + o.x);
     asm0 = at(asm0); sink = at(sink);
     for (const x of groups) { x.asm = at(x.asm); x.gens = x.gens.map(at); x.sink = at(x.sink); if (x.h !== undefined) x.h = at(x.h); }
     for (const x of autos) { x.h = at(x.h); x.sink = at(x.sink); }
@@ -91,13 +92,15 @@ export function earlyPace(o: EarlyOpt) {
     dragT += dt;
     if (g.loose.length && dragT >= 1 / o.drag) {
       const l = g.loose.find((x) => acceptsItem(g, asm0, x.res));
-      if (l) { const c = center(g.main.size, asm0); dropLoose(g, l, c.x, c.y); dragT = 0; }
+      if (l) { const c = center(dimOf(g.main), asm0); dropLoose(g, l, c.x, c.y); dragT = 0; }
     }
     const req = REQUIRED.find((id) => !g.levels[id]);
-    if (req && requirementsMet(g.levels, NODE[req])) buy(req);
+    // 조립기를 열었으면 판 넓히기 사슬보다 자동 수소 줄 하나를 먼저 깐다 (사람이 하듯이 모아서)
+    const hold = !!g.levels.assembler && !autos.length && E.limitLeft(g, p) >= 6 && ['device_limit', 'board_widen', 'device_limit_2', 'expand_1'].includes(req ?? '');
+    if (req && !hold && requirementsMet(g.levels, NODE[req])) buy(req);
     if (g.levels.expand_2) break;
     sync();
-    const need = req ? cost(req) : 0;
+    const need = req && !hold ? cost(req) : 0;
     // 편의 업그레이드: 수입 60초 분 이하이고 다음 필수 노드를 크게 늦추지 않으면
     if (o.optional) for (const id of optional) {
       const c = cost(id);
@@ -132,16 +135,17 @@ export function earlyPace(o: EarlyOpt) {
       }
     }
     // 장치 한도 (PRD 4.1): 자동 줄 하나(6대)가 들어갈 자리가 없으면 한도를 올린다
-    if (g.levels.assembler && g.stage === 1 && E.limitLeft(g, p) < 6 && requirementsMet(g.levels, NODE.device_limit) && worth(cost('device_limit'), 6, need)) buy('device_limit');
+    if (g.levels.assembler && g.stage <= 1 && E.limitLeft(g, p) < 6 && requirementsMet(g.levels, NODE.device_limit_3) && worth(cost('device_limit_3'), 6, need)) buy('device_limit_3');
+    sync();
     // 그래도 모자라면 손 묶음을 철거해 자리를 낸다 (전액 환불). 자동 줄이 손보다 낫다
-    if (g.levels.assembler && g.stage === 1 && E.limitLeft(g, p) < 6 && groups.length && worth(PRICE.gen_up * 4 + PRICE.assembler * 2 + PRICE.manual_storage, 6, need)) {
+    if (g.levels.assembler && g.stage <= 1 && E.limitLeft(g, p) < 6 && groups.length && worth(PRICE.gen_up * 4 + PRICE.assembler * 2 + PRICE.manual_storage, 6, need)) {
       const gr = groups.pop()!;
       E.remove(g, p, [...gr.gens, gr.asm, ...(gr.h !== undefined ? [gr.h] : [])], true);
       for (const x of g.main.cells.flatMap((c, i) => (c?.kind === 'manual_electron' && !g.main.wires.some((w) => w.from === i) ? [i] : []))) E.remove(g, p, [x], true);
       refresh(g);
     }
     // 자동 수소 줄: 업 2 · 다운 1 · 전자 1 · 조립기 2 → 기초 보관함
-    if (g.levels.assembler && g.stage === 1 && autos.length < 8 && E.limitLeft(g, p) >= 6 && free() !== undefined && worth(PRICE.gen_up * 4 + PRICE.assembler * 2 + PRICE.manual_storage, 6, need)) {
+    if (g.levels.assembler && g.stage <= 1 && autos.length < 8 && E.limitLeft(g, p) >= 6 && free() !== undefined && worth(PRICE.gen_up * 4 + PRICE.assembler * 2 + PRICE.manual_storage, 6, need)) {
       let s = put('manual_storage');
       const pr = put('assembler', { recipe: 'proton' });
       const h = link(pr, put('assembler', { recipe: 'hydrogen' }));

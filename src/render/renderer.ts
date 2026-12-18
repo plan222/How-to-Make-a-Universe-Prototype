@@ -13,7 +13,8 @@ export interface Tile {
 }
 export interface Seg { ax: number; ay: number; bx: number; by: number; color: RGB; start: number; width: number; flow: number; alpha: number; dashed: number }
 export interface Scene {
-  size: number; margin: number; time: number; grid: boolean;
+  /** 판 가로 · 세로 칸 수 (h 가 없으면 정사각) */
+  size: number; h?: number; margin: number; time: number; grid: boolean;
   /** 판(격자 · 테두리)이 드러난 정도 0 ~ 1. 없으면 1 */
   gridFade?: number;
   /** 구역 격자 화면 */
@@ -131,17 +132,17 @@ export class Renderer {
   }
 
   draw(s: Scene) {
-    const gl = this.gl, view = s.size + s.margin * 2, { tile, wire, grid, bright, blur, final } = this.progs;
+    const gl = this.gl, view = s.size + s.margin * 2, viewH = (s.h ?? s.size) + s.margin * 2, { tile, wire, grid, bright, blur, final } = this.progs;
     if (gl.isContextLost()) return;
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.scene.fbo);
     gl.viewport(0, 0, this.scene.w, this.scene.h);
     gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    for (const p of [tile, wire, grid]) { gl.useProgram(p); gl.uniform2f(this.u(p, 'uView'), view, view); gl.uniform1f(this.u(p, 'uTime'), s.time % 3600); }
+    for (const p of [tile, wire, grid]) { gl.useProgram(p); gl.uniform2f(this.u(p, 'uView'), view, viewH); gl.uniform1f(this.u(p, 'uTime'), s.time % 3600); }
     if (s.grid && (s.gridFade ?? 1) > 0) {
       gl.useProgram(grid);
       gl.uniform1f(this.u(grid, 'uFade'), s.gridFade ?? 1);
-      gl.uniform1f(this.u(grid, 'uSize'), s.size); gl.uniform1f(this.u(grid, 'uMargin'), s.margin); gl.uniform1f(this.u(grid, 'uZone'), s.zone ? 1 : 0);
+      gl.uniform2f(this.u(grid, 'uSize'), s.size, s.h ?? s.size); gl.uniform1f(this.u(grid, 'uMargin'), s.margin); gl.uniform1f(this.u(grid, 'uZone'), s.zone ? 1 : 0);
       gl.uniform4f(this.u(grid, 'uHover'), s.hover?.x ?? 0, s.hover?.y ?? 0, s.hover ? 1 : 0, 0);
       gl.bindVertexArray(this.vao.quad); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }

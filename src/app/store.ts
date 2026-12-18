@@ -1,8 +1,8 @@
 import { useEffect, useReducer } from 'preact/hooks';
 import { KIND_NAME, RES_NAME, isLimited, isManualGen, type BasicKind, type Made, type Res } from '../core/data';
 import { isMade } from '../core/discoveries';
-import type { Device } from '../core/design';
-import { viewCenter } from '../core/hex';
+import { dimOf, type Device } from '../core/design';
+import { dimH, dimW, viewCenter } from '../core/hex';
 import * as E from '../core/edit';
 import { fmt, type Notation } from '../core/format';
 import { catchSky, newGame, tick, type Game } from '../core/game';
@@ -304,9 +304,9 @@ export class Store {
   }
   /** 그 깊이 격자에서 칸 i 의 가운데 (판 한 변을 1 로) */
   private cellFrac(depth: number, i: number) {
-    const n = E.gridAt(this.game, this.place, depth).size;
+    const n = dimOf(E.gridAt(this.game, this.place, depth));
     const c = viewCenter(n, i);
-    return { x: c.x / n, y: c.y / n };
+    return { x: c.x / dimW(n), y: c.y / dimH(n) };
   }
   /** 천체 조립기를 누르면: 태양은 태양 상세, 나머지는 천체 목록 */
   openCel() { this.screen = this.game.cel.k === SUN ? 'sun' : 'cel'; this.celPick = null; this.notify(); }
@@ -317,7 +317,7 @@ export class Store {
     if (!this.view.length) return false;
     const parent = E.gridAt(this.game, this.place, this.view.length - 1), n = parent.size, i = this.view[this.view.length - 1];
     const x = (i % n) + dx, y = Math.floor(i / n) + dy;
-    return x >= 0 && y >= 0 && x < n && y < n && parent.cells[y * n + x]?.kind !== 'celestial';
+    return x >= 0 && y >= 0 && x < n && y < (parent.h ?? n) && parent.cells[y * n + x]?.kind !== 'celestial';
   }
   /** 같은 단의 옆 구역으로 (W A S D) */
   side(dx: number, dy: number) {

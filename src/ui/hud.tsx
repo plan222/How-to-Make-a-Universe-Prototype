@@ -235,6 +235,7 @@ export function Toolbar() {
       )}
       <div class="views panel">
         {s.showPalette && <button class={s.showWires ? 'on' : ''} onClick={() => { s.showWires = !s.showWires; s.notify(); }}>선 보기<kbd>L</kbd></button>}
+        {s.showPalette && <button class={s.showRates ? 'on' : ''} data-testid="rates-toggle" onClick={() => { s.showRates = !s.showRates; s.notify(); }}>생산량 보기<kbd>P</kbd></button>}
         <button class={s.screen === 'tree' ? 'on' : pulse(s, 'tree')} data-open="tree" onClick={() => { s.screen = s.screen === 'tree' ? null : 'tree'; s.notify(); }}>해금 트리<kbd>T</kbd></button>
         {s.has('celestial_assembler') && <Reveal from="bottom"><button class={s.screen === 'cel' ? 'on' : ''} data-open="cel" onClick={() => { s.screen = s.screen === 'cel' ? null : 'cel'; s.celPick = null; s.notify(); }}>천체<kbd>J</kbd></button></Reveal>}
         {s.has('manual_quark_generator') && <Reveal from="bottom"><button class={s.screen === 'elements' ? 'on' : ''} data-open="elements" onClick={() => { s.screen = s.screen === 'elements' ? null : 'elements'; s.notify(); }}>도감<kbd>E</kbd></button></Reveal>}

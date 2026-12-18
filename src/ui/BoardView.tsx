@@ -534,6 +534,8 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
       const rate = gen ? (c.kind === 'gen_electron' ? g.stats.electron_production : g.stats.quark_production) * k * comet : made ? res.cellFx[i]?.made[made] ?? 0 : st?.out?.rate ?? 0;
       if (made && !(rate > 1e-12)) return;
       const stop = !(rate > 1e-12);
+      // 생산량 보기(P)를 끄면 고른 · 마우스를 올린 장치와 멈춘 장치만 꼬리표를 단다
+      if (!store.showRates && !stop && !sel.has(i) && hover !== i) return;
       const u = 1 / cell, cx = vc(i).x, cy = vc(i).y + 0.43;
       // 구역 꼬리표에는 결과물 기호도 쓴다 (`H 3.2e12/초`)
       const label = stop ? '멈춤' : `${comet > 1 ? `×${comet} ` : ''}${c.kind === 'zone' ? `${SYMBOL[want]} ` : ''}${fmt(rate, store.settings.notation)}/초`, fh = 12 * u;

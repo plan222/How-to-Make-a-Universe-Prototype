@@ -59,6 +59,7 @@ function onKey(e: KeyboardEvent) {
     case 'KeyV': if (tools) s.setTool('select'); break;
     case 'KeyX': if (s.canDemolish) s.setTool('demolish'); break;
     case 'KeyL': if (tools) { s.showWires = !s.showWires; s.notify(); } break;
+    case 'KeyP': if (tools) { s.showRates = !s.showRates; s.notify(); } break;
     case 'KeyR':
       if (s.placing) s.placing = { ...s.placing, rot: (s.placing.rot + 1) % 4 };
       else if (s.sel.length) E.rotate(s.game, p, s.sel);

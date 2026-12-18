@@ -22,7 +22,7 @@ export interface Dialog {
 export interface Toast { id: number; text: string; kind: 'info' | 'warn' }
 /** 떠오르는 글자. above 면 칸 위쪽 대기 배지보다 위에서 떠오른다 (클릭 강화) */
 export interface Float { cell: number; text: string; born: number; color: string; above?: boolean }
-export interface Settings { notation: Notation; showWires: boolean }
+export interface Settings { notation: Notation; showWires: boolean; showRates: boolean }
 
 const SAVE_KEY = 'how-to-make-a-universe';
 const SETTINGS_KEY = `${SAVE_KEY}:settings`;
@@ -32,7 +32,7 @@ const params = new URLSearchParams(location.search);
 export const scenario = params.get('scenario');
 
 function loadSettings(): Settings {
-  const base: Settings = { notation: 'sci', showWires: true };
+  const base: Settings = { notation: 'sci', showWires: true, showRates: true };
   try { return { ...base, ...JSON.parse(read(SETTINGS_KEY) ?? '{}') }; } catch { return base; }
 }
 
@@ -66,6 +66,8 @@ export class Store {
   /** 기본 장치 카드마다 고른 종류 */
   cardPick: Record<string, string> = {};
   showWires = this.settings.showWires;
+  /** 장치마다 초당 생산량 꼬리표 (P). 끄면 고른 · 마우스를 올린 장치와 멈춘 장치만 */
+  showRates = this.settings.showRates;
   screen: Screen = null;
   /** 천체 목록에서 고른 천체. null 이면 지금 목표 (UI 11.1) */
   celPick: number | null = null;
@@ -131,6 +133,7 @@ export class Store {
   set(p: Partial<Settings>) {
     this.settings = { ...this.settings, ...p };
     if (p.showWires !== undefined) this.showWires = p.showWires;
+    if (p.showRates !== undefined) this.showRates = p.showRates;
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(this.settings)); } catch { /* 이번 실행에만 적용된다 */ }
     this.notify();
   }

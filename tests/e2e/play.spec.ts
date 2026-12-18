@@ -588,3 +588,15 @@ test('천체가 목표여도 살 수 있는 큰 해금을 알리고, 핵자 하�
   await chip.click();
   await expect(page.locator('[data-node=expand_1]')).toHaveClass(/pulse/);
 });
+
+test('생산량 보기: P 와 버튼으로 장치마다 초당 생산량 꼬리표를 켜고 끈다. 설정에 남는다', async ({ page }) => {
+  await open(page, 'auto');
+  const on = () => page.evaluate(() => (window as any).store.showRates);
+  expect(await on()).toBe(true);
+  await page.keyboard.press('p');
+  expect(await on()).toBe(false);
+  await expect(page.getByTestId('rates-toggle')).not.toHaveClass(/on/);
+  await page.getByTestId('rates-toggle').click();
+  expect(await on()).toBe(true);
+  await expect(page.getByTestId('rates-toggle')).toHaveClass(/on/);
+});

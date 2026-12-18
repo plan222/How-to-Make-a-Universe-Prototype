@@ -170,6 +170,8 @@ export function SettingsModal() {
         {NOTATIONS.map(([k, n, ex]) => <label key={k}><input type="radio" name="notation" checked={s.settings.notation === k} onChange={() => s.set({ notation: k })} />{n}<small>{ex}</small></label>)}
         <h4>연결선</h4>
         <label><input type="checkbox" checked={s.settings.showWires} onChange={(e) => s.set({ showWires: e.currentTarget.checked })} />늘 모든 선 보기</label>
+        <h4>생산량</h4>
+        <label><input type="checkbox" checked={s.settings.showRates} onChange={(e) => s.set({ showRates: e.currentTarget.checked })} />장치마다 초당 생산량 보기</label>
         <h4>진행</h4>
         <p>자동으로 저장된다. 꺼 둔 동안에는 진행되지 않는다.</p>
         <button class="danger" onClick={askReset}>처음부터 다시 시작</button>

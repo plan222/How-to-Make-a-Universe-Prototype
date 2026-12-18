@@ -1,6 +1,7 @@
 // 육각 판의 기하 (PRD 4). 위아래가 수평인 육각 칸을 열마다 반 칸씩 엇갈려(홀수 열이 아래로) n × n 으로 깐다.
 // 칸 번호는 지금처럼 y * n + x (x = 열, y = 줄). 좌표 단위: 육각의 위아래 폭(평평한 변 사이)이 1.
-// 변: 0 위 · 1 오른위 · 2 오른아래 · 3 아래 · 4 왼아래 · 5 왼위
+// 변: 0 위 · 1 오른위 · 2 오른아래 · 3 아래 · 4 왼아래 · 5 왼위 (이웃 칸 방향)
+// 꼭짓점: 0 오른쪽 · 1 오른아래 · 2 왼아래 · 3 왼쪽 · 4 왼위 · 5 오른위 — 장치의 포트는 꼭짓점에 있다
 
 /** 꼭짓점까지 거리 (외접원 반지름) */
 export const HEX_R = 1 / Math.sqrt(3);
@@ -66,10 +67,23 @@ export function flower(n: number, i: number, R: number): number[] | null {
   }
   return out;
 }
-/** 큰 장치의 변 s 가운데: 그 방향 맨 끝 칸의 변 가운데 */
-export function flowerSide(n: number, i: number, R: number, s: number): XY {
-  const c = center(n, i), d = sideDir(s);
-  return { x: c.x + d.x * (R + 0.5), y: c.y + d.y * (R + 0.5) };
+/** 꼭짓점 k 쪽 방향 (단위 벡터) */
+export const cornerDir = (k: number): XY => { const a = (60 * k * Math.PI) / 180; return { x: Math.cos(a), y: Math.sin(a) }; };
+/** 큰 장치의 꼭짓점 k 쪽 포트: 그 방향 반직선 위에 놓인, 꽃모양 칸들의 꼭짓점 가운데 가장 먼 것. 가운데에서의 거리 */
+export function flowerReach(R: number, k: number): number {
+  if (!R) return HEX_R;
+  const n = 4 * R + 3, mid = (2 * R + 1) * n + 2 * R + 1, cells = flower(n, mid, R)!, c = center(n, mid), d = cornerDir(k);
+  let best = HEX_R;
+  for (const i of cells) for (let j = 0; j < 6; j++) {
+    const p = corner(n, i, j), x = p.x - c.x, y = p.y - c.y, along = x * d.x + y * d.y;
+    if (Math.abs(x * d.y - y * d.x) < 1e-6 && along > best) best = along;
+  }
+  return best;
+}
+/** 장치의 꼭짓점 k 포트 (판 좌표). 큰 장치는 꽃모양 바깥 꼭짓점 */
+export function portCorner(n: number, i: number, R: number, k: number): XY {
+  const c = center(n, i), d = cornerDir(k), r = flowerReach(R, k);
+  return { x: c.x + d.x * r, y: c.y + d.y * r };
 }
 
 // ── 틈을 따라가는 선 (PRD 5.4) ─────────────────────────

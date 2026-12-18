@@ -2,7 +2,7 @@
 import { analyze, type Analysis, type GridResult, type LinkStatus } from '../core/analysis';
 import { BASIC_STORAGE_CAP, isManual, type Res } from '../core/data';
 import { deviceCount, isEmptyZone, limitedDevices, links, outSide, portPoint, portSide, portSideOf, wireRoute, zoneCells, type Design, type Grid, type Wire } from '../core/design';
-import { flowerR, sideDir, toView, viewCenter } from '../core/hex';
+import { HEX_R, cornerDir, flowerR, flowerReach, toView, viewCenter } from '../core/hex';
 import { envOf, makeTime, storeTotal, type Game, type Loose } from '../core/game';
 import { RES_COLOR, deviceLook, resIcon, rgb } from '../render/colors';
 import { portsOf } from '../render/icons';
@@ -112,16 +112,17 @@ export function buildItems(g: Game, margin: number, hide: { cell: number; index:
 export const cellCenter = (g: Grid, i: number): Pt => viewCenter(g.size, i);
 /** 장치 변 side 쪽으로 가운데에서 r 만큼 (화면 좌표). 큰 장치는 꽃모양 바깥 변까지 */
 export function sidePoint(g: Grid, i: number, side: number, r: number): Pt {
-  const c = cellCenter(g, i), d = sideDir(side), R = flowerR(g.cells[i]?.span);
-  return { x: c.x + d.x * (r + R), y: c.y + d.y * (r + R) };
+  // r 은 1칸 장치 기준. 큰 장치는 꽃모양 꼭짓점까지 늘어난 만큼 바깥으로
+  const c = cellCenter(g, i), d = cornerDir(side), k = r - HEX_R + flowerReach(flowerR(g.cells[i]?.span), side);
+  return { x: c.x + d.x * k, y: c.y + d.y * k };
 }
 /** 테두리 포트 자리 (화면 좌표). off 만큼 바깥으로 */
 export function borderPort(size: number, id: number, off = 0): Pt {
-  const q = toView(size, portPoint(size, id)), d = sideDir(portSideOf(id));
+  const q = toView(size, portPoint(size, id)), d = cornerDir(portSideOf(id));
   return { x: q.x + d.x * off, y: q.y + d.y * off };
 }
 /** 선이 나가는 자리 */
-export const outPoint = (g: Grid, from: number, out?: number): Pt => (from >= 0 ? sidePoint(g, from, outSide(g.cells[from]!, out), 0.5) : borderPort(g.size, from));
+export const outPoint = (g: Grid, from: number, out?: number): Pt => (from >= 0 ? sidePoint(g, from, outSide(g.cells[from]!, out), HEX_R) : borderPort(g.size, from));
 
 type WireKey = Pick<Wire, 'from' | 'to' | 'port' | 'out'>;
 const keyOf = (l: WireKey) => `${l.from},${l.to},${l.port},${l.out ?? 0}`;
@@ -135,8 +136,8 @@ export function route(g: Grid, l: WireKey): Pt[] {
   if (!path) seen.set(keyOf(l), (path = viewRoute(g, l as Wire)));
   return path;
 }
-/** 포트에서 틈까지 꺾여 들어가는 짧은 토막의 장치 쪽 끝: 몸체 테두리 안쪽 (가운데에서 0.36) */
-const PLUG = 0.36;
+/** 꼭짓점 포트에서 장치 쪽으로 꺾여 들어가는 짧은 토막의 장치 쪽 끝: 몸체 테두리 안쪽 (가운데에서 0.4) */
+const PLUG = 0.4;
 /** 화면 좌표 길. 장치 끝은 포트 쪽으로 꺾여 장치 몸체로 들어간다 — 틈을 따라가다 장치 앞에서 꺾어 꽂힌다.
  *  맞붙은 장치(두 포트가 한 점)는 두 토막이 곧게 이어진다 */
 export function viewRoute(g: Grid, l: Pick<Wire, 'from' | 'to' | 'port' | 'out'>): Pt[] {

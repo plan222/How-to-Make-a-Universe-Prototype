@@ -119,7 +119,7 @@ function ZonePopup({ x, y, cell, i, d }: { x: number; y: number; cell: number; i
       <h4><button class="name" title="눌러서 이름 바꾸기" onClick={rename}>{E.zoneName(g, d)}</button><span class="tag">{E.coordName(grid.size, i)} · {d.design!.tier}단 구역</span></h4>
       <div class="io">
         {a.outRes ? <span>결과 <ResIcon res={a.outRes} size={17} />{num(st?.out?.rate ?? a.modes[0]?.out ?? 0)}/초</span> : <span>결과로 나가는 것이 없다</span>}
-        {[0, 1, 2].map((k) => d.design!.supply[k] && <span key={k}>공급 {['위', '왼아래', '왼위'][k]} <ResIcon res={d.design!.supply[k]!} size={17} /></span>)}
+        {[0, 1, 2].map((k) => d.design!.supply[k] && <span key={k}>공급 {['왼쪽', '왼아래', '왼위'][k]} <ResIcon res={d.design!.supply[k]!} size={17} /></span>)}
       </div>
       <p>안의 장치 가격 합 {num(designPrice(d.design!))}</p>
       {main && storeBlocked(g, i) && <div class="io">{(Object.entries(g.rt[i]!.store) as [Res, number][]).filter(([, v]) => v > 0).slice(0, 6).map(([r, v]) => <span key={r}>보관 <ResIcon res={r} size={17} />{num(v)}</span>)}</div>}
@@ -176,8 +176,8 @@ function CelPopup({ x, y, cell, i }: { x: number; y: number; cell: number; i: nu
     </div>
   );
 }
-const SIDES = ['위', '오른위', '오른아래', '아래', '왼아래', '왼위'];
-/** 보관함 · 기초 보관함의 여섯 변 포트: 입력 · 출력 · 없음, 출력마다 내보낼 자원 (UI 11.7) */
+const SIDES = ['오른쪽', '오른아래', '왼아래', '왼쪽', '왼위', '오른위'];
+/** 보관함 · 기초 보관함의 여섯 꼭짓점 포트: 입력 · 출력 · 없음, 출력마다 내보낼 자원 (UI 11.7) */
 function StorePorts({ i, d }: { i: number; d: Device }) {
   const s = useStore(), g = s.game, p = s.place, io = ioOf(d), main = !p.path.length;
   const grid = E.gridAt(g, p), used = (k: number) => links(grid).some((l) => (l.to === i && l.port === k) || (l.from === i && l.out === k));

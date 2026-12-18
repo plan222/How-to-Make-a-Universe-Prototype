@@ -516,11 +516,15 @@ describe('육각 판 (PRD 4)', () => {
     expect(flower(16, 0, 1)).toBeNull();
     expect([flower(16, 51, 1)!.length, flower(16, 51, 2)!.length]).toEqual([7, 19]);
   });
-  it('장치는 입력 3 · 출력 3: 왼쪽 반이 입력, 오른쪽 반이 출력. 60도씩 돈다', () => {
+  it('장치는 입력 3 · 출력 3 이 꼭짓점에 있다: 왼쪽 반이 입력, 오른쪽 반이 출력. 60도씩 돈다', () => {
     const a: Device = { kind: 'assembler', rot: 0, recipe: 'proton' };
-    expect([inPorts(a).map((p) => portSide(a, p)), outPorts(a).map((o) => outSide(a, o))]).toEqual([[0, 4, 5], [1, 2, 3]]);
+    expect([inPorts(a).map((p) => portSide(a, p)), outPorts(a).map((o) => outSide(a, o))]).toEqual([[3, 2, 4], [0, 5, 1]]);
     const b = { ...a, rot: 2 };
-    expect([inPorts(b).map((p) => portSide(b, p)), outPorts(b).map((o) => outSide(b, o))]).toEqual([[2, 0, 1], [3, 4, 5]]);
+    expect([inPorts(b).map((p) => portSide(b, p)), outPorts(b).map((o) => outSide(b, o))]).toEqual([[5, 4, 0], [2, 1, 3]]);
+    // 선의 끝은 칸의 꼭짓점이다
+    const g = new Builder(8); g.add({ kind: 'gen_up' }, 9); g.add({ kind: 'storage' }, 30); g.wire([9], 30);
+    const d = g.grid(), [p, q] = [wireRoute(d, d.wires[0])[0], wireRoute(d, d.wires[0]).at(-1)!];
+    expect([Math.hypot(p.x - center(8, 9).x, p.y - center(8, 9).y), Math.hypot(q.x - center(8, 30).x, q.y - center(8, 30).y)].map((x) => x.toFixed(6))).toEqual([HEX_R.toFixed(6), HEX_R.toFixed(6)]);
     // 생성기는 입력이 없고, 천체 조립기 · 공허주머니 입구는 출력이 없다
     expect([inPorts({ kind: 'gen_up', rot: 0 }), outPorts({ kind: 'celestial', rot: 0 }), outPorts({ kind: 'void_in', rot: 0 })]).toEqual([[], [], []]);
     // 보관함은 여섯 변을 고른다
@@ -548,18 +552,17 @@ describe('육각 판 (PRD 4)', () => {
     // 바깥에서 결과구 1 만 받으면 다운쿼크만 나간다
     const top = new Builder(3, 2);
     const c = top.add(zone(z), 0), box = top.add({ kind: 'storage' }, 1);
-    top.wires.push({ from: c, to: box, port: 5, out: 1 });
+    top.wires.push({ from: c, to: box, port: 3, out: 1 });
     const r = evaluate(top.grid(), env());
     expect(r.links[0].res).toBe('down_quark');
     close(r.links[0].flow, 1);
   });
-  it('판 테두리 포트: 공급구는 위 · 왼아래 · 왼위, 결과구는 오른위 · 오른아래 · 아래', () => {
+  it('판 테두리 포트: 공급구는 왼쪽 · 왼아래 · 왼위, 결과구는 오른쪽 · 오른위 · 오른아래', () => {
     const W = 2 * HEX_R + 9 * 1.5 * HEX_R;
-    expect(portPoint(10, supplyId(0)).y).toBe(0);
-    expect([portPoint(10, supplyId(1)).x, portPoint(10, supplyId(2)).x]).toEqual([0, 0]);
-    expect([portPoint(10, RESULT).x, portPoint(10, resultId(1)).x]).toEqual([boardW(10), boardW(10)]);
     expect(W).toBeCloseTo(boardW(10));
-    expect(portPoint(10, resultId(2)).y).toBe(10.5);
+    expect([0, 1, 2].map((p) => portPoint(10, supplyId(p)).x)).toEqual([0, 0, 0]);
+    for (const p of [0, 1, 2]) expect(portPoint(10, resultId(p)).x).toBeCloseTo(W);
+    expect([portPoint(10, supplyId(0)).y, portPoint(10, RESULT).y]).toEqual([5.25, 5.25]);
   });
 });
 
@@ -1002,11 +1005,11 @@ describe('천체 (PRD 11장)', () => {
   it('보관함 포트: 입력 · 출력 · 없음을 고르고, 선이 이어진 포트는 바꾸지 않는다', () => {
     const g = SCENARIOS.storage.make(), box = 34; // 16 × 16 의 (2, 2)
     expect(E.setIo(g, main, box, 1, 'in')).toBe('선을 끊어야 바꾼다');
-    expect(E.setIo(g, main, box, 0, null)).toBeNull();
-    expect(ioOf(g.main.cells[box]!)).toEqual([null, 'out', 'out', 'out', null, null]);
+    expect(E.setIo(g, main, box, 3, null)).toBeNull();
+    expect(ioOf(g.main.cells[box]!)).toEqual(['out', 'out', null, null, null, 'out']);
     E.rotate(g, main, [box]);
-    expect(ioOf(g.main.cells[box]!)).toEqual([null, null, 'out', 'out', 'out', null]);
-    expect(links(g.main).filter((l) => l.from === box).map((l) => l.out).sort()).toEqual([2, 3, 4]);
+    expect(ioOf(g.main.cells[box]!)).toEqual(['out', 'out', 'out', null, null, null]);
+    expect(links(g.main).filter((l) => l.from === box).map((l) => l.out).sort()).toEqual([0, 1, 2]);
   });
   it('천체 조립기가 든 구역을 복사하면 그 자리는 빈칸, 판 전체 복사는 그 칸을 건너뛴다. 판에 둘이 되는 길이 없다', () => {
     const g = SCENARIOS.halley.make(), top = E.mainPlace();

@@ -1,7 +1,7 @@
 import { PRICE, isLimited, zoneSize, type Kind, type Res } from './data';
-import { boardH, boardW, center, flower, flowerR, flowerSide, hexRoute, pathLength, sideMid, type XY } from './hex';
+import { boardH, boardW, center, flower, flowerR, hexRoute, pathLength, portCorner, type XY } from './hex';
 
-/** 육각의 변: 0 위 · 1 오른위 · 2 오른아래 · 3 아래 · 4 왼아래 · 5 왼위 */
+/** 포트가 놓이는 육각의 꼭짓점: 0 오른쪽 · 1 오른아래 · 2 왼아래 · 3 왼쪽 · 4 왼위 · 5 오른위 */
 export type Side = 0 | 1 | 2 | 3 | 4 | 5;
 
 /** 장치 하나의 설계. 바꾸지 않고 새로 만들어 쓴다 */
@@ -44,12 +44,12 @@ export const resultPort = (id: number) => (id === RESULT ? 0 : -id - 4);
 export const supplyId = (p: number) => -1 - p - 1;
 export const supplyPort = (from: number) => -from - 2;
 
-/** 입력 포트 0 · 1 · 2 = 위 · 왼아래 · 왼위, 출력 포트 0 · 1 · 2 = 오른위 · 오른아래 · 아래 (회전 전). 왼쪽 반이 입력, 오른쪽 반이 출력 */
-export const IN_SIDES = [0, 4, 5] as const;
-export const OUT_SIDES = [1, 2, 3] as const;
+/** 포트는 꼭짓점에 있다. 입력 포트 0 · 1 · 2 = 왼쪽 · 왼아래 · 왼위, 출력 포트 0 · 1 · 2 = 오른쪽 · 오른위 · 오른아래 (회전 전). 왼쪽 반이 입력, 오른쪽 반이 출력 */
+export const IN_SIDES = [3, 2, 4] as const;
+export const OUT_SIDES = [0, 5, 1] as const;
 /** 여섯 변 포트를 고르는 장치. 포트 번호가 곧 변이다 */
 export const isStore = (d: Device | null | undefined) => d?.kind === 'storage' || d?.kind === 'manual_storage';
-export const DEFAULT_IO: readonly Io[] = ['in', 'out', 'out', 'out', 'in', 'in'];
+export const DEFAULT_IO: readonly Io[] = ['out', 'out', 'in', 'in', 'in', 'out'];
 export const ioOf = (d: Device): readonly Io[] => d.io ?? DEFAULT_IO;
 export const portSide = (d: Device, port: number) => (isStore(d) ? port : (IN_SIDES[port] + d.rot) % 6) as Side;
 /** 출력 변들 */
@@ -165,18 +165,18 @@ export const isFreeCell = (g: Grid, i: number) => !g.cells[i] && !coverOf(g).has
 export type Link = Wire;
 /** 판 한 변의 가운데 칸 번호(⌊(k − 1) / 2⌋). 확장할 때 옛 판이 놓이는 자리 (PRD 6.3) */
 export const midIndex = (size: number) => Math.floor((size - 1) / 2);
-/** 판 테두리 포트의 자리 (육각 좌표). 구역의 여섯 변과 같은 쪽에 둔다 (PRD 6.2):
- *  공급구 0 · 1 · 2 = 위 · 왼아래 · 왼위, 결과구 0 · 1 · 2 = 오른위 · 오른아래 · 아래 */
+/** 판 테두리 포트의 자리 (육각 좌표). 구역의 포트(꼭짓점)와 같은 쪽에 둔다 (PRD 6.2):
+ *  공급구 0 · 1 · 2 = 왼쪽 · 왼아래 · 왼위, 결과구 0 · 1 · 2 = 오른쪽 · 오른위 · 오른아래 */
 export function portPoint(size: number, id: number): { x: number; y: number } {
   const W = boardW(size), H = boardH(size);
-  const at = [{ x: W / 2, y: 0 }, { x: W, y: H * 0.28 }, { x: W, y: H * 0.72 }, { x: W / 2, y: H }, { x: 0, y: H * 0.72 }, { x: 0, y: H * 0.28 }];
-  return isResult(id) ? at[[1, 2, 3][resultPort(id)]] : at[[0, 4, 5][supplyPort(id)]];
+  // 꼭짓점 0 ~ 5 쪽의 테두리 자리
+  const at = [{ x: W, y: H / 2 }, { x: W, y: H * 0.82 }, { x: 0, y: H * 0.82 }, { x: 0, y: H / 2 }, { x: 0, y: H * 0.18 }, { x: W, y: H * 0.18 }];
+  return at[portSideOf(id)];
 }
-/** 장치 변의 가운데 (큰 장치는 꽃모양 바깥 변). 판 테두리 포트(음수)는 그 자리 */
+/** 장치 포트(꼭짓점 side)의 자리 (큰 장치는 꽃모양 바깥 꼭짓점). 판 테두리 포트(음수)는 그 자리 */
 export function sidePt(grid: Grid, i: number, side: number): XY {
   if (i < 0) return portPoint(grid.size, i);
-  const R = flowerR(grid.cells[i]?.span);
-  return R ? flowerSide(grid.size, i, R, side) : sideMid(grid.size, i, side);
+  return portCorner(grid.size, i, flowerR(grid.cells[i]?.span), side);
 }
 /** 선의 두 끝: 출력 포트 → 입력 포트 */
 export function wireEnds(g: Grid, w: Wire): [XY, XY] {
@@ -201,8 +201,8 @@ export function wireRoute(g: Grid, w: Wire): XY[] {
   return r;
 }
 export const wireLength = (g: Grid, w: Wire) => pathLength(wireRoute(g, w));
-/** 판 테두리 포트가 바라보는 변 (바깥쪽) */
-export const portSideOf = (id: number) => (isResult(id) ? [1, 2, 3][resultPort(id)] : [0, 4, 5][supplyPort(id)]);
+/** 판 테두리 포트가 바라보는 꼭짓점 방향 (바깥쪽) */
+export function portSideOf(id: number) { return isResult(id) ? [0, 5, 1][resultPort(id)] : [3, 2, 4][supplyPort(id)]; }
 
 const linkCache = new WeakMap<Grid, Link[]>();
 /** 손으로 이은 선 가운데 지금 유효한 것 */

@@ -17,12 +17,13 @@ export class Builder {
     this.cells[at] = { rot: 0, ...d };
     return at;
   }
-  /** 같은 묶음은 입력 하나로 모인다. 보관함은 왼위 변이 입력, 오른위 변이 출력이다. out: 나가는 출력 포트 */
+  /** 같은 묶음은 입력 하나로 모인다. 보관함은 왼쪽 꼭짓점이 입력, 오른쪽 꼭짓점이 출력이다. out: 나가는 출력 포트 */
   wire(from: number[], to: number, port = 2, out = 0) {
-    const p = to >= 0 && isStore(this.cells[to]) ? 5 : port;
+    const store = (i: number) => i >= 0 && isStore(this.cells[i]);
+    const p = store(to) ? 3 : port;
     for (const f of from) {
-      const o = f >= 0 && isStore(this.cells[f]) ? 1 : out;
-      this.wires.push({ from: f, to, port: p, ...(o ? { out: o } : {}) });
+      const o = store(f) ? 0 : out;
+      this.wires.push({ from: f, to, port: p, ...(o || store(f) ? { out: o } : {}) });
     }
   }
   /** 재료 묶음을 입력 세 곳에 하나씩 */
@@ -40,8 +41,8 @@ const xy = (n: number, x: number, y: number) => y * n + x;
 export const zone = (design: Design, name?: string): Device => ({ kind: 'zone', rot: 0, design, ...(name ? { name } : {}) });
 
 /** 수소 한 줄 블록 (가로 6 · 세로 3):
- *  y   — 업 · 업 · 전자.  업쿼크는 양성자 조립기 위 입력, 전자는 수소 조립기 위 입력으로
- *  y+2 — 다운 · 양성자 조립기 · 수소 조립기.  다운쿼크는 양성자 조립기 왼위, 양성자는 수소 조립기 왼위로 */
+ *  y   — 업 · 업 · 전자.  업쿼크는 양성자 조립기 왼위 입력, 전자는 수소 조립기 왼위 입력으로
+ *  y+2 — 다운 · 양성자 조립기 · 수소 조립기.  다운쿼크는 양성자 조립기 왼쪽, 양성자는 수소 조립기 왼쪽으로 (입력은 꼭짓점: 0 왼쪽 · 1 왼아래 · 2 왼위) */
 export function hydrogenLine(b: Builder, x0: number, y: number, asm = true) {
   const at = (x: number, yy: number) => yy * b.size + x0 + x;
   const u = [b.add({ kind: 'gen_up' }, at(0, y)), b.add({ kind: 'gen_up' }, at(2, y))], e = b.add({ kind: 'gen_electron' }, at(4, y)), d = b.add({ kind: 'gen_down' }, at(0, y + 2));
@@ -49,7 +50,7 @@ export function hydrogenLine(b: Builder, x0: number, y: number, asm = true) {
   return { u, d, e, p, h };
 }
 /** 한 줄을 그 줄의 조립기(또는 k 줄의 조립기)에 잇는다 */
-export function wireLine(b: Builder, x: ReturnType<typeof hydrogenLine>, k = x) { b.wire(x.u, k.p, 0); b.wire([x.d], k.p, 2); b.wire([x.e], k.h, 0); }
+export function wireLine(b: Builder, x: ReturnType<typeof hydrogenLine>, k = x) { b.wire(x.u, k.p, 2); b.wire([x.d], k.p, 0); b.wire([x.e], k.h, 2); }
 /** 1단 수소 구역. lines 는 초당 수소(줄 수, 8 까지), asms 는 양성자 · 수소 조립기 쌍.
  *  줄은 왼쪽 · 오른쪽 두 묶음에 4줄씩 쌓는다. keep 이면 구역 안 보관함에 모으고(사본마다 저마다 쌓는다), 아니면 결과구로 낸다 */
 export function hydrogenZone(lines: number, asms = lines, keep = false): Design {
@@ -58,7 +59,7 @@ export function hydrogenZone(lines: number, asms = lines, keep = false): Design 
   const box = keep ? b.add({ kind: 'storage' }, ZONE1_SIZE * ZONE1_SIZE - 1) : -1;
   // 조립기가 모자라는 줄은 앞 줄의 조립기에 잇는다
   rows.forEach((x, i) => wireLine(b, x, rows[i % asms]));
-  for (const k of rows.slice(0, asms)) { b.wire([k.p], k.h, 2); if (keep) b.wire([k.h], box); else b.wire([k.h], RESULT, 0, 0); }
+  for (const k of rows.slice(0, asms)) { b.wire([k.p], k.h, 0); if (keep) b.wire([k.h], box); else b.wire([k.h], RESULT, 0, 0); }
   return b.design();
 }
 /** 한 단 아래 구역을 칸 전체에 깐다 (판 전체 복사와 같다). wire 면 모두 결과구로 모은다 */
@@ -185,8 +186,8 @@ export const AUTO = { u: [0, 2], e: 4, d: 32, p: 34, h: 36, sink: 38 };
 function autoBoard(levels: Levels, energy: number, keep = false): Game {
   const b = new Builder(ZONE1_SIZE);
   const x = hydrogenLine(b, 0, 0);
-  wireLine(b, x); b.wire([x.p], x.h, 2);
-  b.wire([x.h], b.add({ kind: keep ? 'storage' : 'void_in' }, AUTO.sink));
+  wireLine(b, x); b.wire([x.p], x.h, 0);
+  b.wire([x.h], b.add({ kind: keep ? 'storage' : 'void_in' }, AUTO.sink), 0);
   return makeGame({ main: b.grid(), levels, energy, registered: ['proton', 'hydrogen'] });
 }
 
@@ -262,9 +263,9 @@ const LIST: Record<string, { text: string; make: () => Game }> = {
   storage: {
     text: '보관함 하나에서 세 재료를 따로 내보내 1m 바위 조립기에 대기', make: () => {
       const b = new Builder(ZONE1_SIZE);
-      const box = b.add({ kind: 'storage', io: ['in', 'out', 'out', 'out', null, null], outs: [null, 'oxygen', 'magnesium', 'silicon', null, null] }, xy(ZONE1_SIZE, 2, 2));
+      const box = b.add({ kind: 'storage', io: ['out', 'out', null, 'in', null, 'out'], outs: ['oxygen', 'magnesium', null, null, null, 'silicon'] }, xy(ZONE1_SIZE, 2, 2));
       const cel = b.add({ kind: 'celestial', rot: 0, span: 4 }, xy(ZONE1_SIZE, 6, 3));
-      b.wires.push({ from: box, to: cel, port: 2, out: 1 }, { from: box, to: cel, port: 2, out: 2 }, { from: box, to: cel, port: 2, out: 3 });
+      b.wires.push({ from: box, to: cel, port: 0, out: 0 }, { from: box, to: cel, port: 0, out: 1 }, { from: box, to: cel, port: 0, out: 5 });
       const g = makeGame({ main: b.grid(), levels: levelsFor('expand_1', 'celestial_assembler', 'storage', 'recipe_silicon', ...BASE), energy: 1e30, cel: { k: 6, got: partial(6, 0.3) }, celAt: [0, 60, 120, 180, 240, 300], built: ['manual_up', 'manual_down', 'manual_assembler', 'manual_storage'] });
       // 들어 있는 만큼 1초 안에 흘러가므로 조금만 담아 둔다
       g.rt[box]!.store = { oxygen: 8e25, magnesium: 2.4e25, silicon: 1.2e25 };

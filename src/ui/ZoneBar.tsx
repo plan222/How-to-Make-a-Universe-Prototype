@@ -59,7 +59,7 @@ export function ZoneBar({ l, port, setPort }: { l: Layout; port: number | null; 
       </div>
       {port !== null && (
         <div class="picker panel" style={px({ left: l.x + l.span / 2, top: l.y + l.span / 2 })} onPointerDown={(e) => e.stopPropagation()}>
-          <h4>{['위', '왼아래', '왼위'][port]} 공급으로 받을 자원</h4>
+          <h4>{['왼쪽', '왼아래', '왼위'][port]} 공급으로 받을 자원</h4>
           <div class="recipes">
             {RESOURCES.filter((r: Res) => ['up_quark', 'down_quark', 'electron'].includes(r) || g.registered.includes(r)).map((r) => (
               <button key={r} class={d.supply[port] === r ? 'on' : ''} data-supply={r} title={RES_NAME[r]} onClick={() => { E.setSupply(g, p, port, r); s.notify(); }}><ResIcon res={r} size={26} /></button>))}

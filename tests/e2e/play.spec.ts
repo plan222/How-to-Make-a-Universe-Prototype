@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { outSide, outSides, portPoint, portSideOf, wireRoute, type Grid } from '../../src/core/design';
-import { flowerR, sideDir, toView, viewCenter } from '../../src/core/hex';
+import { cornerDir, flowerR, toView, viewCenter } from '../../src/core/hex';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const errors: string[] = [];
@@ -36,7 +36,7 @@ async function link(page: Page, from: [number, number], to: [number, number] | {
   if (!(await view(page))) await page.keyboard.press('Escape');
   const g = await gridOf(page), n = g.size, i = Math.floor(from[1]) * n + Math.floor(from[0]), d = g.cells[i]!;
   const side = out !== undefined ? outSide(d, out) : d.io ? outSides(d)[0] : outSide(d, 0);
-  const c = viewCenter(n, i), dir = sideDir(side), r = 0.36 + flowerR(d.span);
+  const c = viewCenter(n, i), dir = cornerDir(side), r = 0.36 + flowerR(d.span);
   const s = await atView(page, c.x, c.y), p = await atView(page, c.x + dir.x * r, c.y + dir.y * r);
   const q = 'result' in to ? await borderAt(page, -1 - [0, 4, 5][to.result]) : await at(page, to[0], to[1]);
   await page.mouse.move(s.x, s.y); await page.mouse.move(p.x, p.y, { steps: 3 }); await page.mouse.down();
@@ -50,7 +50,7 @@ async function dragItem(page: Page, i: number, qx: number, qy: number, to: [numb
 }
 /** 판 테두리 포트(공급 · 결과)의 화살표 자리 */
 async function borderAt(page: Page, id: number) {
-  const { size, c } = await boardOf(page), q = toView(size, portPoint(size, id)), d = sideDir(portSideOf(id)), off = 0.42 * Math.min(1, 90 / c);
+  const { size, c } = await boardOf(page), q = toView(size, portPoint(size, id)), d = cornerDir(portSideOf(id)), off = 0.42 * Math.min(1, 90 / c);
   return atView(page, q.x + d.x * off, q.y + d.y * off);
 }
 /** 선의 가운데쯤 (우클릭해 끊는 자리) */
@@ -234,7 +234,7 @@ test('구역 안에서 여러 장치를 버튼으로 결과에 잇고, 공급 �
   await link(page, [1.5, 1.5], { result: 0 });
   await expect(page.getByTestId('zone-bar')).toContainText('2/초');
   await expect(page.getByTestId('zone-limit')).toContainText('장치 2 / 24');
-  // 왼위 공급 화살표를 눌러 전자를 받게 한다
+  // 왼위 공급 화살표(공급구 2)를 눌러 전자를 받게 한다
   { const q = await borderAt(page, -4); await page.mouse.click(q.x, q.y); }
   await page.locator('[data-supply=electron]').click();
   expect(await game(page, (g) => g.main.cells[0].design.supply)).toEqual([null, null, 'electron']);
@@ -373,13 +373,13 @@ test('천체: 빅뱅 3분에 낱개를 끌어 넣고, 완성하면 카드 · 보
   expect(await game(page, (g) => g.main.cells[32]?.kind)).toBe('celestial');
 });
 
-test('천체: 보관함 네 변 포트와 칸 크기 조립기', async ({ page }) => {
+test('천체: 보관함 여섯 꼭짓점 포트와 꽃모양 조립기', async ({ page }) => {
   await open(page, 'storage');
   await menu(page, 2.5, 2.5);
   const ports = page.getByTestId('store-ports');
   await expect(ports).toContainText('입력 1 · 출력 3');
   await expect(ports.locator('[data-side="1"] button', { hasText: '입력' })).toBeDisabled(); // 선이 이어진 포트
-  await ports.locator('[data-side="0"] button', { hasText: '없음' }).click();
+  await ports.locator('[data-side="3"] button', { hasText: '없음' }).click();
   await expect(ports).toContainText('입력 0 · 출력 3');
   // 4 × 4 조립기의 덮인 칸을 눌러도 천체 목록이 열린다
   await page.keyboard.press('Escape');
@@ -529,8 +529,8 @@ test('선: 포트는 평소 숨고 올리면 보인다. 입력 포트에서 거�
   await page.locator('[data-kind=gen_up]').click(); await click(page, 9.5, 9.5);
   await page.locator('[data-kind=storage]').click(); await click(page, 13.5, 9.5); await page.keyboard.press('Escape');
   const linked = () => game(page, (g) => g.main.wires.filter((w: any) => w.from === 153 && w.to === 157).length);
-  // 보관함 입력 포트(왼위)에서 생성기로 끌어도 이어진다
-  const g = await gridOf(page), c = viewCenter(16, 157), d = sideDir(5);
+  // 보관함 입력 포트(왼쪽 꼭짓점)에서 생성기로 끌어도 이어진다
+  const g = await gridOf(page), c = viewCenter(16, 157), d = cornerDir(3);
   const s0 = await atView(page, c.x, c.y), s1 = await atView(page, c.x + d.x * 0.36, c.y + d.y * 0.36), t = await at(page, 9.5, 9.5);
   expect(g.cells[157]?.kind).toBe('storage');
   await page.mouse.move(s0.x, s0.y); await page.mouse.move(s1.x, s1.y, { steps: 3 }); await page.mouse.down();

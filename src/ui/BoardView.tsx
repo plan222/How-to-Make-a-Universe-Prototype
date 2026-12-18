@@ -567,7 +567,7 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
       for (const id of BORDER) {
         const out = isResult(id), q = borderPort(size, id, 0.42 * pk), port = out ? -1 : supplyPort(id), rs = out ? res.outs[[RESULT, -5, -6].indexOf(id)]?.res ?? null : gr.supply![port];
         // 화살표는 판 안쪽으로 (공급) · 바깥으로 (결과)
-        const side = portSideOf(id), dir = (-90 + 60 * side) * Math.PI / 180, color = rs ? RES_COLOR[rs] : '#5d78a8', ang = out ? dir : dir + Math.PI;
+        const side = portSideOf(id), dir = (60 * side) * Math.PI / 180, color = rs ? RES_COLOR[rs] : '#5d78a8', ang = out ? dir : dir + Math.PI;
         const hot = on && m && portAt(m) === id;
         ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(ang); ctx.scale(pk, pk);
         ctx.beginPath(); ctx.moveTo(-0.3, -0.21); ctx.lineTo(0.14, -0.21); ctx.lineTo(0.34, 0); ctx.lineTo(0.14, 0.21); ctx.lineTo(-0.3, 0.21); ctx.closePath();
@@ -599,7 +599,7 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
     }
     // 포트 원: 입력은 속이 빈 고리와 안쪽 화살표, 출력은 속이 찬 원과 바깥쪽 화살표
     for (const { q, r: rad, hot, dim } of portDots) {
-      const R = rad * (hot ? 1.25 : 1), a = (-90 + 60 * q.side) * Math.PI / 180;
+      const R = rad * (hot ? 1.25 : 1), a = (60 * q.side) * Math.PI / 180;
       ctx.globalAlpha = dim ? 0.35 : 1;
       ctx.beginPath(); ctx.arc(q.at.x, q.at.y, R, 0, Math.PI * 2);
       ctx.fillStyle = q.io === 'out' ? (hot ? '#ffffff' : '#9fd0ff') : 'rgba(6,12,28,.92)'; ctx.fill();

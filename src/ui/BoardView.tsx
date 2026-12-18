@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'preact/hooks';
 import { BASIC_STORAGE_CAP, GEN_RES, RES_NAME, SYMBOL, isManual, isManualGen, type Res } from '../core/data';
-import { RESULT, anchorOf, hasCel, hasOutput, inPorts, isResult, links, midIndex, outPorts, portSideOf, outSide, portSide, resultId, supplyId, supplyPort, wireRoute, type Design, type Grid, type Wire } from '../core/design';
-import { cubeAdd, cubeSub, flowerR, fromCube, toCube, toView, fromView, viewCell, viewCenter, type XY } from '../core/hex';
+import { RESULT, anchorOf, hasCel, hasOutput, inPorts, isResult, links, midIndex, outPorts, portSideOf, outSide, portSide, resultId, supplyId, supplyPort, type Design, type Grid, type Wire } from '../core/design';
+import { cubeAdd, cubeSub, flowerR, fromCube, toCube, toView, fromView, viewCell, viewCenter } from '../core/hex';
 import { mainProduct } from '../core/analysis';
 import { CELESTIALS, celNeed } from '../core/celestial';
 import { drawCel } from './celIcons';
@@ -12,7 +12,7 @@ import { EXPAND_SHOW, store } from '../app/store';
 import { RES_COLOR, chipText, deviceLook } from '../render/colors';
 import { portsOf, resImage } from '../render/icons';
 import { Renderer, type Seg, type Tile } from '../render/renderer';
-import { borderPort, buildItems, buildTiles, buildWires, fillLevel, ghostTile, ghostWire, item, SHOWN, queuePos, stockKinds, stockPos, outPoint, route, sidePoint, type Pt } from './scene';
+import { borderPort, buildItems, buildTiles, buildWires, fillLevel, ghostTile, ghostWire, item, SHOWN, queuePos, stockKinds, stockPos, outPoint, route, sidePoint, viewRoute, type Pt } from './scene';
 import { guide } from './guide';
 import { px } from './px';
 
@@ -336,7 +336,7 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
     return t * t * (3 - 2 * t);
   };
   /** 이을 선의 미리보기 길 (화면 좌표) */
-  const preview = (w: Wire): Pt[] => wireRoute(grid(), w).map((q: XY) => toView(size, q));
+  const preview = (w: Wire): Pt[] => viewRoute(grid(), w);
   function draw(r: Renderer, ctx: CanvasRenderingContext2D, now: number) {
     const g = store.game, gr = grid(), p = place(), on = active();
     if (gr.size !== size) return;
@@ -354,8 +354,9 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
     if (hover >= 0 && gr.cells[hover]) focus.add(hover);
     // 선은 늘 보인다. 칸 사이 틈을 따라 장치 밑에 그린다 (PRD 5.4). 몸체 밖에서 마우스를 올린 선은 밝힌다
     const hotPipe = on && m && !d && !onBody(m) ? wireAt(m) : null;
-    const pipes: Seg[] = buildWires(gr, res.links, margin, store.showWires ? new Set() : focus, hotPipe);
-    const wires: Seg[] = [];
+    // 끝이 장치 몸체로 꽂혀 들어가 보이게 장치 위에 그린다
+    const pipes: Seg[] = [];
+    const wires: Seg[] = buildWires(gr, res.links, margin, store.showWires ? new Set() : focus, hotPipe);
     const items = main ? buildItems(g, margin, d?.kind === 'item' && d.moved ? { cell: d.cell, index: d.index } : null) : [];
     const extra: Tile[] = [];
     const labels: { x: number; y: number; text: string; warn?: boolean }[] = [];

@@ -1,7 +1,7 @@
 // 게임 상태 → 그릴 것. 상태를 바꾸지 않는다.
 import { analyze, type Analysis, type GridResult, type LinkStatus } from '../core/analysis';
 import { BASIC_STORAGE_CAP, isManual, type Res } from '../core/data';
-import { deviceCount, isEmptyZone, limitedDevices, links, outSide, portPoint, portSideOf, wireRoute, zoneCells, type Design, type Grid, type Wire } from '../core/design';
+import { deviceCount, isEmptyZone, limitedDevices, links, outSide, portPoint, portSide, portSideOf, wireRoute, zoneCells, type Design, type Grid, type Wire } from '../core/design';
 import { flowerR, sideDir, toView, viewCenter } from '../core/hex';
 import { envOf, makeTime, storeTotal, type Game, type Loose } from '../core/game';
 import { RES_COLOR, deviceLook, resIcon, rgb } from '../render/colors';
@@ -135,14 +135,20 @@ export function route(g: Grid, l: WireKey): Pt[] {
   if (!path) seen.set(keyOf(l), (path = viewRoute(g, l as Wire)));
   return path;
 }
-/** 화면 좌표 길. 맞붙은 장치(두 포트가 한 점)는 틈을 건너는 짧은 토막으로 보인다 */
-function viewRoute(g: Grid, l: Wire): Pt[] {
-  const path = wireRoute(g, l).map((p) => toView(g.size, p));
-  const len = path.slice(1).reduce((s, q, k) => s + Math.hypot(q.x - path[k].x, q.y - path[k].y), 0);
-  if (len > 1e-6 || l.from < 0) return path;
-  const d = sideDir(outSide(g.cells[l.from]!, l.out)), m = path[0];
-  return [{ x: m.x - d.x * 0.1, y: m.y - d.y * 0.1 }, { x: m.x + d.x * 0.1, y: m.y + d.y * 0.1 }];
+/** 포트에서 틈까지 꺾여 들어가는 짧은 토막의 장치 쪽 끝: 몸체 테두리 안쪽 (가운데에서 0.36) */
+const PLUG = 0.36;
+/** 화면 좌표 길. 장치 끝은 포트 쪽으로 꺾여 장치 몸체로 들어간다 — 틈을 따라가다 장치 앞에서 꺾어 꽂힌다.
+ *  맞붙은 장치(두 포트가 한 점)는 두 토막이 곧게 이어진다 */
+export function viewRoute(g: Grid, l: Pick<Wire, 'from' | 'to' | 'port' | 'out'>): Pt[] {
+  const path = wireRoute(g, l as Wire).map((p) => toView(g.size, p));
+  const head = l.from >= 0 ? [sidePoint(g, l.from, outSide(g.cells[l.from]!, l.out), PLUG)] : [];
+  const tail = l.to >= 0 ? [sidePoint(g, l.to, portSide(g.cells[l.to]!, l.port), PLUG)] : [];
+  // 맞붙은 장치는 길이 한 점이다
+  const mid = path.length > 1 && Math.hypot(path[0].x - path[path.length - 1].x, path[0].y - path[path.length - 1].y) < 1e-6 ? [path[0]] : path;
+  return [...head, ...mid, ...tail];
 }
+/** 비켜 세우지 않을 점: 양 끝과 꺾여 들어가는 자리(틈 쪽 포트) */
+const fixedAt = (l: Pick<Wire, 'from' | 'to'>, k: number, n: number) => k === 0 || k === n - 1 || (l.from >= 0 && k === 1) || (l.to >= 0 && k === n - 2);
 /** 틈 한 줄에 나란히 설 때의 간격. 같은 입력으로 모이는 선은 한 줄로 겹친다 */
 const LANE = 0.05, LANES = [0, 1, -1, 2, -2, 3, -3];
 function layWires(g: Grid): Map<string, Pt[]> {
@@ -163,8 +169,8 @@ function layWires(g: Grid): Map<string, Pt[]> {
       return { x: nx * s, y: ny * s };
     });
     const moved = path.map((p, k) => {
-      // 양 끝(포트)은 옮기지 않는다
-      if (k === 0 || k === path.length - 1) return { ...p };
+      // 양 끝(포트)과 꺾이는 자리는 옮기지 않는다
+      if (fixedAt(l, k, path.length)) return { ...p };
       const a = offs[k - 1], b = offs[k];
       return { x: p.x + (a.x + b.x) / 2, y: p.y + (a.y + b.y) / 2 };
     });

@@ -139,7 +139,9 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
   /** 마우스 아래의 선 (가장 가까운 것) */
   const wireAt = (p: Pt) => {
     let best: ReturnType<typeof links>[number] | null = null, near = 0.09;
-    for (const l of links(grid())) {
+    // 보이는 선만: 선 보기를 끄면 고른 장치에 닿은 선만 보인다
+    const seen = (l: { from: number; to: number }) => store.showWires || store.sel.includes(l.from) || store.sel.includes(l.to);
+    for (const l of links(grid()).filter(seen)) {
       const r = route(grid(), l);
       for (let i = 1; i < r.length; i++) {
         const a = r[i - 1], b = r[i], dx = b.x - a.x, dy = b.y - a.y, len = dx * dx + dy * dy;
@@ -353,10 +355,10 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
     const focus = new Set(sel);
     if (hover >= 0 && gr.cells[hover]) focus.add(hover);
     // 선은 늘 보인다. 칸 사이 틈을 따라 장치 밑에 그린다 (PRD 5.4). 몸체 밖에서 마우스를 올린 선은 밝힌다
-    const hotPipe = on && m && !d && !onBody(m) ? wireAt(m) : null;
+    const hotPipe = on && m && !d && !onBody(m) && store.showWires ? wireAt(m) : null;
     // 끝이 장치 몸체로 꽂혀 들어가 보이게 장치 위에 그린다
     const pipes: Seg[] = [];
-    const wires: Seg[] = buildWires(gr, res.links, margin, store.showWires ? new Set() : focus, hotPipe);
+    const wires: Seg[] = buildWires(gr, res.links, margin, store.showWires || d?.kind === 'wire', focus, hotPipe);
     const items = main ? buildItems(g, margin, d?.kind === 'item' && d.moved ? { cell: d.cell, index: d.index } : null) : [];
     const extra: Tile[] = [];
     const labels: { x: number; y: number; text: string; warn?: boolean }[] = [];

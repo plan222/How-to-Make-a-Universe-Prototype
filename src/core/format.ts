@@ -41,3 +41,12 @@ export function fmtTime(sec: number): string {
   if (sec < 86400) return `${Math.floor(sec / 3600)}시간 ${Math.floor((sec % 3600) / 60)}분`;
   return `${Math.floor(sec / 86400)}일`;
 }
+/** "1e6" · "1,000" · "2.5만" · "3k" 를 읽는다. 못 읽으면 null */
+export function parseEnergy(text: string): number | null {
+  const t = text.replace(/[,\s_]/g, '').toLowerCase();
+  const m = /^([0-9]*\.?[0-9]+(?:e[+-]?[0-9]+)?)(k|m|b|만|억|조)?$/.exec(t);
+  if (!m) return null;
+  const unit: Record<string, number> = { k: 1e3, m: 1e6, b: 1e9, 만: 1e4, 억: 1e8, 조: 1e12 };
+  const v = Number(m[1]) * (m[2] ? unit[m[2]] : 1);
+  return Number.isFinite(v) ? v : null;
+}

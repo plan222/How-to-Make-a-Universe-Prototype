@@ -647,3 +647,33 @@ test('생산량 보기: P 와 버튼으로 장치마다 초당 생산량 꼬리�
   expect(await on()).toBe(true);
   await expect(page.getByTestId('rates-toggle')).toHaveClass(/on/);
 });
+
+test('에너지 조절 패널: ` 키 · 설정으로 열고, 적어서 정하고, 더하고 곱하고, 다음 목표에 맞춘다', async ({ page }) => {
+  await open(page, 'connect');
+  const panel = page.getByTestId('energy-panel'), energy = () => game(page, (g) => g.energy);
+  await expect(panel).toHaveCount(0);
+  await page.keyboard.press('Backquote');
+  await expect(panel).toBeVisible();
+  await page.getByTestId('energy-input').fill('2.5만'); await page.getByTestId('energy-input').press('Enter');
+  expect(await energy()).toBe(25000);
+  await panel.locator('[data-add="100"]').click();
+  await panel.locator('[data-mul="10"]').click();
+  expect(await energy()).toBe(251000);
+  await panel.locator('[data-set="0"]').click();
+  expect(await energy()).toBe(0);
+  // 다음 목표(천체 조립기 20)에 모자라면 그만큼 채우는 버튼
+  await page.getByTestId('energy-goal').click();
+  expect(await energy()).toBe(20);
+  // 못 읽는 값은 바꾸지 않는다. 입력 칸에서 ` 는 글자다
+  await page.getByTestId('energy-input').fill('많이'); await page.getByTestId('energy-input').press('Enter');
+  expect(await energy()).toBe(20);
+  await page.getByTestId('energy-input').press('Backquote');
+  await expect(panel).toBeVisible();
+  await panel.getByRole('button', { name: '닫기' }).click();
+  await expect(panel).toHaveCount(0);
+  // 설정에서도 켠다
+  await page.getByRole('button', { name: '설정' }).click();
+  await page.getByTestId('energy-panel-toggle').check();
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeVisible();
+});

@@ -826,6 +826,10 @@ export function expand(g: Game) {
   g.stage = s;
   g.events.push({ type: 'expand', stage: s });
 }
+/** 에너지를 바로 정한다 (시험용 에너지 조절 패널, ROADMAP B110). 음수 · 수가 아닌 값은 0, 상한은 1e300 */
+export function setEnergy(g: Game, value: number) {
+  g.energy = Number.isFinite(value) ? Math.min(1e300, Math.max(0, value)) : value === Infinity ? 1e300 : 0;
+}
 /** 고정한 노드, 없으면 아직 안 산 것 중 에너지가 가장 싼 것 (UI U3.1).
  *  에너지 말고 다른 재료가 드는 노드는 그 재료를 이미 가졌거나 판이 모으고 있을 때만 앞에 둔다. 그런 노드가 없으면 가장 싼 것 */
 export function nextGoal(g: Game): string | null {

@@ -460,3 +460,15 @@ main.sky-view > :not(.backdrop):not(.sky-layer):not(.toasts) { opacity: 0; point
 /* 천체가 목표일 때 살 수 있는 큰 해금 */
 .top .buy-chip { flex: none; align-self: center; padding: 6px 12px; border-radius: 999px; font-size: 13px; color: #ffe38a; border: 1px solid #b89a3a; background: rgba(60, 48, 12, .55); white-space: nowrap; }
 .top .buy-chip:hover { background: rgba(90, 72, 18, .8); }
+
+/* 에너지 조절 패널 (시험용, ROADMAP B110) */
+.energy-panel { position: absolute; z-index: 45; right: 8px; top: 70px; width: 260px; padding: 10px 12px 12px; display: grid; gap: 8px; }
+.energy-panel h3 { display: flex; justify-content: space-between; align-items: center; font-size: 14px; }
+.energy-panel h3 .x { border: 0; background: none; color: var(--dim); font-size: 18px; padding: 0 4px; }
+.energy-panel .now { color: var(--dim); }
+.energy-panel .now b { color: #ffd84a; font-size: 16px; margin-left: 4px; }
+.energy-panel form { display: flex; gap: 6px; }
+.energy-panel input { flex: 1; min-width: 0; }
+.energy-panel .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.energy-panel .grid button { padding: 4px 0; font-size: 12.5px; }
+.energy-panel .fill { font-size: 12.5px; }

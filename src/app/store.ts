@@ -100,6 +100,8 @@ export class Store {
   celCardAt = 0;
   /** 하늘 보기: 인터페이스와 판을 걷고 배경만 (UI 11.9) */
   sky = false;
+  /** 에너지 조절 패널 (시험용, ` 키 · 설정) */
+  energyPanel = false;
   /** 지나가는 천체를 눌러 받은 것. 잠깐 떠 있다 사라진다 (UI 11.8) */
   caught: { id: number; x: number; y: number; kind: 'star' | 'comet'; lines: string[]; born: number }[] = [];
   /** 판에서 조립기를 강조하는 시각 (천체 목록의 `판에서 조립기 보기`) */

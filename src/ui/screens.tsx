@@ -212,6 +212,8 @@ export function SettingsModal() {
         <label><input type="checkbox" checked={s.settings.showWires} onChange={(e) => s.set({ showWires: e.currentTarget.checked })} />늘 모든 선 보기</label>
         <h4>생산량</h4>
         <label><input type="checkbox" checked={s.settings.showRates} onChange={(e) => s.set({ showRates: e.currentTarget.checked })} />장치마다 초당 생산량 보기</label>
+        <h4>시험</h4>
+        <label><input type="checkbox" data-testid="energy-panel-toggle" checked={s.energyPanel} onChange={(e) => { s.energyPanel = e.currentTarget.checked; s.notify(); }} />에너지 조절 패널 보기<small>` 키</small></label>
         <h4>저장</h4>
         <p>{scenario ? '시나리오는 자동 저장하지 않는다. 슬롯에 저장하면 다음에 켤 때 그 슬롯으로 이어 할 수 있다.' : `슬롯 ${(s.slot ?? 0) + 1} 에 자동으로 저장된다. 꺼 둔 동안에는 진행되지 않는다.`}</p>
         <div class="slots" data-testid="save-slots">

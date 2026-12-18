@@ -7,8 +7,8 @@ import { HEX_R, boardH, boardW, cellAt, center, flower, fromCube, hexRoute, neig
 import { DISCOVERIES, discoveryLines, recipeLine } from '../../src/core/discoveries';
 import { RESULT, inPorts, ioOf, links, midIndex, outPorts, outSide, portPoint, portSide, price, resultId, supplyId, wireLength, wireRoute, type Design, type Device } from '../../src/core/design';
 import { CELESTIALS, celNeed } from '../../src/core/celestial';
-import { fmt } from '../../src/core/format';
-import { START_CELL, acceptsItem, autoTap, celBlock, celEta, celGauges, celJam, celSplit, celSplitLinks, handPickHint, boost, buyNode, canRecipe, catchSky, findCel, giveItem, have, nextGoal, makeTime, pending, dropLoose, emptyStore, makeGame, newGame, nodeState, refresh, startMaking, statsOf, storeTotal, surgeOf, tick, type Game } from '../../src/core/game';
+import { fmt, parseEnergy } from '../../src/core/format';
+import { START_CELL, setEnergy, acceptsItem, autoTap, celBlock, celEta, celGauges, celJam, celSplit, celSplitLinks, handPickHint, boost, buyNode, canRecipe, catchSky, findCel, giveItem, have, nextGoal, makeTime, pending, dropLoose, emptyStore, makeGame, newGame, nodeState, refresh, startMaking, statsOf, storeTotal, surgeOf, tick, type Game } from '../../src/core/game';
 import * as E from '../../src/core/edit';
 import { deserialize, serialize } from '../../src/core/save';
 import { share } from '../../src/core/solver';
@@ -940,6 +940,16 @@ describe('천체 목표와 핵자 고르기 (플레이 다듬기)', () => {
     expect(new Set(n.out)).toEqual(new Set(['neutron']));
     expect(n.out).toHaveLength(3); expect(n.down).toBe(0); expect(n.up).toBeGreaterThan(0);
     expect(made(null).out).toHaveLength(4); // 자동은 오는 대로 섞어 만든다
+  });
+});
+
+describe('에너지 조절 패널 (ROADMAP B110)', () => {
+  it('에너지를 바로 정한다. 음수 · 수가 아닌 값은 0, 상한 1e300', () => {
+    const g = makeGame({});
+    for (const [v, want] of [[5000, 5000], [-3, 0], [NaN, 0], [Infinity, 1e300], [1e400, 1e300]] as const) { setEnergy(g, v); expect(g.energy).toBe(want); }
+  });
+  it('적은 값을 읽는다: 1e6 · 1,000 · 2.5만 · 3k', () => {
+    expect(['1e6', '1,000', '2.5만', '3k', '1억', '많이', ''].map(parseEnergy)).toEqual([1e6, 1000, 25000, 3000, 1e8, null, null]);
   });
 });
 

@@ -313,7 +313,7 @@ describe('초반 시나리오 (PRD 10.1)', () => {
     const first = g.flights.find((f) => f.jam)!;
     expect(g.flights.filter((f) => f.jam)).toHaveLength(JAM_MAX);
     g.rt[ASM]!.stock = []; // 자리가 난다
-    run(g, 3);
+    run(g, 8);
     expect(g.flights.includes(first)).toBe(false);
     // 줄 선 셋과 생성기에 남은 하나가 모두 들어갔다
     expect([g.flights.length, g.rt[17]!.queue.length, g.rt[ASM]!.stock.length]).toEqual([0, 0, 4]);

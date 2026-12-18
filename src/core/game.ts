@@ -524,11 +524,9 @@ export const makeTime = (g: Game, k: Kind) => MANUAL_TIME * (isQuark(GEN_RES[k])
 function tickManual(g: Game, dt: number): number {
   let earned = 0;
   const interval = 1 / g.stats.carry_rate, cap = g.stats.output_queue;
-  // 줄 선 낱개: 자리가 나면 먼저 온 것부터 자리를 잡고 (새로 내보내기 전에), 받을 종류가 아니게 되면 내보낸 장치로 돌아간다
+  // 줄 선 낱개가 받을 종류가 아니게 되면 내보낸 장치로 돌아간다
   g.flights = g.flights.filter((f) => {
-    if (!f.jam) return true;
-    if (acceptsItem(g, f.to, f.res)) { delete f.jam; return true; }
-    if (wantsItem(g, f.to, f.res)) return true;
+    if (!f.jam || wantsItem(g, f.to, f.res)) return true;
     g.rt[f.from]?.queue.push(f.res);
     return false;
   });
@@ -558,6 +556,9 @@ function tickManual(g: Game, dt: number): number {
     }
     rt.wait = Math.max(0, rt.wait - dt);
     if (rt.wait > 0) return;
+    // 자리가 나면 줄 선 것 가운데 먼저 온 것이 들어간다. 내보낸 장치의 차례에 하나씩 — 줄이 한꺼번에 밀려들어 다른 재료의 자리를 뺏지 않는다
+    const front = g.flights.find((f) => f.jam && f.from === i && acceptsItem(g, f.to, f.res));
+    if (front) { delete front.jam; rt.wait = interval; return; }
     const items = d.kind === 'manual_storage' ? (Object.keys(rt.store) as Res[]).filter((r) => rt.store[r]! >= 1 - 1e-9) : [...new Set(rt.queue)];
     if (!items.length) return;
     const out = g.last.links.filter((l) => l.from === i && !l.bad);

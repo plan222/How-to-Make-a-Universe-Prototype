@@ -1,12 +1,12 @@
 // 판과 구역 안을 고치는 모든 동작. 놓으면 바로 내고 빼면 바로 돌려받는다 (ROADMAP 결정 4).
-import { GEN_RES, RECIPES, RES_NAME, isLimited, isManual, type BasicKind, type Res } from './data';
+import { GEN_RES, PRICE, PRICE_STEP, RECIPES, RES_NAME, isLimited, isManual, type BasicKind, type Res } from './data';
 import { mainProduct, outResAt } from './analysis';
 import {
   anchorOf, dimOf, isResult, outPorts, resultId, sidePt, coverOf, emptyDesign, emptyZone, hasCel, hasOutput, hasStorage, inPorts, intern, ioOf, isEmptyZone, isFreeCell, isStore, links, outSide, portPoint, portSide, price, stripCel, supplyId, supplyPort,
   type Design, type Device, type Grid, type Io, type Wire,
 } from './design';
 import { CEL_COUNT, celNeed, celSpan, celViewTier } from './celestial';
-import { canRecipe, celBlocked, envOf, findCel, newRuntime, refresh, repackSlots, storeBlocked, type Game } from './game';
+import { canRecipe, celBlocked, envOf, findCel, newRuntime, paidCount, refresh, repackSlots, storeBlocked, type Game } from './game';
 import { canDemolish, kindUnlocked } from './tree';
 import { center, cubeAdd, cubeSub, dimW, flower, flowerR, fromCube, toCube, type Dim } from './hex';
 
@@ -59,7 +59,15 @@ export const isFree = (g: Game, p: Place, d: Device) =>
 /** 무료 대수를 넘어 사서 놓을 수 있는가: 업 · 다운쿼크 · 핵자 조립기는 확장 노드를 사야 한다 (B108) */
 export const buyFail = (g: Game, p: Place, d: Device): Fail | null =>
   isFree(g, p, d) ? null : isQuarkHand(d.kind) && !g.stats.manual_buy ? 'buyQuark' : d.kind === 'manual_assembler' && !g.stats.hand_asm_buy ? 'buyAsm' : null;
-export const placeCost = (g: Game, p: Place, d: Device) => (isFree(g, p, d) ? 0 : price(d));
+/** 판에 하나 더 사서 놓을 때의 가격 (ROADMAP B114). 산 대수(+ extra)마다 PRICE_STEP 씩 오르고,
+ *  장치 가격 고정 뒤에는 그때 대수에서 멈춘다. 구역 설계 안과 오르지 않는 장치는 기본 가격 */
+export function unitPrice(g: Game, p: Place, d: Device, extra = 0): number {
+  const step = d.kind === 'zone' ? 0 : PRICE_STEP[d.kind] ?? 0;
+  if (!step || !isMain(p)) return price(d);
+  const n = Math.max(0, Math.min(paidCount(g, d.kind) + extra, g.priceLock?.[d.kind] ?? Infinity));
+  return PRICE[d.kind as BasicKind] + step * n;
+}
+export const placeCost = (g: Game, p: Place, d: Device) => (isFree(g, p, d) ? 0 : unitPrice(g, p, d));
 
 export type Fail = 'energy' | 'tier' | 'manual' | 'occupied' | 'locked' | 'stored' | 'cel' | 'one' | 'limit' | 'buyQuark' | 'buyAsm';
 export const FAIL_TEXT: Record<Fail, string> = {
@@ -130,10 +138,19 @@ export function place(g: Game, p: Place, i: number, d: Device): Fail | null {
   return null;
 }
 
-export const refundOf = (g: Game, p: Place, i: number) => {
-  const d = gridAt(g, p).cells[anchorOf(gridAt(g, p), i)];
-  return !d || (isMain(p) && g.rt[i]?.free) ? 0 : price(d);
-};
+/** 여럿을 함께 철거할 때 돌려받는 값. 오르는 장치는 마지막에 산 값부터 한 대씩 내려가며 — 사고 바로 철거하면 낸 만큼 돌아온다 */
+export function refundAll(g: Game, p: Place, list: number[]): number {
+  const grid = gridAt(g, p), back: Partial<Record<string, number>> = {};
+  let sum = 0;
+  for (const i of new Set(list.map((c) => anchorOf(grid, c)))) {
+    const d = grid.cells[i];
+    if (!d || (isMain(p) && g.rt[i]?.free)) continue;
+    back[d.kind] = (back[d.kind] ?? 0) + 1;
+    sum += unitPrice(g, p, d, -back[d.kind]!);
+  }
+  return sum;
+}
+export const refundOf = (g: Game, p: Place, i: number) => refundAll(g, p, [i]);
 /** 철거. 구역 화면에서는 구역을 비운다 (안의 장치 가격 합을 돌려받는다).
  *  force 면 재료가 든 보관함도 비운다 — 구역은 돌면서 계속 쌓으니 먼저 비워 둘 수가 없다 (ROADMAP B34) */
 export function remove(g: Game, p: Place, list: number[], force = false): Fail | null {
@@ -147,11 +164,11 @@ export function remove(g: Game, p: Place, list: number[], force = false): Fail |
     // 천체 조립기는 재료가 들어 있으면 구역째로도 비우지 않는다 (진행이 사라진다)
     if (hasCel(cells[i]) && celBlocked(g)) { fail = 'cel'; continue; }
     if (!force && (isMain(p) ? storeBlocked(g, i) : hasStorage(cells[i]!) && storeBlocked(g, p.path[0]))) { fail = 'stored'; continue; }
-    back += refundOf(g, p, i);
     cells[i] = null;
     gone.add(i);
   }
   if (!gone.size) return fail;
+  back = refundAll(g, p, [...gone]);
   g.energy += back;
   if (isMain(p)) {
     for (const i of gone) g.rt[i] = null;
@@ -361,7 +378,11 @@ export function copy(grid: Grid, list: number[]): Clip | null {
 }
 /** 칸 i 에 붙이면 놓이는 칸들 (판 밖은 -1) */
 export const clipCells = (c: Clip, size: Dim, i: number) => c.cells.map((k) => (i < 0 ? -1 : fromCube(size, cubeAdd(toCube(size, i), { q: k.dq, r: k.dr }))));
-export const clipCost = (c: Clip) => c.cells.reduce((s, k) => s + price(k.d), 0);
+/** 붙여넣는 값. 오르는 장치는 한 대씩 사는 것처럼 차례로 오른다 */
+export function clipCost(g: Game, p: Place, c: Clip): number {
+  const more: Partial<Record<string, number>> = {};
+  return c.cells.reduce((s, k) => { const n = more[k.d.kind] ?? 0; more[k.d.kind] = n + 1; return s + unitPrice(g, p, k.d, n); }, 0);
+}
 /** 붙여넣으면 한도를 몇 대 넘는가. 0 이면 들어간다 */
 export const clipOver = (g: Game, p: Place, c: Clip) => Math.max(0, c.cells.filter((k) => isLimited(k.d.kind)).length - limitLeft(g, p));
 export function paste(g: Game, p: Place, c: Clip, i: number): Fail | null {
@@ -374,7 +395,7 @@ export function paste(g: Game, p: Place, c: Clip, i: number): Fail | null {
   // 붙여넣기는 늘 사서 놓는다: 확장 노드 전에는 수동 쿼크 생성기 · 핵자 조립기를 붙이지 못한다
   if (c.cells.some((k) => isQuarkHand(k.d.kind)) && !g.stats.manual_buy) return 'buyQuark';
   if (c.cells.some((k) => k.d.kind === 'manual_assembler') && !g.stats.hand_asm_buy) return 'buyAsm';
-  const cost = clipCost(c);
+  const cost = clipCost(g, p, c);
   if (g.energy < cost) return 'energy';
   g.energy -= cost;
   const cells = grid.cells.slice();

@@ -875,6 +875,46 @@
       }
     },
     {
+      "id": "price_lock",
+      "name": "장치 가격 고정",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            100
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "auto_generators",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "unlock",
+          "target": "장치 가격 고정",
+          "value": 1,
+          "perLevel": false
+        }
+      ],
+      "description": "수동 생성기 · 핵자 조립기 · 자동 생성기 가격이 더 오르지 않는다. 산 때의 가격에 머문다",
+      "designNote": "2026-12-19 사용자 요청 (ROADMAP B114)",
+      "tags": [
+        "초반"
+      ],
+      "pos": {
+        "x": 1783,
+        "y": 320
+      }
+    },
+    {
       "id": "auto_click",
       "name": "자동 장치 클릭 가속",
       "status": "idea",

@@ -28,6 +28,7 @@ export function Popup({ x, y, cell }: { x: number; y: number; cell: number }) {
   if (s.sel.length !== 1 || s.mode || s.tool === 'place' || s.tool === 'demolish' || s.pasting || s.locked) return null;
   const i = s.sel[0], grid = E.gridAt(g, p), d = grid.cells[i];
   if (!d) return null;
+  if (s.detail !== i) return <DetailButton x={x} y={y} cell={cell} i={i} />;
   if (d.kind === 'zone') return <ZonePopup x={x} y={y} cell={cell} i={i} d={d} />;
   if (d.kind === 'celestial') return <CelPopup x={x} y={y} cell={cell} i={i} />;
   const st = (main ? g.last : analysisOf(g, grid as never).grid).cells[i], rt = main ? g.rt[i] : null;
@@ -76,13 +77,20 @@ export function Popup({ x, y, cell }: { x: number; y: number; cell: number }) {
           <span key={`${l.to},${l.port},${l.out ?? ""}`}>→ {t}{r && <ResIcon res={r} size={15} />}{<button aria-label={`${t} 연결 끊기`} title="연결 끊기" onClick={set(() => E.disconnect(g, p, l))}>×</button>}</span>); })}{outs.length > 4 && <span>외 {outs.length - 4}</span>}</div>}
       </>}
       <div class="foot">
-        <small>{main && rt?.free ? '무료로 놓음' : `비용 ${num(price(d))}`}</small>
+        <small>{main && rt?.free ? '무료로 놓음' : `철거하면 ${num(E.refundOf(g, p, i))} 환불`}</small>
         {!s.zoneLevel && <button onClick={() => s.setMode({ kind: 'move', cell: i })}>옮기기</button>}
         {s.showPalette && !s.zoneLevel && <button title="회전 (R)" onClick={set(() => E.rotate(g, p, [i]))}>회전</button>}
         {s.canDemolish && <button onClick={set(() => { s.fail(E.remove(g, p, [i])); if (!E.gridAt(g, p).cells[i]) s.sel = []; })}>철거</button>}
       </div>
     </div>
   );
+}
+
+/** 우클릭한 장치의 `상세 보기` 버튼. 가로 가운데, 장치 바로 아래 — 가운데 위에 두면 양옆 포트를 가려 끌 수 없다. 눌러야 상세 패널이 열린다 */
+function DetailButton({ x, y, cell, i }: { x: number; y: number; cell: number; i: number }) {
+  const s = useStore(), grid = E.gridAt(s.game, s.place), c = viewCenter(dimOf(grid), i), r = flowerR(grid.cells[i]?.span);
+  return <button class="detail-btn" data-testid="detail-btn" style={px({ left: x + c.x * cell, top: y + (c.y + 0.5 + r) * cell })}
+    onPointerDown={(e) => e.stopPropagation()} onClick={() => { s.detail = i; s.notify(); }}>상세 보기</button>;
 }
 
 /** 구역 팝업 (UI U5.6): 이름 · 결과 꼬리표 · 공급구 자원 · 안의 장치 가격 합, 구역 복사 · 판 전체 복사 · 비우기 */

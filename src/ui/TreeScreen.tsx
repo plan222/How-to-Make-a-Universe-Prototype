@@ -21,6 +21,8 @@ for (let t = 2; t <= 9; t++) POS[`expand_${t}`] = [2 + t, 1];
 // 에너지 증가: 수소 · 핵자만 트리에 남는다 (헬륨 ~ 철은 천체 보상)
 POS.energy_hydrogen = [1, 4]; POS.energy_nucleon = [-2, 4];
 POS.click_boost_auto = [-1, 2];
+// 장치 가격 고정: 자동 생성기 바로 아래 (B114)
+POS.price_lock = [2, 4];
 // 클릭 강화 다음 확장 둘: 수동 쿼크 생성기 확장 → 핵자 조립기 확장
 POS.manual_quark_expand = [0, 4]; POS.hand_assembler_expand = [1, 5];
 // 판 넓히기 사슬: 장치 한도 → 판 넓히기 → 장치 한도 II → 공간 확장 1 → 장치 한도 III

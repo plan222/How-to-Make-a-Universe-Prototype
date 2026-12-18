@@ -211,6 +211,7 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
         const has = i >= 0 && !!grid().cells[i];
         if (!(has && store.sel.length > 1 && store.sel.includes(i))) store.sel = has ? [i] : [];
         store.portCell = has ? i : -1;
+        store.detail = -1;
       }
       store.setTool('select');
       return;
@@ -394,7 +395,7 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
         const ok = at[k] >= 0 && !gr.cells[at[k]] && !E.fitFail(g, p, c.d) && !E.clipOver(g, p, store.clip!);
         if (at[k] >= 0) extra.push(ghostTile(vc(at[k]).x + margin, vc(at[k]).y + margin, deviceLook(c.d, null), portsOf(c.d), isManual(c.d.kind), ok));
       });
-      const cost = E.clipCost(store.clip), over = E.clipOver(g, p, store.clip);
+      const cost = E.clipCost(g, p, store.clip), over = E.clipOver(g, p, store.clip);
       // 한도를 넘으면 넘는 장치 수를 그림자 위에 쓴다 (PRD 4.1)
       labels.push({ x: hx + store.clip.w / 2, y: hy - 0.12, text: over ? `장치 한도 ${over}대 초과` : cost ? `비용 ${fmt(cost, store.settings.notation)}` : '무료', warn: over > 0 || cost > g.energy });
     } else if (on && store.tool === 'place' && store.placing?.kind === 'celestial') {

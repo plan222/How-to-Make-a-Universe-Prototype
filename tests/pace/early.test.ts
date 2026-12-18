@@ -29,7 +29,7 @@ const REQUIRED = ['manual_quark_generator', 'basic_storage', 'click_boost', 'man
 export function earlyPace(o: EarlyOpt) {
   const g: Game = newGame();
   const log: { t: number; what: string; energy: number; income: number }[] = [];
-  const optional = ['quark_queue', 'click_boost', 'quark_queue_v2', 'quark_production_v1', ...(o.autoClick ? ['auto_click'] : [])];
+  const optional = ['quark_queue', 'click_boost', 'quark_queue_v2', 'quark_production_v1', 'price_lock', ...(o.autoClick ? ['auto_click'] : [])];
   // 선은 칸을 차지하지 않는다. 판 가운데에서 가까운 빈 칸부터
   const frees = () => {
     const c: number[] = [], N = dimOf(g.main), m = center(N, asm0);
@@ -62,7 +62,9 @@ export function earlyPace(o: EarlyOpt) {
     return true;
   };
   const cost = (id: string) => (nextCost(g.levels, NODE[id]) ?? [{ res: 'energy', amount: Infinity }]).reduce((s, x) => s + (x.res === 'energy' ? x.amount : 0), 0);
-  const price = (k: BasicKind) => (E.isFree(g, p, { kind: k, rot: 0 }) ? 0 : PRICE[k]);
+  const price = (k: BasicKind) => E.placeCost(g, p, { kind: k, rot: 0 });
+  /** 자동 수소 줄 값: 업 2 · 다운 1 · 전자 1 (산 대수만큼 오른다) · 조립기 2 · 기초 보관함 */
+  const lineCost = () => { const u = (k: BasicKind, n = 0) => E.unitPrice(g, p, { kind: k, rot: 0 }, n); return u('gen_up') + u('gen_up', 1) + u('gen_down') + u('gen_electron') + PRICE.assembler * 2 + PRICE.manual_storage; };
   /** 지금 짓는 편이 다음 필수 노드에 더 빨리 닿게 하면 짓는다 */
   const worth = (c: number, gain: number, need: number) => {
     if (c > g.energy) return false;
@@ -138,14 +140,14 @@ export function earlyPace(o: EarlyOpt) {
     if (g.levels.assembler && g.stage <= 1 && E.limitLeft(g, p) < 6 && requirementsMet(g.levels, NODE.device_limit_3) && worth(cost('device_limit_3'), 6, need)) buy('device_limit_3');
     sync();
     // 그래도 모자라면 손 묶음을 철거해 자리를 낸다 (전액 환불). 자동 줄이 손보다 낫다
-    if (g.levels.assembler && g.stage <= 1 && E.limitLeft(g, p) < 6 && groups.length && worth(PRICE.gen_up * 4 + PRICE.assembler * 2 + PRICE.manual_storage, 6, need)) {
+    if (g.levels.assembler && g.stage <= 1 && E.limitLeft(g, p) < 6 && groups.length && worth(lineCost(), 6, need)) {
       const gr = groups.pop()!;
       E.remove(g, p, [...gr.gens, gr.asm, ...(gr.h !== undefined ? [gr.h] : [])], true);
       for (const x of g.main.cells.flatMap((c, i) => (c?.kind === 'manual_electron' && !g.main.wires.some((w) => w.from === i) ? [i] : []))) E.remove(g, p, [x], true);
       refresh(g);
     }
     // 자동 수소 줄: 업 2 · 다운 1 · 전자 1 · 조립기 2 → 기초 보관함
-    if (g.levels.assembler && g.stage <= 1 && autos.length < 8 && E.limitLeft(g, p) >= 6 && free() !== undefined && worth(PRICE.gen_up * 4 + PRICE.assembler * 2 + PRICE.manual_storage, 6, need)) {
+    if (g.levels.assembler && g.stage <= 1 && autos.length < 8 && E.limitLeft(g, p) >= 6 && free() !== undefined && worth(lineCost(), 6, need)) {
       let s = put('manual_storage');
       const pr = put('assembler', { recipe: 'proton' });
       const h = link(pr, put('assembler', { recipe: 'hydrogen' }));

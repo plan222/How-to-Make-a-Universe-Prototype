@@ -1,5 +1,5 @@
 import {
-  ASSEMBLER_STOCK, BASIC_STORAGE_CAP, CELL_TIME, CLICK_INTERVAL, START_DIM, stageDim, energyOf, WAVES, MANUAL_TIME, RECIPES, RECIPE_IDS, GEN_RES, isManual, isManualGen, isQuark,
+  ASSEMBLER_STOCK, BASIC_STORAGE_CAP, CELL_TIME, CLICK_INTERVAL, START_DIM, stageDim, energyOf, WAVES, MANUAL_TIME, RECIPES, RECIPE_IDS, GEN_RES, PRICE_STEP, isManual, isManualGen, isQuark,
   type Amounts, type CostRes, type Kind, type Res, type Stats,
 } from './data';
 import { addAmounts, analyze, evaluate, type Env, type GridResult } from './analysis';
@@ -91,6 +91,8 @@ export interface Game {
   void: Amounts;
   /** 판 단계 = 지금까지 한 공간 확장 수 (PRD 6.1). 0 이면 시작 판 8 × 6 (판 넓히기 뒤 12 × 9) */
   stage: number;
+  /** 장치 가격 고정을 산 때 종류마다 판에 산 대수. 가격은 이 대수 너머로 오르지 않는다 (ROADMAP B114) */
+  priceLock?: Partial<Record<Kind, number>>;
   /** 한 번 겪은 일. 확장 직후 안내를 한 번만 띄운다 */
   seen: string[];
   registered: Res[];
@@ -159,8 +161,15 @@ export function makeGame(p: Partial<Game>): Game {
     // 다른 게임을 펼쳐 넣어도 수치는 늘 레벨과 천체에서 나온다
     stats: statsOf(p.levels ?? {}, p.cel?.k ?? 0),
   };
+  if (levelOf(g.levels, 'price_lock') > 0 && !g.priceLock) lockPrices(g);
   refresh(g);
   return g;
+}
+/** 판에 돈을 내고 놓은 그 종류의 장치 수 (무료로 놓은 것은 빼고) */
+export const paidCount = (g: Game, kind: Kind) => g.main.cells.reduce((n, c, i) => n + (c?.kind === kind && !g.rt[i]?.free ? 1 : 0), 0);
+/** 장치 가격 고정: 지금 대수에서 가격을 멈춘다 */
+function lockPrices(g: Game) {
+  g.priceLock = Object.fromEntries(Object.keys(PRICE_STEP).map((k) => [k, paidCount(g, k as Kind)]));
 }
 /** 혜성 가속 중이면 판 전체 생산이 클릭 가속 배율만큼 (PRD 11.8) */
 export const cometMult = (g: Game) => (g.sky.boost > 0 ? g.stats.auto_click_mult : 1);
@@ -822,6 +831,7 @@ export function buyNode(g: Game, id: string): boolean {
   applyLevels(g);
   // 이제 쿼크는 생성기가 만든다
   if (id === 'manual_quark_generator') { g.loose = []; g.wave = WAVES.length; }
+  if (id === 'price_lock') lockPrices(g);
   g.events.push({ type: 'unlock', node: id });
   return true;
 }

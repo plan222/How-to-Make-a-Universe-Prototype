@@ -2,13 +2,13 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { analyze, evaluate, type Env } from '../../src/core/analysis';
-import { BASE_STATS, ELEMENTS, MADE, chainEnergy, energyOf, type Res, type Stats } from '../../src/core/data';
+import { BASE_STATS, ELEMENTS, MADE, chainEnergy, energyOf, type Kind, type Res, type Stats } from '../../src/core/data';
 import { HEX_R, boardH, boardW, cellAt, center, flower, fromCube, hexRoute, neighbor, sideMid, toCube } from '../../src/core/hex';
 import { DISCOVERIES, discoveryLines, recipeLine } from '../../src/core/discoveries';
 import { RESULT, inPorts, ioOf, links, midIndex, outPorts, outSide, portPoint, portSide, price, resultId, supplyId, wireLength, wireRoute, type Design, type Device } from '../../src/core/design';
 import { CELESTIALS, celNeed } from '../../src/core/celestial';
 import { fmt, parseEnergy } from '../../src/core/format';
-import { START_CELL, JAM_MAX, setEnergy, acceptsItem, autoTap, celBlock, celEta, celGauges, celJam, celSplit, celSplitLinks, handPickHint, boost, buyNode, canRecipe, catchSky, findCel, giveItem, have, nextGoal, makeTime, pending, dropLoose, emptyStore, makeGame, newGame, nodeState, refresh, startMaking, statsOf, storeTotal, surgeOf, tick, type Game } from '../../src/core/game';
+import { START_CELL, JAM_MAX, applyLevels, setEnergy, acceptsItem, autoTap, celBlock, celEta, celGauges, celJam, celSplit, celSplitLinks, handPickHint, boost, buyNode, canRecipe, catchSky, findCel, giveItem, have, nextGoal, makeTime, pending, dropLoose, emptyStore, makeGame, newGame, nodeState, refresh, startMaking, statsOf, storeTotal, surgeOf, tick, type Game } from '../../src/core/game';
 import * as E from '../../src/core/edit';
 import { deserialize, serialize } from '../../src/core/save';
 import { share } from '../../src/core/solver';
@@ -37,7 +37,7 @@ describe('구조', () => {
     expect(chainEnergy('helium')).toBe(44);
   });
   it('트리 데이터 검증이 잘못을 잡는다', () => {
-    expect(NODES).toHaveLength(52);
+    expect(NODES).toHaveLength(53);
     const bad = structuredClone({ nodes: NODES, resources: [], stats: [] }) as TreeData;
     bad.nodes[1].requires.all[0].node = 'nope';
     bad.nodes[2].cost[0].values.push(1);
@@ -304,6 +304,28 @@ describe('초반 시나리오 (PRD 10.1)', () => {
     run(g, 12);
     expect(g.energy - 1000).toBe(4); // 생성기 넷은 확장까지 무료
     expect(deserialize(serialize(g)).rt[ASM]!.stock).toEqual(g.rt[ASM]!.stock);
+  });
+  it('생성기 · 핵자 조립기는 살수록 오르고, 철거하면 마지막 값부터 돌려받고, 장치 가격 고정 뒤에는 오르지 않는다', () => {
+    const g = column();
+    g.energy = 10000; g.levels = { ...g.levels, manual_quark_expand: 1, hand_assembler_expand: 1, recipe_hydrogen: 1, auto_generators: 1, device_limit: 1 }; applyLevels(g);
+    // 서로 붙지 않은 빈칸
+    const empty = g.main.cells.map((_, i) => i).filter((i) => !g.main.cells[i] && i % 2 === 0 && Math.floor(i / g.main.size) % 2 === 0);
+    const at = empty.slice(0, 4), [g1, g2, e5] = empty.slice(4);
+    const pay = (c: number, kind: Kind) => { const e = g.energy; expect(E.place(g, p, c, { kind, rot: 0 } as never)).toBeNull(); return e - g.energy; };
+    // 전자: 처음 하나는 무료, 그다음 20 · 30 · 40
+    expect([pay(at[0], 'manual_electron'), pay(at[1], 'manual_electron'), pay(at[2], 'manual_electron'), pay(at[3], 'manual_electron')]).toEqual([0, 20, 30, 40]);
+    // 업쿼크는 종류마다 따로 센다 — 판의 업쿼크 생성기 넷은 무료(확장 노드)거나 산 것
+    expect(E.placeCost(g, p, { kind: 'gen_up', rot: 0 })).toBe(50);
+    expect(pay(g1, 'gen_up')).toBe(50); expect(pay(g2, 'gen_up')).toBe(65);
+    const e = g.energy;
+    expect(E.refundAll(g, p, [at[3], at[2]])).toBe(70);
+    expect(E.remove(g, p, [at[3]])).toBeNull(); expect(g.energy - e).toBe(40);
+    expect(E.placeCost(g, p, { kind: 'manual_electron', rot: 0 })).toBe(40);
+    // 장치 가격 고정: 지금 값에서 멈춘다
+    g.levels = { ...g.levels }; expect(buyNode(g, 'price_lock')).toBe(true);
+    expect(pay(at[3], 'manual_electron')).toBe(40); expect(pay(e5, 'manual_electron')).toBe(40);
+    expect(E.placeCost(g, p, { kind: 'gen_up', rot: 0 })).toBe(80);
+    expect(deserialize(serialize(g)).priceLock).toEqual(g.priceLock);
   });
   it('조립기가 꽉 차면 쿼크는 선을 타고 가 입구 앞에 줄을 서고, 자리가 나면 먼저 온 것부터 들어간다', () => {
     const g = column();
@@ -762,8 +784,10 @@ describe('공간 확장과 구역 (PRD 6장)', () => {
   it('복사 · 붙여넣기는 안쪽 선까지 옮기고 값을 낸다', () => {
     const g = SCENARIOS.auto.make(), p = E.mainPlace(), block = [...AUTO.u, AUTO.e, AUTO.d, AUTO.p, AUTO.h, AUTO.sink];
     const clip = E.copy(g.main, block)!;
+    const cost = E.clipCost(g, p, clip);
+    expect(cost).toBeGreaterThan(460); // 기본 가격 합 460. 생성기는 판에 산 대수만큼 올라 있다 (B114)
     expect(E.paste(g, p, clip, 5 * 16)).toBeNull();
-    expect(g.energy).toBe(600 - 460);
+    expect(g.energy).toBe(600 - cost);
     close(g.last.fx.energy, 12);
     expect(E.paste(g, p, clip, 9 * 16)).toBe('energy');
     expect(E.paste(g, p, clip, 8 * 16 + 12)).toBe('occupied'); // 판 밖으로 나간다

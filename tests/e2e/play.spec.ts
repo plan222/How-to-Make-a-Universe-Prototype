@@ -73,7 +73,12 @@ async function fillDrag(page: Page, a: [number, number], b: [number, number]) { 
 async function closeCards(page: Page) {
   while (await page.getByTestId('discovery').count()) { await page.evaluate(() => { (window as any).store.foundSkip = true; }); await page.keyboard.press('Enter'); }
 }
-async function menu(page: Page, x: number, y: number) { const p = await at(page, x, y); await page.mouse.click(p.x, p.y, { button: 'right' }); }
+/** 우클릭하면 장치 가운데에 `상세 보기` 버튼만 뜬다. 그걸 눌러 상세 패널을 연다 */
+async function menu(page: Page, x: number, y: number) {
+  const p = await at(page, x, y); await page.mouse.click(p.x, p.y, { button: 'right' });
+  const btn = page.getByTestId('detail-btn');
+  if (await btn.count()) await btn.click();
+}
 async function drag(page: Page, a: [number, number], b: [number, number]) {
   const p = await at(page, ...a), q = await at(page, ...b);
   await page.mouse.move(p.x, p.y); await page.mouse.down();
@@ -131,7 +136,12 @@ test('초반 시나리오: 새 게임을 안내대로 끝까지 따라간다', a
   // 핵자 조립기는 좌클릭으로 고르지 않는다. 메뉴는 우클릭
   await click(page, 3.5, 2.5);
   await expect(popup).toHaveCount(0);
+  // 우클릭하면 가운데에 상세 보기 버튼만 뜬다
+  { const q = await at(page, 3.5, 2.5); await page.mouse.click(q.x, q.y, { button: 'right' }); }
+  await expect(page.getByTestId('detail-btn')).toBeVisible();
+  await expect(popup).toHaveCount(0);
   await menu(page, 3.5, 2.5);
+  await expect(page.getByTestId('detail-btn')).toHaveCount(0);
   await expect(popup.getByRole('button', { name: '철거' })).toHaveCount(0);
   await popup.getByRole('button', { name: '옮기기' }).click(); await click(page, 4.5, 2.5);
   expect(await game(page, (g) => g.main.cells[20]?.kind)).toBe('manual_assembler');

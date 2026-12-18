@@ -79,6 +79,10 @@ export const PRICE: Record<BasicKind, number> = {
   manual_up: 20, manual_down: 20, manual_electron: 20, manual_assembler: 30, manual_storage: 30,
   gen_up: 50, gen_down: 50, gen_electron: 50, assembler: 80, void_in: 100, void_out: 100, storage: 100, celestial: 0,
 };
+/** 판에 산 대수마다 오르는 가격 (2026-12-19 사용자 요청, ROADMAP B114). 종류마다 따로 센다. 장치 가격 고정(price_lock)을 사면 더 오르지 않는다 */
+export const PRICE_STEP: Partial<Record<BasicKind, number>> = {
+  manual_up: 10, manual_down: 10, manual_electron: 10, manual_assembler: 15, gen_up: 15, gen_down: 15, gen_electron: 15,
+};
 
 /** 해당 장치를 여는 노드. 없으면 시작부터 열려 있다 */
 export const KIND_NODE: Partial<Record<BasicKind, string>> = {

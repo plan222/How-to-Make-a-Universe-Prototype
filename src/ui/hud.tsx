@@ -158,7 +158,7 @@ export function Palette() {
   const [open, setOpen] = useState<string | null>(null);
   if (!s.showPalette) return null;
   const stored = (Object.entries(g.void) as [Res, number][]).filter(([, v]) => v >= 0.5);
-  const cost = (d: Device) => (E.isFree(g, s.place, d) ? 0 : price(d));
+  const cost = (d: Device) => E.placeCost(g, s.place, d);
   return (
     <>
     <Reveal class="palette panel">

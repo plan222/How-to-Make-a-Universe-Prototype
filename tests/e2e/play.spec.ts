@@ -648,7 +648,16 @@ test('생산량 보기: P 와 버튼으로 장치마다 초당 생산량 꼬리�
   await expect(page.getByTestId('rates-toggle')).toHaveClass(/on/);
 });
 
-test('에너지 조절 패널: ` 키 · 설정으로 열고, 적어서 정하고, 더하고 곱하고, 다음 목표에 맞춘다', async ({ page }) => {
+test('에너지 조절 패널: 평소 플레이에서는 숨는다', async ({ page }) => {
+  await open(page);
+  await page.keyboard.press('Backquote');
+  await expect(page.getByTestId('energy-panel')).toHaveCount(0);
+  await page.getByRole('button', { name: '설정' }).click();
+  await expect(page.getByTestId('settings')).toBeVisible();
+  await expect(page.getByTestId('energy-panel-toggle')).toHaveCount(0);
+});
+
+test('에너지 조절 패널: 시나리오에서 ` 키 · 설정으로 열고, 적어서 정하고, 더하고 곱하고, 다음 목표에 맞춘다', async ({ page }) => {
   await open(page, 'connect');
   const panel = page.getByTestId('energy-panel'), energy = () => game(page, (g) => g.energy);
   await expect(panel).toHaveCount(0);

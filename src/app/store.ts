@@ -52,6 +52,8 @@ const NEXT_KEY = `${SAVE_KEY}:next`;
 
 const params = new URLSearchParams(location.search);
 export const scenario = params.get('scenario');
+/** 시나리오로 연 판인가. 시험용 도구(에너지 조절 패널)는 이때만 보인다 (ROADMAP B110) */
+export const testing = !!scenario && !!SCENARIOS[scenario];
 
 function loadSettings(): Settings {
   const base: Settings = { notation: 'sci', showWires: true, showRates: true };
@@ -100,7 +102,7 @@ export class Store {
   celCardAt = 0;
   /** 하늘 보기: 인터페이스와 판을 걷고 배경만 (UI 11.9) */
   sky = false;
-  /** 에너지 조절 패널 (시험용, ` 키 · 설정) */
+  /** 에너지 조절 패널 (시험용, ` 키 · 설정). 시나리오에서만 연다 */
   energyPanel = false;
   /** 지나가는 천체를 눌러 받은 것. 잠깐 떠 있다 사라진다 (UI 11.8) */
   caught: { id: number; x: number; y: number; kind: 'star' | 'comet'; lines: string[]; born: number }[] = [];

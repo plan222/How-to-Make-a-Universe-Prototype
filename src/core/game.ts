@@ -40,7 +40,10 @@ export interface Runtime {
   surge: number;
 }
 /** 관을 타고 가는 낱개. t 는 0 → 1, cells 는 지나는 관 칸 수 (칸마다 시간이 든다) */
-export interface Flight { from: number; to: number; port: number; res: Res; t: number; cells?: number; out?: number }
+/** 선을 타고 가는 낱개. jam 이면 받는 쪽이 꽉 차서 자리를 잡지 못한 채 왔다 — 입구 앞에 줄을 서서 기다린다 */
+export interface Flight { from: number; to: number; port: number; res: Res; t: number; cells?: number; out?: number; jam?: boolean }
+/** 한 선 위에서 입구 앞에 줄 설 수 있는 낱개 수. 넘으면 전처럼 내보낸 장치에서 기다린다 */
+export const JAM_MAX = 3;
 /** 판 위를 떠다니는 쿼크. held 면 손에 잡혀 있다 */
 export interface Loose { res: Res; x: number; y: number; vx: number; vy: number; age: number; held?: boolean }
 
@@ -365,7 +368,7 @@ export const portKind = (g: Game, to: number, port: number): Res | null =>
 export function acceptsItem(g: Game, cell: number, res: Res): boolean {
   const d = g.main.cells[cell], rt = g.rt[cell];
   if (!d || !rt) return false;
-  const coming = g.flights.filter((f) => f.to === cell);
+  const coming = g.flights.filter((f) => f.to === cell && !f.jam);
   switch (d.kind) {
     case 'manual_assembler':
       // 만들 것을 골랐으면 그 조합법의 재료만, 두 번 조립할 만큼까지만 받는다. 남는 쿼크는 생성기에서 기다린다
@@ -376,13 +379,25 @@ export function acceptsItem(g: Game, cell: number, res: Res): boolean {
       const need = d.recipe && RECIPES[d.recipe]![res];
       return !!need && (rt.buf[res] ?? 0) + coming.filter((f) => f.res === res).length + 1 <= need * 2;
     }
-    case 'void_in': return voidTotal(g) + g.flights.length + 1 <= g.stats.void_capacity;
+    case 'void_in': return voidTotal(g) + g.flights.filter((f) => !f.jam).length + 1 <= g.stats.void_capacity;
     case 'storage': return true;
     case 'manual_storage': return storeTotal(rt) + coming.length + 1 <= BASIC_STORAGE_CAP;
     case 'celestial': {
       const n = g.cel.k < CEL_COUNT ? celNeed(g.cel.k)[res] : undefined;
       return n !== undefined && (g.cel.got[res] ?? 0) + coming.filter((f) => f.res === res).length + 1 <= n + 1e-9;
     }
+    default: return false;
+  }
+}
+/** 비어 있다면 받을 종류인가. 꽉 차서 지금은 못 받아도 선을 타고 가 입구에서 기다릴 수 있다 */
+function wantsItem(g: Game, cell: number, res: Res): boolean {
+  const d = g.main.cells[cell];
+  if (!d || !g.rt[cell]) return false;
+  switch (d.kind) {
+    case 'manual_assembler': return d.recipe ? !!RECIPES[d.recipe]![res] : slotsUsable(g, [res]);
+    case 'assembler': return !!(d.recipe && RECIPES[d.recipe]![res]);
+    case 'celestial': return g.cel.k < CEL_COUNT && celNeed(g.cel.k)[res] !== undefined;
+    case 'void_in': case 'storage': case 'manual_storage': return true;
     default: return false;
   }
 }
@@ -498,12 +513,25 @@ function takeItem(rt: Runtime, res: Res) {
   if (rt.store[res]! < 1e-9) delete rt.store[res];
 }
 
+const linkKey = (f: Pick<Flight, 'from' | 'to' | 'port' | 'out'>) => `${f.from},${f.to},${f.port},${f.out ?? 0}`;
+const sameLink = (f: Flight, l: Pick<Flight, 'from' | 'to' | 'port' | 'out'>) => linkKey(f) === linkKey(l);
+/** 줄 선 낱개 사이 간격 (선 한 칸 길이 기준) */
+const JAM_GAP = 0.3;
+
 /** 수동 장치가 하나를 만드는 데 걸리는 초. 수동 쿼크 생성 속도는 업 · 다운쿼크 생성기에만 걸린다 */
 export const makeTime = (g: Game, k: Kind) => MANUAL_TIME * (isQuark(GEN_RES[k]) ? g.stats.manual_quark_time : 1);
 
 function tickManual(g: Game, dt: number): number {
   let earned = 0;
   const interval = 1 / g.stats.carry_rate, cap = g.stats.output_queue;
+  // 줄 선 낱개: 자리가 나면 먼저 온 것부터 자리를 잡고 (새로 내보내기 전에), 받을 종류가 아니게 되면 내보낸 장치로 돌아간다
+  g.flights = g.flights.filter((f) => {
+    if (!f.jam) return true;
+    if (acceptsItem(g, f.to, f.res)) { delete f.jam; return true; }
+    if (wantsItem(g, f.to, f.res)) return true;
+    g.rt[f.from]?.queue.push(f.res);
+    return false;
+  });
   g.main.cells.forEach((d, i) => {
     if (!d || !isManual(d.kind)) return;
     const rt = g.rt[i]!;
@@ -534,32 +562,44 @@ function tickManual(g: Game, dt: number): number {
     if (!items.length) return;
     const out = g.last.links.filter((l) => l.from === i && !l.bad);
     /** 이 선으로 res 를 보낼 수 있는가. 기초 보관함은 출력 변마다 고른 자원만 내보낸다 (고르지 않았으면 받는 쪽이 필요한 것) */
-    const fits = (l: (typeof out)[number], res: Res) => {
+    const fits = (l: (typeof out)[number], res: Res, jam: boolean) => {
       const one = oneKind(g.main.cells[l.to]), kind = outPick(d, l.out) ?? (one ? portKind(g, l.to, l.port) : null);
-      if (kind ? res !== kind : !acceptsItem(g, l.to, res)) return false;
-      if (kind && !acceptsItem(g, l.to, res)) return false;
+      // 꽉 찬 곳에도 줄 설 자리가 남았으면 보낸다 (받을 종류일 때만)
+      const room = jam ? wantsItem(g, l.to, res) && g.flights.filter((f) => f.jam && sameLink(f, l)).length < JAM_MAX : acceptsItem(g, l.to, res);
+      if (kind ? res !== kind : !room) return false;
+      if (kind && !room) return false;
       // 아직 정해지지 않은 입력은 다른 입력이 맡은 종류를 받지 않는다
       return !(one && !kind && [0, 1, 2].some((p) => p !== l.port && portKind(g, l.to, p) === res));
     };
     // 오래된 것부터. 받을 곳은 자원마다 따로 번갈아 고른다 — 양성자 · 중성자가 번갈아 나와도 한쪽이 한 곳으로만 몰리지 않는다
     rt.turns ??= {};
-    for (const res of items) {
+    let sent = false;
+    for (const jam of [false, true]) for (const res of items) {
+      if (sent) break;
       const start = rt.turns[res] ?? 0;
       let pick = -1;
-      for (let k = 0; k < out.length && pick < 0; k++) if (fits(out[(start + k) % out.length], res)) pick = (start + k) % out.length;
+      for (let k = 0; k < out.length && pick < 0; k++) if (fits(out[(start + k) % out.length], res, jam)) pick = (start + k) % out.length;
       if (pick < 0) continue;
       const l = out[pick];
       if (oneKind(g.main.cells[l.to]) && !portKind(g, l.to, l.port)) g.rt[l.to]!.lock[l.port] = res;
       takeItem(rt, res);
-      g.flights.push({ from: i, to: l.to, port: l.port, res, t: 0, cells: wireLength(g.main, l), ...(l.out !== undefined ? { out: l.out } : {}) });
+      g.flights.push({ from: i, to: l.to, port: l.port, res, t: 0, cells: wireLength(g.main, l), ...(l.out !== undefined ? { out: l.out } : {}), ...(jam ? { jam } : {}) });
       rt.turns[res] = (pick + 1) % out.length;
       rt.wait = interval;
-      break;
+      sent = true;
     }
   });
+  const ahead = new Map<string, number>();
   g.flights = g.flights.filter((f) => {
     // 관 한 칸에 CELL_TIME. 관이 길면 첫 낱개가 늦게 닿고, 들어서는 간격(처리량)은 그대로다 (PRD 5.4)
     f.t += dt / (CELL_TIME * ((f.cells ?? 0) + 1));
+    if (f.jam) {
+      // 입구 앞에서 멈춘다. 뒤에 온 것은 앞 것 뒤에 한 줄로
+      const key = linkKey(f), k = ahead.get(key) ?? 0;
+      ahead.set(key, k + 1);
+      f.t = Math.min(f.t, Math.max(0, 0.97 - k * JAM_GAP / ((f.cells ?? 0) + 1)));
+      return true;
+    }
     if (f.t < 1) return true;
     giveItem(g, f.to, f.res);
     return false;

@@ -8,7 +8,7 @@ import { DISCOVERIES, discoveryLines, recipeLine } from '../../src/core/discover
 import { RESULT, inPorts, ioOf, links, midIndex, outPorts, outSide, portPoint, portSide, price, resultId, supplyId, wireLength, wireRoute, type Design, type Device } from '../../src/core/design';
 import { CELESTIALS, celNeed } from '../../src/core/celestial';
 import { fmt, parseEnergy } from '../../src/core/format';
-import { START_CELL, setEnergy, acceptsItem, autoTap, celBlock, celEta, celGauges, celJam, celSplit, celSplitLinks, handPickHint, boost, buyNode, canRecipe, catchSky, findCel, giveItem, have, nextGoal, makeTime, pending, dropLoose, emptyStore, makeGame, newGame, nodeState, refresh, startMaking, statsOf, storeTotal, surgeOf, tick, type Game } from '../../src/core/game';
+import { START_CELL, JAM_MAX, setEnergy, acceptsItem, autoTap, celBlock, celEta, celGauges, celJam, celSplit, celSplitLinks, handPickHint, boost, buyNode, canRecipe, catchSky, findCel, giveItem, have, nextGoal, makeTime, pending, dropLoose, emptyStore, makeGame, newGame, nodeState, refresh, startMaking, statsOf, storeTotal, surgeOf, tick, type Game } from '../../src/core/game';
 import * as E from '../../src/core/edit';
 import { deserialize, serialize } from '../../src/core/save';
 import { share } from '../../src/core/solver';
@@ -295,11 +295,28 @@ describe('초반 시나리오 (PRD 10.1)', () => {
     for (const c of [17, 33]) { expect(E.connect(g, p, c, ASM)).toBeNull(); g.rt[c]!.queue = Array(12).fill(c === 17 ? 'up_quark' : 'down_quark'); }
     g.rt[33]!.queue = [];
     run(g, 15);
-    expect([g.rt[ASM]!.slots.length, g.rt[ASM]!.stock.length, g.rt[17]!.queue.length]).toEqual([2, 6, 4]);
+    // 남는 업쿼크 넷 가운데 셋은 선을 타고 가 입구 앞에 줄을 서고, 하나는 생성기에서 기다린다
+    const jam = g.flights.filter((f) => f.from === 17 && f.jam);
+    expect([g.rt[ASM]!.slots.length, g.rt[ASM]!.stock.length, jam.length, g.rt[17]!.queue.length]).toEqual([2, 6, JAM_MAX, 1]);
+    expect(jam.every((f) => f.t < 1)).toBe(true);
+    expect(new Set(jam.map((f) => f.t.toFixed(3))).size).toBe(JAM_MAX); // 한 줄로 늘어선다
     g.rt[33]!.queue = Array(4).fill('down_quark'); // 업쿼크가 가득해도 다운쿼크 자리는 따로 있다
     run(g, 12);
     expect(g.energy - 1000).toBe(4); // 생성기 넷은 확장까지 무료
     expect(deserialize(serialize(g)).rt[ASM]!.stock).toEqual(g.rt[ASM]!.stock);
+  });
+  it('조립기가 꽉 차면 쿼크는 선을 타고 가 입구 앞에 줄을 서고, 자리가 나면 먼저 온 것부터 들어간다', () => {
+    const g = column();
+    expect(E.connect(g, p, 17, ASM)).toBeNull();
+    g.rt[17]!.queue = Array(12).fill('up_quark');
+    run(g, 15);
+    const first = g.flights.find((f) => f.jam)!;
+    expect(g.flights.filter((f) => f.jam)).toHaveLength(JAM_MAX);
+    g.rt[ASM]!.stock = []; // 자리가 난다
+    run(g, 3);
+    expect(g.flights.includes(first)).toBe(false);
+    // 줄 선 셋과 생성기에 남은 하나가 모두 들어갔다
+    expect([g.flights.length, g.rt[17]!.queue.length, g.rt[ASM]!.stock.length]).toEqual([0, 0, 4]);
   });
   it('한 칸에는 20개까지. 모두 가득 차도 핵자가 10개 넘으니 막히지 않는다', () => {
     const g = ready();
@@ -925,13 +942,14 @@ describe('천체 목표와 핵자 고르기 (플레이 다듬기)', () => {
     g.rt[START_CELL]!.queue.push('hydrogen');
     expect(celBlock(g)?.why).toBe('idle');
   });
-  it('핵자 조립기에서 만들 것을 고르면 그 조합법의 재료만 받고, 남는 쿼크는 생성기에서 기다린다', () => {
+  it('핵자 조립기에서 만들 것을 고르면 그 조합법의 재료만 받고, 남는 쿼크는 입구 앞 · 생성기에서 기다린다', () => {
     const made = (pick: 'proton' | 'neutron' | null) => {
       const g = makeGame({ ...SCENARIOS.generators.make(), levels: levelsFor('basic_storage') });
       E.setHandPick(g, top, START_CELL, pick);
       g.rt[HAND_UP]!.queue = Array(6).fill('up_quark'); g.rt[HAND_DOWN]!.queue = Array(6).fill('down_quark');
       run(g, 20);
-      return { out: g.rt[START_CELL]!.queue, up: g.rt[HAND_UP]!.queue.length, down: g.rt[HAND_DOWN]!.queue.length };
+      const left = (c: number) => g.rt[c]!.queue.length + g.flights.filter((f) => f.from === c && f.jam).length;
+      return { out: g.rt[START_CELL]!.queue, up: left(HAND_UP), down: left(HAND_DOWN) };
     };
     const p = made('proton');
     expect(new Set(p.out)).toEqual(new Set(['proton']));

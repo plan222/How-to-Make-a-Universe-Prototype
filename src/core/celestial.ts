@@ -22,7 +22,7 @@ export interface Celestial {
 }
 
 export const CELESTIALS: readonly Celestial[] = [
-  { id: 'bigbang', name: '빅뱅 3분', tier: 1, atoms: 80, ratio: { proton: 7, neutron: 1 }, size: { cells: 1 }, reward: '수동 쿼크 생성기 종류마다 2대까지 무료',
+  { id: 'bigbang', name: '빅뱅 3분', tier: 1, atoms: 80, ratio: { proton: 7, neutron: 1 }, size: { cells: 1 }, reward: '수동 쿼크 생성기 종류마다 1대 더 무료',
     mass: '우주가 생긴 지 약 3분', desc: '뜨거운 우주가 식으며 양성자와 중성자가 처음 엉겨 붙었다. 이때 양성자 7개에 중성자 1개 꼴로 남았고, 지금 우주의 수소와 헬륨은 대부분 이 몇 분 동안 생겼다.', seen: '1948년 · 랄프 앨퍼와 조지 가모프가 빅뱅 핵합성을 계산하다' },
   { id: 'firstlight', name: '첫 빛', tier: 1, atoms: 1e3, ratio: { hydrogen: 1 }, size: { cells: 1 }, reward: '클릭 가속 자동화',
     mass: '우주가 생긴 지 약 38만 년', desc: '식은 우주에서 전자가 원자핵에 붙잡혀 수소 원자가 되었다. 빛이 처음으로 멀리 나아갈 수 있게 되었고, 그 빛이 지금도 하늘 전체에서 오는 우주배경복사다.', seen: '1965년 · 아노 펜지어스와 로버트 윌슨이 우주배경복사를 발견하다' },

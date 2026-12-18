@@ -56,7 +56,13 @@ export function guide(s: Store): Guide | null {
   if (!has('quark_queue')) {
     if (fresh('manual_storage')) return { text: s.placing?.kind === 'manual_storage' ? '판의 빈 칸을 눌러 놓기' : '왼쪽에서 기초 보관함을 골라 판에 놓기 (첫 1대 무료)', ui: s.placing?.kind === 'manual_storage' ? [] : ['manual_storage'] };
     if (box.length && asm.length && !asm.some((i) => to(i, 'manual_storage'))) return link(asm, box, '핵자 조립기', '기초 보관함');
-    const id = has('click_boost') ? 'quark_queue' : 'click_boost';
+    // 클릭 강화 → 수동 쿼크 생성기 확장 (1대씩 더 무료, 그다음부터 사서 놓기) → 쿼크 대기열
+    const id = !has('click_boost') ? 'click_boost' : !has('manual_quark_expand') ? 'manual_quark_expand' : 'quark_queue';
+    if (has('manual_quark_expand')) {
+      for (const [kind, name] of [['manual_up', '업쿼크'], ['manual_down', '다운쿼크']] as const) {
+        if (cellsOf(g, kind).length < g.stats.manual_free) return { text: s.placing?.kind === kind ? '판의 빈 칸을 눌러 놓고 핵자 조립기에 잇기' : `왼쪽에서 ${name} 수동 생성기를 1대 더 놓기 (무료)`, ui: s.placing?.kind === kind ? [] : [kind] };
+      }
+    }
     if (g.energy >= energy(id)) return buy(id);
     const more = `에너지 ${Math.floor(g.energy)} / ${energy(id)}`;
     return has('click_boost') ? { text: `일하는 생성기와 조립기를 눌러 더 빨리 끝내기 — ${more}`, cells: [...gens, ...asm].filter((i) => g.rt[i]!.making >= 0) }

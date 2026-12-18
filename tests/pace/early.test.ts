@@ -24,7 +24,7 @@ export interface EarlyOpt {
   limit?: number;
 }
 const p = E.mainPlace();
-const REQUIRED = ['manual_quark_generator', 'basic_storage', 'click_boost', 'quark_queue', 'recipe_hydrogen', 'expand_1', 'auto_generators', 'assembler', 'expand_2'];
+const REQUIRED = ['manual_quark_generator', 'basic_storage', 'click_boost', 'manual_quark_expand', 'quark_queue', 'hand_assembler_expand', 'recipe_hydrogen', 'expand_1', 'auto_generators', 'assembler', 'expand_2'];
 
 export function earlyPace(o: EarlyOpt) {
   const g: Game = newGame();
@@ -114,16 +114,17 @@ export function earlyPace(o: EarlyOpt) {
       const gr = groups.find((x) => x.gens.length < 3);
       // 셋째 생성기: 다음 필수 노드가 중성자를 원하는데 모자라면 다운쿼크 (업 2 · 다운 1 이면 양성자만 나온다)
       const third = (nextCost(g.levels, NODE[req ?? 'expand_2']) ?? []).some((c) => c.res === 'neutron' && have(g, 'neutron') < c.amount) ? 'manual_down' : 'manual_up';
-      if (gr && E.limitLeft(g, p) >= 1 && worth(price(third), 1, need)) { const u = put(third); gr.gens.push(link(u, gr.asm, u)); }
+      const can = (k: BasicKind) => !E.buyFail(g, p, { kind: k, rot: 0 });
+      if (gr && can(third) && E.limitLeft(g, p) >= 1 && worth(price(third), 1, need)) { const u = put(third); gr.gens.push(link(u, gr.asm, u)); }
       else if (g.levels.recipe_hydrogen) {
         const h = groups.find((x) => x.h === undefined);
-        if (h && E.limitLeft(g, p) >= 2 && worth(price('manual_electron') + price('manual_assembler'), 3, need)) {
+        if (h && can('manual_assembler') && E.limitLeft(g, p) >= 2 && worth(price('manual_electron') + price('manual_assembler'), 3, need)) {
           let a = link(h.asm, put('manual_assembler'));
           const e = put('manual_electron'); link(e, a, e);
           a = link(a, h.sink, a); h.h = a;
         }
       }
-      if (groups.every((x) => x.gens.length >= 3 && (!g.levels.recipe_hydrogen || x.h !== undefined)) && groups.length < 4 && E.limitLeft(g, p) >= 4 && worth(90, 1, need)) {
+      if (groups.every((x) => x.gens.length >= 3 && (!g.levels.recipe_hydrogen || x.h !== undefined)) && groups.length < 4 && can('manual_assembler') && can('manual_up') && E.limitLeft(g, p) >= 4 && worth(90, 1, need)) {
         let a = put('manual_assembler');
         const gens = (['manual_up', 'manual_up', 'manual_down'] as const).map((k) => { const x = put(k); return link(x, a, x); });
         a = link(a, sink, a);

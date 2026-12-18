@@ -209,13 +209,13 @@ export function Palette() {
 function DeviceTip({ kind, idx: i, x, y }: { kind: BasicKind; idx: number; x: number; y: number }) {
   const s = useStore(), g = s.game, d: Device = { kind, rot: 0 };
   const free = E.isFree(g, s.place, d), [first, ...rest] = deviceHelp(g, kind);
-  const bad = E.fitFail(g, s.place, d), why = !E.canUse(g, d) ? '아직 해금하지 않았다' : bad ? E.FAIL_TEXT[bad] : null;
+  const bad = E.fitFail(g, s.place, d) ?? E.buyFail(g, s.place, d), why = !E.canUse(g, d) ? '아직 해금하지 않았다' : bad ? E.FAIL_TEXT[bad] : null;
   return (
     <div class="dev-tip panel" role="tooltip" data-testid="dev-tip" style={px({ left: Math.max(x, 244) + 10, top: Math.min(y, innerHeight - 220) })}>
       <h4><DeviceIcon d={d} size={30} />{KIND_NAME[kind]}{i < 9 && <kbd>{i + 1}</kbd>}</h4>
       <p class="lead">{first}</p>
       {rest.map((t) => <p key={t}>{t}</p>)}
-      <p class="price">{free ? '판에 하나도 없어서 이번 1대는 무료' : `가격 ${num(PRICE[kind])} · 철거하면 전액 환불`}</p>
+      <p class="price">{free ? '이번 1대는 무료' : `가격 ${num(PRICE[kind])} · 철거하면 전액 환불`}</p>
       {why && <p class="bad">{why}</p>}
     </div>
   );

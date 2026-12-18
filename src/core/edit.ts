@@ -50,18 +50,24 @@ export function celDevice(g: Game): Device | null {
   const k = celSpan(g.cel.k);
   return { kind: 'celestial', rot: 0, ...(k > 1 ? { span: k } : {}) };
 }
-/** 막힘 방지: 초반 장치 다섯은 판에 하나도 없으면 첫 1대가 무료 (ROADMAP A8). 빅뱅 3분 뒤 업 · 다운쿼크는 2대까지 (PRD 11.7) */
+const isQuarkHand = (k: string) => k === 'manual_up' || k === 'manual_down';
+/** 막힘 방지: 초반 장치 다섯은 판에 하나도 없으면 첫 1대가 무료 (ROADMAP A8).
+ *  업 · 다운쿼크는 종류마다 manual_free 대(확장 노드 +1, 빅뱅 3분 +1), 핵자 조립기는 hand_asm_free 대 (B108) */
 export const isFree = (g: Game, p: Place, d: Device) =>
   isMain(p) && g.stage <= 1 && ['manual_up', 'manual_down', 'manual_electron', 'manual_assembler', 'manual_storage'].includes(d.kind)
-  && g.main.cells.filter((c) => c?.kind === d.kind).length < (d.kind === 'manual_up' || d.kind === 'manual_down' ? g.stats.manual_free : 1);
+  && g.main.cells.filter((c) => c?.kind === d.kind).length < (isQuarkHand(d.kind) ? g.stats.manual_free : d.kind === 'manual_assembler' ? g.stats.hand_asm_free : 1);
+/** 무료 대수를 넘어 사서 놓을 수 있는가: 업 · 다운쿼크 · 핵자 조립기는 확장 노드를 사야 한다 (B108) */
+export const buyFail = (g: Game, p: Place, d: Device): Fail | null =>
+  isFree(g, p, d) ? null : isQuarkHand(d.kind) && !g.stats.manual_buy ? 'buyQuark' : d.kind === 'manual_assembler' && !g.stats.hand_asm_buy ? 'buyAsm' : null;
 export const placeCost = (g: Game, p: Place, d: Device) => (isFree(g, p, d) ? 0 : price(d));
 
-export type Fail = 'energy' | 'tier' | 'manual' | 'occupied' | 'locked' | 'stored' | 'cel' | 'one' | 'limit';
+export type Fail = 'energy' | 'tier' | 'manual' | 'occupied' | 'locked' | 'stored' | 'cel' | 'one' | 'limit' | 'buyQuark' | 'buyAsm';
 export const FAIL_TEXT: Record<Fail, string> = {
   energy: '에너지가 모자란다', limit: '장치 한도가 찼다 (생성기 · 조립기)', tier: '이 화면에는 놓을 수 없다', occupied: '빈 칸이 아니다',
   cel: '천체 조립기에 재료가 들어 있어 철거할 수 없다', one: '천체 조립기는 판에 하나뿐이다',
   manual: '수동 장치는 판이 구역이 되기 전(공간 확장 2 전)에만 쓴다',
   locked: '아직 해금하지 않았다', stored: '보관함에 재료가 남아 있다',
+  buyQuark: '무료 1대를 다 놓았다 — ‘수동 쿼크 생성기 확장’ 을 해금하면 더 놓는다', buyAsm: '무료 1대를 다 놓았다 — ‘핵자 조립기 확장’ 을 해금하면 더 놓는다',
 };
 /** 이 화면에 놓을 수 있는가. 칸 화면에는 기본 장치, 구역 화면에는 한 단 아래 구역만.
  *  천체 조립기는 크기에 맞는 화면에만: 칸 크기는 칸 화면, N단 구역 크기는 (N+1)단 화면 (PRD 11.4) */
@@ -113,6 +119,8 @@ export function place(g: Game, p: Place, i: number, d: Device): Fail | null {
   const bad = fitFail(g, p, d);
   if (bad) return bad;
   if (isLimited(d.kind) && limitLeft(g, p) < 1) return 'limit';
+  const buy = buyFail(g, p, d);
+  if (buy) return buy;
   const free = isFree(g, p, d), cost = placeCost(g, p, d);
   if (g.energy < cost) return 'energy';
   g.energy -= cost;
@@ -364,6 +372,9 @@ export function paste(g: Game, p: Place, c: Clip, i: number): Fail | null {
   const bad = c.cells.map((k) => fitFail(g, p, k.d)).find((f) => f);
   if (bad) return bad;
   if (clipOver(g, p, c)) return 'limit';
+  // 붙여넣기는 늘 사서 놓는다: 확장 노드 전에는 수동 쿼크 생성기 · 핵자 조립기를 붙이지 못한다
+  if (c.cells.some((k) => isQuarkHand(k.d.kind)) && !g.stats.manual_buy) return 'buyQuark';
+  if (c.cells.some((k) => k.d.kind === 'manual_assembler') && !g.stats.hand_asm_buy) return 'buyAsm';
   const cost = clipCost(c);
   if (g.energy < cost) return 'energy';
   g.energy -= cost;

@@ -171,8 +171,19 @@ test('초반 시나리오: 새 게임을 안내대로 끝까지 따라간다', a
   await game(page, (g) => { g.rt[28].queue.push('proton', 'proton'); });
   await expect.poll(() => game(page, (g) => (g.rt[45].store.proton ?? 0) + (g.rt[45].store.neutron ?? 0)), { timeout: 8000 }).toBeGreaterThan(1);
 
-  await page.evaluate(() => { (window as any).store.game.energy = 30; }); // 클릭 강화 10 + 쿼크 대기열 증가 20
-  await page.keyboard.press('t'); await page.locator('[data-node=click_boost]').click(); await page.locator('[data-node=quark_queue]').click(); await page.keyboard.press('t');
+  // 확장 전에는 수동 쿼크 생성기를 더 놓지 못한다
+  await expect(page.locator('[data-kind=manual_up]')).toBeDisabled();
+  await page.evaluate(() => { (window as any).store.game.energy = 60; }); // 클릭 강화 10 + 수동 쿼크 생성기 확장 30 + 쿼크 대기열 증가 20
+  await page.keyboard.press('t'); await page.locator('[data-node=click_boost]').click(); await page.keyboard.press('t');
+  await expect(guide).toContainText('수동 쿼크 생성기 확장');
+  await page.keyboard.press('t'); await page.locator('[data-node=manual_quark_expand]').click(); await page.keyboard.press('t');
+  // 확장: 종류마다 1대 더 무료
+  await expect(guide).toContainText('업쿼크 수동 생성기를 1대 더 놓기');
+  await page.locator('[data-kind=manual_up]').click(); await click(page, 1.5, 5.5);
+  await page.locator('[data-kind=manual_down]').click(); await click(page, 1.5, 6.5);
+  expect(await game(page, (g) => g.energy)).toBe(20);
+  await expect(page.locator('[data-kind=manual_up]')).toBeEnabled(); // 이제 사서(20) 놓는다
+  await page.keyboard.press('t'); await page.locator('[data-node=quark_queue]').click(); await page.keyboard.press('t');
   await expect(guide).toHaveCount(0);
   await expect(page.locator('[data-tool=demolish]')).toBeVisible();
   await page.keyboard.press('Escape');
@@ -367,7 +378,7 @@ test('천체: 빅뱅 3분에 낱개를 끌어 넣고, 완성하면 카드 · 보
   await dragItem(page, 27, 0.284, 0.7, [4.5, 4.5]);
   const card = page.getByTestId('cel-card');
   await expect(card).toContainText('빅뱅 3분');
-  await expect(card).toContainText('수동 쿼크 생성기 종류마다 2대까지 무료');
+  await expect(card).toContainText('수동 쿼크 생성기 종류마다 1대 더 무료');
   await page.waitForTimeout(700);
   await page.keyboard.press('Enter');
   await expect(card).toHaveCount(0);

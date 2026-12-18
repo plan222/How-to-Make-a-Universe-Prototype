@@ -174,7 +174,7 @@ const ELEMENT_ENERGY: Record<number, Res[]> = {
 /** 해금 트리의 수치 위에 천체 보상을 얹는다. done = 만든 천체 수 */
 export function statsOf(lv: Levels, done: number): Stats {
   const s = computeStats(lv), at = (n: number) => done >= n;
-  if (at(1)) s.manual_free = 2;
+  if (at(1)) s.manual_free += 1;
   if (at(2)) s.auto_click_auto = 1;
   if (at(3)) s.assembly_ratio *= 2;
   if (at(4)) s.drawer = 1;

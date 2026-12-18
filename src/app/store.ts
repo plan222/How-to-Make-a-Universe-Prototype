@@ -330,7 +330,7 @@ export class Store {
     this.screen = null;
     this.go([]);
   }
-  usable(d: Device) { return E.canUse(this.game, d) && !E.fitFail(this.game, this.place, d) && !this.limitFull(d); }
+  usable(d: Device) { return E.canUse(this.game, d) && !E.fitFail(this.game, this.place, d) && !this.limitFull(d) && !E.buyFail(this.game, this.place, d); }
   /** 한도에 세는 장치인데 이 화면의 한도가 찼는가 (PRD 4.1) */
   limitFull(d: Device) { return isLimited(d.kind) && E.isCellLevel(this.game, this.place) && E.limitLeft(this.game, this.place) < 1; }
   money(cost: number) {

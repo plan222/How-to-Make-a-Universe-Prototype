@@ -132,7 +132,9 @@ export const BASE_STATS = {
   void_io_speed: 2, void_capacity: 1000, device_limit: 24, ...ENERGY_STATS,
   // 천체 보상 (PRD 11.7). 트리 노드가 아니라 만든 천체 수에서 나온다
   /** 종류마다 무료로 놓는 업 · 다운쿼크 수동 생성기 수 */
-  manual_free: 1, drawer: 0, special_zone: 0, starfall: 0, void_free: 0, comet: 0, meteor: 0, comet_time: 10, sun_recipe: 0,
+  manual_free: 1, drawer: 0,
+  /** 사서 놓기: 수동 쿼크 생성기 확장 · 핵자 조립기 확장 노드. 그 전에는 무료 대수까지만 (ROADMAP B108) */
+  manual_buy: 0, hand_asm_free: 1, hand_asm_buy: 0, special_zone: 0, starfall: 0, void_free: 0, comet: 0, meteor: 0, comet_time: 10, sun_recipe: 0,
 };
 export type Stats = typeof BASE_STATS;
 /** 에너지 증가 노드까지 곱한, 하나 만들 때 생기는 에너지 */

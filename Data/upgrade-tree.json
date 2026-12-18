@@ -320,6 +320,26 @@
       "id": "auto_click_auto",
       "name": "자동 장치 클릭 가속 자동화",
       "note": "기본 0. 1이면 마우스를 올린 자동 장치를 저절로 누른다"
+    },
+    {
+      "id": "manual_free",
+      "name": "무료 수동 쿼크 생성기",
+      "note": "기본 1. 종류마다 무료로 놓는 업 · 다운쿼크 수동 생성기 수. 빅뱅 3분 보상으로 +1"
+    },
+    {
+      "id": "manual_buy",
+      "name": "수동 쿼크 생성기 구매",
+      "note": "기본 0. 1 이면 무료 대수를 넘어 사서 놓는다"
+    },
+    {
+      "id": "hand_asm_free",
+      "name": "무료 핵자 조립기",
+      "note": "기본 1. 무료로 놓는 핵자 조립기 수"
+    },
+    {
+      "id": "hand_asm_buy",
+      "name": "핵자 조립기 구매",
+      "note": "기본 0. 1 이면 무료 대수를 넘어 사서 놓는다"
     }
   ],
   "nodes": [
@@ -465,6 +485,92 @@
       ],
       "description": "일하는 수동 생성기 · 조립기를 누르면 그만큼 빨리 끝난다. 레벨당 {value1}초, 최대 1초",
       "designNote": "0.1초에 한 번까지만 발동한다",
+      "tags": [
+        "초반"
+      ],
+      "pos": null
+    },
+    {
+      "id": "manual_quark_expand",
+      "name": "수동 쿼크 생성기 확장",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            30
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "click_boost",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "add",
+          "target": "manual_free",
+          "value": 1,
+          "perLevel": false
+        },
+        {
+          "type": "add",
+          "target": "manual_buy",
+          "value": 1,
+          "perLevel": false
+        }
+      ],
+      "description": "업쿼크 · 다운쿼크 수동 생성기를 1대씩 더 무료로 놓고, 그다음부터는 사서(20) 놓는다",
+      "designNote": "그 전에는 종류마다 무료 1대뿐이고 사서 놓을 수 없다 (2026-12-18 사용자 요청, ROADMAP B108)",
+      "tags": [
+        "초반"
+      ],
+      "pos": null
+    },
+    {
+      "id": "hand_assembler_expand",
+      "name": "핵자 조립기 확장",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            50
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "manual_quark_expand",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "add",
+          "target": "hand_asm_free",
+          "value": 1,
+          "perLevel": false
+        },
+        {
+          "type": "add",
+          "target": "hand_asm_buy",
+          "value": 1,
+          "perLevel": false
+        }
+      ],
+      "description": "핵자 조립기를 1대 더 무료로 놓고, 그다음부터는 사서(30) 놓는다",
+      "designNote": "그 전에는 처음 놓인 1대뿐이다 (2026-12-18 사용자 요청, ROADMAP B108)",
       "tags": [
         "초반"
       ],

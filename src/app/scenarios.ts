@@ -89,8 +89,9 @@ export function levelsFor(...ids: string[]): Levels {
   return lv;
 }
 /** 초반 안내를 마친 상태. 안내는 쿼크 대기열 증가를 사면 끝난다 (PRD 10.1) */
-const GUIDE_DONE = 'quark_queue:1';
-const BASE = ['void_io_speed', 'void_capacity', 'storage', GUIDE_DONE];
+/** 초반 안내를 마친 것: 쿼크 대기열 1 과 확장 둘 (B108) */
+const GUIDE_DONE = ['quark_queue:1', 'manual_quark_expand', 'hand_assembler_expand'];
+const BASE = ['void_io_speed', 'void_capacity', 'storage', ...GUIDE_DONE];
 
 /** 원소 사다리 하나를 처음부터 끝까지 16 × 16 판에서 만든다 (생성기 · 조립기 28대, 장치 한도 Lv.1).
  *  선이 많아 관으로 엮지 않고 공허주머니를 허브로 쓴다: 조립기마다 입력에 출구를, 출력에 입구를 맞붙인다 (관 칸 없이 이어진다).
@@ -200,8 +201,8 @@ const LIST: Record<string, { text: string; make: () => Game }> = {
       return makeGame({ ...handBoard(), levels: levelsFor('manual_quark_generator'), energy: 3, registered: ['proton'] });
     },
   },
-  connect: { text: '초반 안내를 마치고 전자 · 수소까지 해금', make: () => makeGame({ ...handBoard(), energy: 120, levels: levelsFor('recipe_hydrogen', GUIDE_DONE), registered: ['proton'] }) },
-  auto: { text: '16 × 16 판, 자동 수소 한 줄 → 공허주머니', make: () => autoBoard(levelsFor('expand_1', 'assembler', 'auto_click', 'void_pouch', 'void_io_speed:1', GUIDE_DONE), 600) },
+  connect: { text: '초반 안내를 마치고 전자 · 수소까지 해금', make: () => makeGame({ ...handBoard(), energy: 120, levels: levelsFor('recipe_hydrogen', ...GUIDE_DONE), registered: ['proton'] }) },
+  auto: { text: '16 × 16 판, 자동 수소 한 줄 → 공허주머니', make: () => autoBoard(levelsFor('expand_1', 'assembler', 'auto_click', 'void_pouch', 'void_io_speed:1', ...GUIDE_DONE), 600) },
   expand2: {
     text: '공간 확장 2 직전 (16 × 16 판에 수소 줄 · 보관함, 에너지 넉넉)', make: () => autoBoard(levelsFor('expand_1', 'assembler', 'storage', ...BASE), 20000, true),
   },
@@ -233,7 +234,7 @@ const LIST: Record<string, { text: string; make: () => Game }> = {
       const h = handBoard(), cells = h.main.cells.slice(), n = stageSize(0);
       cells[BIG_CEL] = { kind: 'celestial', rot: 0 }; cells[xy(n, 6, 3)] = { kind: 'manual_storage', rot: 0 };
       const rt = h.rt.slice(); rt[BIG_CEL] = newRuntime(); rt[xy(n, 6, 3)] = newRuntime(true);
-      return makeGame({ main: { ...h.main, cells, wires: [...h.main.wires, { from: START_CELL, to: BIG_CEL, port: 0 }] }, rt, energy: 40, levels: levelsFor('celestial_assembler', GUIDE_DONE), registered: ['proton', 'neutron'], cel: { k: 0, got: { proton: 28, neutron: 2 } } });
+      return makeGame({ main: { ...h.main, cells, wires: [...h.main.wires, { from: START_CELL, to: BIG_CEL, port: 0 }] }, rt, energy: 40, levels: levelsFor('celestial_assembler', ...GUIDE_DONE), registered: ['proton', 'neutron'], cel: { k: 0, got: { proton: 28, neutron: 2 } } });
     },
   },
   snowflake: {

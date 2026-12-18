@@ -12,7 +12,7 @@ import { NODE, canDemolish, levelOf } from '../core/tree';
 import { SCENARIOS } from './scenarios';
 
 export type Tool = 'select' | 'place' | 'demolish';
-export type Screen = null | 'tree' | 'elements' | 'settings' | 'sun' | 'ending' | 'cel';
+export type Screen = null | 'tree' | 'elements' | 'settings' | 'sun' | 'ending' | 'cel' | 'slots';
 export interface Dialog {
   title: string; body?: string; input?: string;
   ok: string; cancel?: string; danger?: boolean;
@@ -27,6 +27,28 @@ export interface Settings { notation: Notation; showWires: boolean; showRates: b
 const SAVE_KEY = 'how-to-make-a-universe';
 const SETTINGS_KEY = `${SAVE_KEY}:settings`;
 const read = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
+
+/** 저장 슬롯 셋. 켤 때마다 고른다. 슬롯 번호는 0 · 1 · 2 */
+export const SLOTS = 3;
+export const slotKey = (n: number) => `${SAVE_KEY}:slot${n + 1}`;
+/** 고르기 화면에 보이는 요약. 저장 본문을 읽지 않고 보여 준다 */
+export interface SlotInfo { time: number; stage: number; energy: number; savedAt: number; from?: string }
+const infoKey = (n: number) => `${slotKey(n)}:info`;
+export function slotInfo(n: number): SlotInfo | null {
+  const text = read(slotKey(n));
+  if (!text) return null;
+  try { const i = JSON.parse(read(infoKey(n)) ?? 'null'); if (i) return i; } catch { /* 본문에서 읽는다 */ }
+  // 요약이 없는 저장(슬롯 전의 저장)은 본문에서 한 번 읽는다
+  try { const d = JSON.parse(text); return { time: +d.time || 0, stage: +d.stage || 0, energy: +d.energy || 0, savedAt: 0 }; } catch { return { time: 0, stage: 0, energy: 0, savedAt: 0 }; }
+}
+/** 슬롯이 생기기 전의 저장 하나는 슬롯 1 로 옮긴다 */
+function migrate() {
+  const old = read(SAVE_KEY);
+  if (!old || read(slotKey(0))) return;
+  try { localStorage.setItem(slotKey(0), old); localStorage.removeItem(SAVE_KEY); } catch { /* 저장이 막힌 브라우저 */ }
+}
+/** 처음부터 · 새로 시작 뒤 다시 열 때 바로 들어갈 슬롯 (이 탭에서만) */
+const NEXT_KEY = `${SAVE_KEY}:next`;
 
 const params = new URLSearchParams(location.search);
 export const scenario = params.get('scenario');
@@ -58,6 +80,8 @@ export class Store {
   /** 보고 있는 구역 경로. 비면 판 전체 (UI U5.6) */
   view: number[] = [];
   sel: number[] = [];
+  /** 포트가 열린 장치: 우클릭한 장치. 그 장치가 홀로 골라져 있는 동안만 포트가 보인다 */
+  portCell = -1;
   /** 1단 화면에서 마우스를 올린 칸 (좌표 경로 끝에 붙는다) */
   hoverCell = -1;
   /** 마지막 확장 연출: 시각(performance.now)과 단계 */
@@ -94,6 +118,8 @@ export class Store {
   /** 켜진 뒤 새로 나타나는 UI 에만 등장 연출을 쓴다 */
   booted = false;
   saveError = false;
+  /** 지금 이어서 자동 저장하는 슬롯. 고르기 전과 시나리오에서는 null — 게임이 멈춰 있고 자동 저장하지 않는다 */
+  slot: number | null = null;
   private subs = new Set<() => void>();
   private toastId = 0;
   private resetting = false;
@@ -106,30 +132,74 @@ export class Store {
       const s = SCENARIOS[scenario];
       if (s) return s.make();
       setTimeout(() => this.toast(`없는 시나리오: ${scenario}`, 'warn'));
-      this.resetting = true; // 오타로 연 창이 실제 저장을 건드리지 않게
       return newGame();
     }
-    const text = read(SAVE_KEY);
-    if (!text) return newGame();
-    try { const g = deserialize(text); this.view = g.view; return g; } catch (e) {
-      console.warn('저장을 읽지 못했습니다', e);
-      try { localStorage.setItem(`${SAVE_KEY}:broken`, text); } catch { /* 보관하지 못해도 새로 시작은 된다 */ }
-      setTimeout(() => this.toast('저장을 읽지 못해 새로 시작합니다. 이전 저장은 따로 보관했습니다', 'warn'));
-      return newGame();
-    }
+    migrate();
+    // 처음부터를 누르고 다시 연 것이면 고르지 않고 그 슬롯으로 바로 들어간다
+    let next: string | null = null;
+    try { next = sessionStorage.getItem(NEXT_KEY); sessionStorage.removeItem(NEXT_KEY); } catch { /* 없으면 고른다 */ }
+    if (next !== null) { this.slot = Number(next); return newGame(); }
+    this.screen = 'slots';
+    return newGame();
   }
-  save() {
-    if (scenario || this.resetting) return;
-    try { localStorage.setItem(SAVE_KEY, serialize(this.game, this.view)); this.saveError = false; } catch {
+  /** 슬롯을 골라 이어 하거나 (비었으면) 새로 시작한다 */
+  openSlot(n: number) {
+    const text = read(slotKey(n));
+    let g: Game = newGame(), view: number[] = [];
+    if (text) {
+      try { const d = deserialize(text); g = d; view = d.view; } catch (e) {
+        console.warn('저장을 읽지 못했습니다', e);
+        try { localStorage.setItem(`${slotKey(n)}:broken`, text); } catch { /* 보관하지 못해도 새로 시작은 된다 */ }
+        this.toast('저장을 읽지 못해 새로 시작합니다. 이전 저장은 따로 보관했습니다', 'warn');
+      }
+    }
+    this.game = g; this.view = view; this.sel = []; this.slot = n; this.screen = null;
+    this.save();
+    this.notify();
+  }
+  /** 슬롯을 비운다 (되돌릴 수 없다) */
+  clearSlot(n: number) {
+    try { localStorage.removeItem(slotKey(n)); localStorage.removeItem(infoKey(n)); } catch { /* 저장이 막힌 브라우저 */ }
+    this.notify();
+  }
+  /** 슬롯 n 에 지금 게임을 쓴다. 시나리오에서도 된다 (수동 저장). 성공하면 true */
+  writeSlot(n: number): boolean {
+    try {
+      localStorage.setItem(slotKey(n), serialize(this.game, this.view));
+      const info: SlotInfo = { time: this.game.time, stage: this.game.stage, energy: this.game.energy, savedAt: Date.now(), from: scenario ?? undefined };
+      localStorage.setItem(infoKey(n), JSON.stringify(info));
+      this.saveError = false;
+      return true;
+    } catch {
       if (!this.saveError) this.toast('저장하지 못했습니다. 브라우저 저장 공간을 확인해 주세요', 'warn');
       this.saveError = true;
+      return false;
     }
   }
+  /** 자동 저장: 고른 슬롯에만. 시나리오는 손으로 저장할 때만 쓴다 */
+  save() {
+    if (scenario || this.resetting || this.slot === null) return;
+    this.writeSlot(this.slot);
+  }
+  /** 설정의 `여기에 저장` */
+  saveTo(n: number) { if (this.writeSlot(n)) this.toast(`슬롯 ${n + 1} 에 저장했다`); this.notify(); }
+  /** 지금 슬롯을 지우고 그 슬롯에서 새로 시작한다. 시나리오면 시나리오를 처음부터 */
   reset() {
     this.resetting = true;
-    if (!scenario) try { localStorage.removeItem(SAVE_KEY); } catch { /* 저장이 막힌 브라우저 */ }
+    if (!scenario && this.slot !== null) {
+      this.clearSlot(this.slot);
+      try { sessionStorage.setItem(NEXT_KEY, String(this.slot)); } catch { /* 다시 고르게 된다 */ }
+    }
     location.reload();
   }
+  /** 슬롯 고르기 화면으로 (시나리오에서 나간다) */
+  toSlots() {
+    this.save();
+    this.resetting = true;
+    location.href = location.pathname;
+  }
+  /** 게임이 흐르는가: 슬롯을 고르기 전에는 멈춰 있다 */
+  get running() { return !!scenario || this.slot !== null; }
   set(p: Partial<Settings>) {
     this.settings = { ...this.settings, ...p };
     if (p.showWires !== undefined) this.showWires = p.showWires;
@@ -288,7 +358,7 @@ export class Store {
   escape() {
     if (this.sky) { this.sky = false; this.notify(); return; }
     if (this.dialog) this.dialog = null;
-    else if (this.screen) { if (this.screen !== 'ending') this.screen = null; }
+    else if (this.screen) { if (this.screen !== 'ending' && this.screen !== 'slots') this.screen = null; }
     else if (this.mode) this.mode = null;
     else if (this.pasting || this.tool !== 'select') { this.setTool('select'); return; }
     else if (this.sel.length) this.sel = [];
@@ -324,7 +394,7 @@ export function startLoop() {
     let left = Math.min((now - last) / 1000, 65);
     last = now;
     const step = left > 2 ? 0.25 : STEP;
-    while (left > 1e-4) { const dt = Math.min(step, left); tick(store.game, dt); left -= dt; }
+    if (store.running) while (left > 1e-4) { const dt = Math.min(step, left); tick(store.game, dt); left -= dt; }
     if (now - shown > 100) { shown = now; store.notify(); }
     if (now - saved > 5000) { saved = now; store.save(); }
   }, 50);

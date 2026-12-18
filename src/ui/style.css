@@ -214,6 +214,16 @@ small { color: var(--dim); }
 .settings label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
 .settings label small { margin-left: auto; }
 .settings p { color: var(--dim); }
+.settings .acts { display: flex; gap: 6px; }
+.settings .acts button { flex: 1; }
+.slots { display: grid; gap: 6px; }
+.slot { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: rgba(24, 40, 80, .5); }
+.slot.on { border-color: var(--hi); }
+.slot .txt { flex: 1; min-width: 0; }
+.slot .txt b, .slot .txt small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slot .empty { color: var(--dim); }
+.slot-pick { width: min(520px, calc(100vw - 32px)); display: grid; gap: 12px; }
+.slot-pick p { color: var(--dim); }
 .dialog { width: 400px; display: grid; gap: 12px; }
 .dialog input { background: #070d20; border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; user-select: text; -webkit-user-select: text; }
 .dialog .acts { padding: 0; }

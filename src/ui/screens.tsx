@@ -5,7 +5,7 @@ import { SUN } from '../core/celestial';
 import { fmtPct, fmtTime, type Notation } from '../core/format';
 import { madeRate, owned } from '../core/game';
 import { NODES, levelOf, recipeUnlocked } from '../core/tree';
-import { store, useStore } from '../app/store';
+import { SLOTS, scenario, slotInfo, store, useStore, type SlotInfo } from '../app/store';
 import { RES_COLOR } from '../render/colors';
 import { isMade } from '../core/discoveries';
 import { recipeText } from './Popup';
@@ -157,7 +157,47 @@ export function Ending() {
 }
 
 // ── 설정 · 확인 창 · 알림 ──────────────────────────────
-const askReset = () => { store.dialog = { title: '처음부터 다시 시작할까요?', body: '지금까지의 진행이 모두 지워집니다. 되돌릴 수 없습니다.', ok: '지우고 새로 시작', cancel: '취소', danger: true, onOk: () => store.reset() }; store.notify(); };
+const when = (t: number) => { const d = new Date(t), z = (x: number) => String(x).padStart(2, '0'); return `${d.getMonth() + 1}월 ${d.getDate()}일 ${z(d.getHours())}:${z(d.getMinutes())}`; };
+/** 슬롯 한 줄: 플레이 시간 · 단계 · 저장한 때 */
+function SlotText({ n, info }: { n: number; info: SlotInfo | null }) {
+  return (
+    <div class="txt">
+      <b>슬롯 {n + 1}</b>
+      {info ? <small>플레이 {fmtTime(info.time)} · {info.stage ? `공간 확장 ${info.stage}` : '첫 판'}{info.savedAt ? ` · ${when(info.savedAt)}` : ''}{info.from ? ` · 시나리오 ${info.from}` : ''}</small> : <small class="empty">비어 있음</small>}
+    </div>
+  );
+}
+/** 지금 슬롯이 아닌 저장을 덮을 때만 묻는다 */
+const askSaveTo = (n: number) => {
+  if (store.slot === n || !slotInfo(n)) { store.saveTo(n); return; }
+  store.dialog = { title: `슬롯 ${n + 1} 을 덮어쓸까요?`, body: '그 슬롯에 있던 진행은 지워집니다. 되돌릴 수 없습니다.', ok: '덮어쓰기', cancel: '취소', danger: true, onOk: () => store.saveTo(n) };
+  store.notify();
+};
+/** 켤 때 고르는 저장 슬롯 셋 */
+export function SlotScreen() {
+  const s = useStore();
+  const askClear = (n: number) => { s.dialog = { title: `슬롯 ${n + 1} 을 지울까요?`, body: '그 슬롯의 진행이 모두 지워집니다. 되돌릴 수 없습니다.', ok: '지우기', cancel: '취소', danger: true, onOk: () => s.clearSlot(n) }; s.notify(); };
+  return (
+    <div class="shade">
+      <div class="modal panel slot-pick" data-testid="slot-pick">
+        <h2>우주를 만드는 법</h2>
+        <p>이어 할 저장을 고른다.</p>
+        <div class="slots">
+          {[...Array(SLOTS).keys()].map((n) => {
+            const info = slotInfo(n);
+            return (
+              <div key={n} class="slot" data-slot={n}>
+                <SlotText n={n} info={info} />
+                {info && <button class="danger" onClick={() => askClear(n)}>지우기</button>}
+                <button class="primary" onClick={() => s.openSlot(n)}>{info ? '이어 하기' : '새로 시작'}</button>
+              </div>);
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+const askReset = () => { store.dialog = { title: '처음부터 다시 시작할까요?', body: scenario ? '시나리오를 처음 상태로 되돌립니다.' : `슬롯 ${(store.slot ?? 0) + 1} 의 진행이 모두 지워집니다. 되돌릴 수 없습니다.`, ok: '지우고 새로 시작', cancel: '취소', danger: true, onOk: () => store.reset() }; store.notify(); };
 const NOTATIONS: [Notation, string, string][] = [['sci', '과학적 표기', '6.80e18'], ['eng', '공학 표기', '6.80e18 · 120e18'], ['kor', '한국어 단위', '680경']];
 export function SettingsModal() {
   const s = useStore(), close = () => { s.screen = null; s.notify(); };
@@ -172,9 +212,16 @@ export function SettingsModal() {
         <label><input type="checkbox" checked={s.settings.showWires} onChange={(e) => s.set({ showWires: e.currentTarget.checked })} />늘 모든 선 보기</label>
         <h4>생산량</h4>
         <label><input type="checkbox" checked={s.settings.showRates} onChange={(e) => s.set({ showRates: e.currentTarget.checked })} />장치마다 초당 생산량 보기</label>
-        <h4>진행</h4>
-        <p>자동으로 저장된다. 꺼 둔 동안에는 진행되지 않는다.</p>
-        <button class="danger" onClick={askReset}>처음부터 다시 시작</button>
+        <h4>저장</h4>
+        <p>{scenario ? '시나리오는 자동 저장하지 않는다. 슬롯에 저장하면 다음에 켤 때 그 슬롯으로 이어 할 수 있다.' : `슬롯 ${(s.slot ?? 0) + 1} 에 자동으로 저장된다. 꺼 둔 동안에는 진행되지 않는다.`}</p>
+        <div class="slots" data-testid="save-slots">
+          {[...Array(SLOTS).keys()].map((n) => (
+            <div key={n} class={`slot ${s.slot === n ? 'on' : ''}`} data-slot={n}>
+              <SlotText n={n} info={slotInfo(n)} />
+              <button onClick={() => askSaveTo(n)}>{s.slot === n ? '지금 저장' : '여기에 저장'}</button>
+            </div>))}
+        </div>
+        <div class="acts"><button onClick={() => s.toSlots()}>저장 슬롯 고르기</button><button class="danger" onClick={askReset}>처음부터 다시 시작</button></div>
       </div>
     </div>
   );

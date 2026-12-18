@@ -7,13 +7,15 @@ import { useLayout, type Layout } from './layout';
 import { Popup } from './Popup';
 import { TreeScreen } from './TreeScreen';
 import { ZoneBar } from './ZoneBar';
-import { DialogBox, ElementsScreen, Ending, SettingsModal, SunModal, Toasts } from './screens';
+import { DialogBox, ElementsScreen, Ending, SettingsModal, SlotScreen, SunModal, Toasts } from './screens';
 import { Backdrop, CelCard, CelestialScreen, SkyLayer } from './Celestial';
 import { px } from './px';
 import { DiscoveryCard } from './Discovery';
 
 function onKey(e: KeyboardEvent) {
   const s = store, el = e.target as HTMLElement;
+  // 슬롯을 고르는 동안은 화면의 버튼만 받는다
+  if (s.screen === 'slots') return;
   // 천체 카드가 떠 있으면 카드만 키를 받는다
   if (s.celCards.length && !s.dialog && s.screen !== 'ending') {
     e.preventDefault();
@@ -116,6 +118,7 @@ export function App() {
       {s.screen === 'cel' && <CelestialScreen />}
       {s.screen === 'settings' && <SettingsModal />}
       {s.screen === 'ending' && <Ending />}
+      {s.screen === 'slots' && <SlotScreen />}
       <SkyLayer />
       <CelCard />
       <DiscoveryCard />

@@ -37,7 +37,7 @@ export function guide(s: Store): Guide | null {
   const to = (from: number, kind: string) => ls.some((l) => l.from === from && g.main.cells[l.to]?.kind === kind);
   const link = (from: number[], target: number[], name: string, dst: string): Guide => {
     if (s.mode?.kind === 'link') return { text: `${dst}를 누르면 이어진다`.replace('보관함를', '보관함을'), cells: target };
-    return { text: `${name}에 마우스를 올려 출력 포트를 ${dst} 입력까지 끌기`, cells: [...from, ...target] };
+    return { text: `${name}를 우클릭해 나온 출력 포트를 ${dst} 입력까지 끌기`, cells: [...from, ...target] };
   };
   const gens = cellsOf(g, 'manual_up', 'manual_down');
   if (!has('basic_storage')) {

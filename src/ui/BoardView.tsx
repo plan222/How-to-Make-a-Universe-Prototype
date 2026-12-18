@@ -36,8 +36,6 @@ interface Drag {
 const REVEAL_MS = 1500;
 /** 포트 원의 반지름: 마우스를 올린 장치 · 선을 끄는 동안 (UI U5.2) */
 const PORT_R = 0.1, PORT_R_DRAG = 0.12;
-/** 마우스를 올린 장치의 포트가 뜨는 때: 꼭짓점 가까이(가운데에서 이만큼 밖) 가거나, 누르지 않고 이만큼(ms) 머무르면 */
-const PORT_NEAR = 0.3, PORT_DWELL = 400;
 /** 육각 경로 (화면 좌표). r 은 평평한 변까지 거리 */
 function hexPath(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
   const k = r / Math.cos(Math.PI / 6);
@@ -55,7 +53,6 @@ function image(url: string) {
 /** 지금 보는 단의 판 하나. 판 전체(main)면 장치마다 살아 있는 상태가 있고, 구역 안이면 테두리에 공급 · 결과 포트가 있다 */
 export function BoardView({ cell, margin, onSupply }: { cell: number; margin: number; onSupply?: (port: number) => void }) {
   const glRef = useRef<HTMLCanvasElement>(null), txRef = useRef<HTMLCanvasElement>(null), boxRef = useRef<HTMLDivElement>(null);
-  const dwell = useRef<{ cell: number; since: number }>({ cell: -1, since: 0 });
   const drag = useRef<Drag | null>(null), mouse = useRef<Pt | null>(null), energyAt = useRef(0), wheelAt = useRef(0);
   const main = !store.view.length;
   const place = () => store.place;
@@ -103,6 +100,8 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
     for (const i of cells) for (const q of portsOfCell(i)) { const d = Math.hypot(p.x - q.at.x, p.y - q.at.y); if (d < near) { near = d; best = q; } }
     return best;
   };
+  /** 포트가 열린 장치: 우클릭한 장치가 골라져 있는 동안 (UI U5.2) */
+  const openPorts = () => (store.sel.includes(store.portCell) && grid().cells[store.portCell] ? [store.portCell] : []);
   const allCells = () => [...grid().cells.keys()].filter((i) => grid().cells[i]).concat(main ? [] : BORDER);
   const itemAt = (p: Pt) => {
     const i = cellAt(p), d = i >= 0 ? grid().cells[i] : null;
@@ -197,8 +196,6 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
   };
 
   const down = (e: PointerEvent) => {
-    // 누를 때마다 머무른 시간을 다시 잰다 — 생성기를 연타하는 동안 포트가 튀어나오지 않게
-    dwell.current.since = performance.now();
     if (!active()) return;
     // 맥의 Ctrl+클릭도 오른쪽 클릭이다
     if (e.button === 2 || (e.button === 0 && e.ctrlKey)) {
@@ -207,7 +204,13 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
       // 선을 우클릭하면 끊긴다 (장치 몸체 위가 아닐 때)
       const w = !busy && !onBody(p) ? wireAt(p) : null;
       if (w) { E.disconnect(store.game, place(), w); store.sel = []; store.notify(); return; }
-      if (!busy) store.sel = i >= 0 && grid().cells[i] ? [i] : [];
+      // 우클릭한 장치의 포트가 열린다. 다른 곳을 우클릭하면 닫힌다
+      if (!busy) {
+        // 여럿을 골라 둔 채 그중 하나를 우클릭하면 고른 것은 그대로 두고 그 장치의 포트만 연다 (끌면 한꺼번에 잇는다)
+        const has = i >= 0 && !!grid().cells[i];
+        if (!(has && store.sel.length > 1 && store.sel.includes(i))) store.sel = has ? [i] : [];
+        store.portCell = has ? i : -1;
+      }
       store.setTool('select');
       return;
     }
@@ -238,7 +241,7 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
     glRef.current!.setPointerCapture(e.pointerId);
     const base: Drag = { kind: 'area', from: p, now: p, moved: false, cell: i, index: -1, done: new Set(), warned: false };
     // 마우스를 올린 장치(또는 판 테두리)의 포트를 잡으면 선을 끈다 (UI U5.2)
-    const hold = store.tool === 'select' && !store.pasting && !looseAt(p) && !itemAt(p) ? portHit(p, [...(i >= 0 ? [i] : []), ...(main ? [] : BORDER)], PORT_R * 1.5) : null;
+    const hold = store.tool === 'select' && !store.pasting && !looseAt(p) && !itemAt(p) ? portHit(p, [...openPorts(), ...(main ? [] : BORDER)], PORT_R * 1.5) : null;
     if (store.pasting && store.clip) {
       const f = E.paste(store.game, place(), store.clip, rawAt(p));
       if (f) store.fail(f);
@@ -433,14 +436,9 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
         wires.push(...ghostWire([wiring.at, m], typeof plan !== 'string', margin));
       }
     } else if (on && !d && m && store.tool === 'select' && !store.mode && !store.pasting) {
-      const near = [...(hover >= 0 && gr.cells[hover] ? [hover] : []), ...(main ? [] : BORDER)];
-      const hit = portHit(m, near, PORT_R * 1.5);
-      if (dwell.current.cell !== hover) dwell.current = { cell: hover, since: now };
-      // 장치 가운데를 누르는 동안은 숨기고, 꼭짓점 쪽으로 가거나 잠시 머무르면 보인다
-      const c = hover >= 0 ? vc(hover) : null, edge = !!c && Math.hypot(m.x - c.x, m.y - c.y) > PORT_NEAR + flowerR(gr.cells[hover]?.span) * 0.9;
-      const show = !!hit || edge || now - dwell.current.since > PORT_DWELL;
-      if (show && hover >= 0 && gr.cells[hover]) for (const q of portsOfCell(hover)) portDots.push({ q, r: PORT_R, hot: !!hit && hit.n === q.n && hit.io === q.io, dim: false });
-      if (hit && show) labels.push({ x: hit.at.x, y: hit.at.y - 0.22, text: hit.io === 'out' ? '끌어서 입력에 잇기' : '끌어서 출력에 잇기' });
+      const open = openPorts(), hit = portHit(m, [...open, ...(main ? [] : BORDER)], PORT_R * 1.5);
+      for (const c of open) for (const q of portsOfCell(c)) portDots.push({ q, r: PORT_R, hot: !!hit && hit.cell === c && hit.n === q.n && hit.io === q.io, dim: false });
+      if (hit) labels.push({ x: hit.at.x, y: hit.at.y - 0.22, text: hit.io === 'out' ? '끌어서 입력에 잇기' : '끌어서 출력에 잇기' });
     }
     const group = store.mode?.kind === 'move' ? store.mode.cells : d?.kind === 'move' && d.moved ? d.group : undefined;
     const ghost = store.mode?.kind === 'move' ? store.mode.cell : d?.kind === 'move' && d.moved ? d.cell : -1;

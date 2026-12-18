@@ -4,7 +4,7 @@ import { applyLevels, makeGame, newRuntime, newSky, type CelState, type Flight, 
 import { NODE } from './tree';
 
 /** 6: 관(연결이 칸을 차지한다). 그 전 저장은 읽지 않고 새로 시작한다 (ROADMAP 결정 11 · 13 · 14 · 15) */
-export const SAVE_VERSION = 6;
+export const SAVE_VERSION = 7;
 type SavedDevice = Omit<Device, 'design'> & { design?: number };
 interface SavedGrid { size: number; cells: (SavedDevice | null)[]; wires: readonly Wire[]; tier?: number; supply?: readonly (Res | null)[] }
 interface Saved {

@@ -56,7 +56,6 @@ function onKey(e: KeyboardEvent) {
   // 한글 입력 상태에서도 되도록 글자가 아니라 자판 자리로 본다
   switch (e.code) {
     case 'KeyB': if (s.showPalette) { const d = s.placing ?? firstCard(s); if (d) s.pick(d); } break;
-    case 'KeyC': if (tools) s.setTool('wire'); break;
     case 'KeyV': if (tools) s.setTool('select'); break;
     case 'KeyX': if (s.canDemolish) s.setTool('demolish'); break;
     case 'KeyL': if (tools) { s.showWires = !s.showWires; s.notify(); } break;

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'preact/hooks';
 import { BASIC_STORAGE_CAP, GEN_RES, RES_NAME, SYMBOL, isManual, isManualGen, type Res } from '../core/data';
-import { RESULT, anchorOf, hasCel, hasOutput, inPorts, links, midIndex, portSide, supplyId, type Design, type Grid, type Wire } from '../core/design';
-import { isPipeGrid, pipesAt, srcEnd } from '../core/pipe';
+import { RESULT, anchorOf, hasCel, hasOutput, inPorts, isResult, links, midIndex, outPorts, portSideOf, outSide, portSide, resultId, supplyId, supplyPort, wireRoute, type Design, type Grid, type Wire } from '../core/design';
+import { cubeAdd, cubeSub, flowerR, fromCube, toCube, toView, fromView, viewCell, viewCenter, type XY } from '../core/hex';
 import { mainProduct } from '../core/analysis';
 import { CELESTIALS, celNeed } from '../core/celestial';
 import { drawCel } from './celIcons';
@@ -12,16 +12,16 @@ import { EXPAND_SHOW, store } from '../app/store';
 import { RES_COLOR, chipText, deviceLook } from '../render/colors';
 import { portsOf, resImage } from '../render/icons';
 import { Renderer, type Seg, type Tile } from '../render/renderer';
-import { BAD_COLOR, borderPort, buildItems, buildPipes, buildTiles, buildWires, fillLevel, ghostCells, ghostPipe, ghostTile, item, SHOWN, queuePos, stockKinds, stockPos, outPoint, route, segments, sidePoint, type Pt } from './scene';
+import { borderPort, buildItems, buildTiles, buildWires, fillLevel, ghostTile, ghostWire, item, SHOWN, queuePos, stockKinds, stockPos, outPoint, route, sidePoint, type Pt } from './scene';
 import { guide } from './guide';
 import { px } from './px';
 
+/** 장치의 포트 하나 (화면 좌표) */
+interface Port { cell: number; io: 'in' | 'out'; n: number; side: number; at: Pt }
 interface Drag {
-  kind: 'item' | 'loose' | 'move' | 'area' | 'fill' | 'wire' | 'pipe';
-  /** 관 고치기: 끌고 있는 관 */
-  pipe?: Wire;
-  /** 관 직접 그리기: 지나온 칸들 (출력 앞 칸부터) */
-  cells?: number[];
+  kind: 'item' | 'loose' | 'move' | 'area' | 'fill' | 'wire';
+  /** 선 끌기: 잡은 포트. 입력에서 끌면 거꾸로 (받는 쪽부터) 잇는다 */
+  port?: Port;
   loose?: Loose;
   from: Pt; now: Pt; moved: boolean;
   cell: number; index: number; done: Set<number>; warned: boolean;
@@ -34,6 +34,15 @@ interface Drag {
 }
 /** 판이 드러나는 시간 (ms) */
 const REVEAL_MS = 1500;
+/** 포트 원의 반지름: 마우스를 올린 장치 · 선을 끄는 동안 (UI U5.2) */
+const PORT_R = 0.1, PORT_R_DRAG = 0.12;
+/** 육각 경로 (화면 좌표). r 은 평평한 변까지 거리 */
+function hexPath(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
+  const k = r / Math.cos(Math.PI / 6);
+  ctx.beginPath();
+  for (let i = 0; i < 6; i++) { const a = (i * Math.PI) / 3; ctx[i ? 'lineTo' : 'moveTo'](x + Math.cos(a) * k, y + Math.sin(a) * k); }
+  ctx.closePath();
+}
 const images = new Map<string, HTMLImageElement>();
 function image(url: string) {
   let i = images.get(url);
@@ -54,26 +63,51 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
   const pk = Math.min(1, 90 / cell);
 
   const pos = (e: PointerEvent | MouseEvent): Pt => { const r = glRef.current!.getBoundingClientRect(); return { x: ((e.clientX - r.left) / r.width) * (size + margin * 2) - margin, y: ((e.clientY - r.top) / r.height) * (size + margin * 2) - margin }; };
+  /** 칸 가운데 · 칸을 감싼 1 × 1 상자의 왼쪽 위 (화면 좌표) */
+  const vc = (i: number) => viewCenter(size, i);
+  const box = (i: number) => { const c = vc(i); return { x: c.x - 0.5, y: c.y - 0.5 }; };
   /** 누른 칸. 큰 천체 조립기가 덮은 칸이면 그 조립기 칸 */
-  const rawAt = (p: Pt) => (p.x >= 0 && p.y >= 0 && p.x < size && p.y < size ? Math.floor(p.y) * size + Math.floor(p.x) : -1);
+  const rawAt = (p: Pt) => viewCell(size, p);
   const cellAt = (p: Pt) => { const i = rawAt(p); return i >= 0 ? anchorOf(grid(), i) : -1; };
+  const BORDER = [supplyId(0), supplyId(1), supplyId(2), resultId(0), resultId(1), resultId(2)];
   const portAt = (p: Pt): number | null => {
     if (main) return null;
-    for (const id of [supplyId(0), supplyId(1), supplyId(2), RESULT]) { const q = borderPort(size, id, 0.42 * pk); if (Math.hypot(p.x - q.x, p.y - q.y) < 0.45 * pk) return id; }
+    for (const id of BORDER) { const q = borderPort(size, id, 0.42 * pk); if (Math.hypot(p.x - q.x, p.y - q.y) < 0.4 * pk) return id; }
     return null;
   };
+  /** 끌어 그린 사각형 안에 가운데가 든 칸들 */
   const areaOf = (d: Drag) => {
-    const out: number[] = [], c = (v: number) => Math.max(0, Math.min(size - 1, Math.floor(v)));
-    for (let y = c(Math.min(d.from.y, d.now.y)); y <= c(Math.max(d.from.y, d.now.y)); y++)
-      for (let x = c(Math.min(d.from.x, d.now.x)); x <= c(Math.max(d.from.x, d.now.x)); x++) out.push(y * size + x);
+    const x0 = Math.min(d.from.x, d.now.x), x1 = Math.max(d.from.x, d.now.x), y0 = Math.min(d.from.y, d.now.y), y1 = Math.max(d.from.y, d.now.y);
+    const out: number[] = [];
+    for (let i = 0; i < size * size; i++) { const c = vc(i); if (c.x >= x0 && c.x <= x1 && c.y >= y0 && c.y <= y1) out.push(i); }
+    if (!out.length) { const i = rawAt(d.now); if (i >= 0) out.push(i); }
     return out;
   };
+  /** 장치의 포트들: 입력 · 출력 (안 쓰는 변은 없다). 판 테두리 포트(음수)는 그 자리 하나 */
+  const portsOfCell = (i: number): Port[] => {
+    if (i < 0) return [{ cell: i, io: isResult(i) ? 'in' : 'out', n: 0, side: 0, at: borderPort(size, i, 0.42 * pk) }];
+    const d = grid().cells[i];
+    if (!d || (d.kind === 'zone' && !d.design!.cells.some((x) => x))) return [];
+    const r = 0.36;
+    return [
+      ...inPorts(d).map((n): Port => ({ cell: i, io: 'in', n, side: portSide(d, n), at: sidePoint(grid(), i, portSide(d, n), r) })),
+      ...outPorts(d).map((n): Port => ({ cell: i, io: 'out', n, side: outSide(d, n), at: sidePoint(grid(), i, outSide(d, n), r) })),
+    ];
+  };
+  /** p 에 가장 가까운 포트 (반지름 안). cells 가 없으면 모든 장치 */
+  const portHit = (p: Pt, cells: number[], rad: number): Port | null => {
+    let best: Port | null = null, near = rad;
+    for (const i of cells) for (const q of portsOfCell(i)) { const d = Math.hypot(p.x - q.at.x, p.y - q.at.y); if (d < near) { near = d; best = q; } }
+    return best;
+  };
+  const allCells = () => [...grid().cells.keys()].filter((i) => grid().cells[i]).concat(main ? [] : BORDER);
   const itemAt = (p: Pt) => {
     const i = cellAt(p), d = i >= 0 ? grid().cells[i] : null;
     if (!main || !d || !isManual(d.kind) || isManualGen(d.kind)) return null;
     let best = -1, near = 0.13;
     const all = store.game.rt[i]!.queue;
-    all.forEach((_, k) => { if (d.kind === 'manual_assembler' && k >= SHOWN) return; const q = queuePos(d.kind, k, all.length), r = Math.hypot((p.x % 1) - q.x, (p.y % 1) - q.y); if (r < near) { near = r; best = k; } });
+    const o = box(i);
+    all.forEach((_, k) => { if (d.kind === 'manual_assembler' && k >= SHOWN) return; const q = queuePos(d.kind, k, all.length), r = Math.hypot(p.x - o.x - q.x, p.y - o.y - q.y); if (r < near) { near = r; best = k; } });
     return best >= 0 ? { cell: i, index: best } : null;
   };
   /** 수동 생성기는 왼쪽으로 누르면 만들고, 메뉴는 오른쪽으로 누를 때만 뜬다 */
@@ -97,19 +131,14 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
   const looseAt = (p: Pt) => {
     // 움직이는 대상이라 넉넉하게: 누른 곳에서 반 칸 안이면 잡는다
     let best: Loose | null = null, near = 0.5;
-    if (main) for (const l of store.game.loose) { const d = Math.hypot(p.x - l.x, p.y - l.y); if (d < near) { near = d; best = l; } }
+    if (main) for (const l of store.game.loose) { const v = toView(size, l), d = Math.hypot(p.x - v.x, p.y - v.y); if (d < near) { near = d; best = l; } }
     return best;
   };
-  /** 이 칸을 지나는 관 (나중에 놓은 것). 장치를 놓는 화면에서만 */
-  const pipeAt = (p: Pt): Wire | null => {
-    const i = rawAt(p);
-    if (i < 0 || !isPipeGrid(grid()) || grid().cells[anchorOf(grid(), i)]) return null;
-    const u = pipesAt(grid(), i);
-    return u.length ? u[u.length - 1].w : null;
-  };
+  /** 장치 몸체 위인가 (틈이 아니라) */
+  const onBody = (p: Pt) => { const i = cellAt(p); if (i < 0 || !grid().cells[i]) return false; const c = vc(i), R = flowerR(grid().cells[i]!.span); return Math.hypot(p.x - c.x, p.y - c.y) < 0.4 + R * 0.95; };
+  /** 마우스 아래의 선 (가장 가까운 것) */
   const wireAt = (p: Pt) => {
-    if (isPipeGrid(grid())) return pipeAt(p);
-    let best: ReturnType<typeof links>[number] | null = null, near = 0.12;
+    let best: ReturnType<typeof links>[number] | null = null, near = 0.09;
     for (const l of links(grid())) {
       const r = route(grid(), l);
       for (let i = 1; i < r.length; i++) {
@@ -121,20 +150,35 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
     }
     return best;
   };
-  /** 겨눈 입력 포트 */
-  const nearPort = (p: Pt, i: number) => {
-    const d = grid().cells[i];
-    if (!d) return -1;
-    // 포트를 겨눠 누른 것만 친다. 장치를 아무 데나 누르면 알맞은 입력을 골라 준다
-    return inPorts(d).find((q) => { const c = sidePoint(i, portSide(d, q), size, 0.4, d.span ?? 1); return Math.hypot(p.x - c.x, p.y - c.y) < 0.16; }) ?? -1;
-  };
-  /** 끌거나 겨눈 만큼의 칸 간격 */
-  const offset = (from: number, to: number) => ({ dx: (to % size) - (from % size), dy: Math.floor(to / size) - Math.floor(from / size) });
-  const shifted = (list: number[], dx: number, dy: number) => list.map((c) => c + dy * size + dx);
+  /** 겨눈 입력 포트. 포트를 겨눠 놓은 것만 친다. 장치를 아무 데나 겨누면 알맞은 입력을 골라 준다 */
+  const nearPort = (p: Pt, i: number) => { const q = portHit(p, [i], PORT_R_DRAG * 1.6); return q?.io === 'in' ? q.n : -1; };
+  /** from 칸이 to 칸으로 가면 list 의 칸들이 가는 곳 (육각 세 축 좌표로 더한다) */
+  const shifted = (list: number[], from: number, to: number) => { const d = cubeSub(toCube(size, to), toCube(size, from)); return list.map((c) => fromCube(size, cubeAdd(toCube(size, c), d))); };
   const moveGroup = (list: number[], from: number, to: number) => {
-    const { dx, dy } = offset(from, to), f = E.moveMany(store.game, place(), list, dx, dy);
-    if (f) store.fail(f); else store.sel = shifted(list.filter((c) => grid().cells[c + dy * size + dx]), dx, dy);
+    const f = E.moveMany(store.game, place(), list, from, to);
+    if (f) store.fail(f); else store.sel = shifted(list, from, to).filter((c) => c >= 0 && grid().cells[c]);
     return !f;
+  };
+  /** 선 끌기를 놓았을 때: 출력 → 입력으로 잇는다. 입력에서 끌었으면 놓은 장치의 출력에서 잡은 입력으로 */
+  const finishWire = (d: Drag, p: Pt) => {
+    const g = store.game, a = d.port!, port = portAt(p), i = cellAt(p);
+    if (a.io === 'out') {
+      // RESULT 도 -1 이라 칸 없음(-1)과 따로 본다
+      const to = port !== null && isResult(port) ? port : i;
+      if ((port === null && i < 0) || to === a.cell) return;
+      // 여럿을 골라 둔 채로 그중 하나에서 끌면 한꺼번에 잇는다
+      const many = store.sel.includes(a.cell) && store.sel.length > 1;
+      const from = many ? store.sel.filter((s) => s !== to && grid().cells[s] && hasOutput(grid().cells[s]!)) : [a.cell];
+      let err: string | null = null;
+      for (const f of from) err = E.connect(g, place(), f, to, to >= 0 ? nearPort(p, to) : -1, f === a.cell && a.cell >= 0 ? a.n : undefined) ?? err;
+      if (err) store.toast(err, 'warn');
+    } else {
+      const from = port !== null && !isResult(port) ? port : i;
+      if ((from === i && i < 0) || from === a.cell) return;
+      const q = from >= 0 ? portHit(p, [from], PORT_R_DRAG * 1.6) : null;
+      const err = E.connect(g, place(), from, a.cell, a.n, q?.io === 'out' ? q.n : undefined);
+      if (err) store.toast(err, 'warn');
+    }
   };
   const fill = (d: Drag, i: number) => {
     if (i < 0 || d.done.has(i) || !store.placing) return;
@@ -151,8 +195,11 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
     if (!active()) return;
     // 맥의 Ctrl+클릭도 오른쪽 클릭이다
     if (e.button === 2 || (e.button === 0 && e.ctrlKey)) {
-      const i = cellAt(pos(e)), busy = !!store.mode || store.pasting;
+      const p = pos(e), i = cellAt(p), busy = !!store.mode || store.pasting;
       drag.current = null;
+      // 선을 우클릭하면 끊긴다 (장치 몸체 위가 아닐 때)
+      const w = !busy && !onBody(p) ? wireAt(p) : null;
+      if (w) { E.disconnect(store.game, place(), w); store.sel = []; store.notify(); return; }
       if (!busy) store.sel = i >= 0 && grid().cells[i] ? [i] : [];
       store.setTool('select');
       return;
@@ -173,7 +220,7 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
           if (f) store.fail(f); else { store.mode = null; store.sel = isGen(i) ? [] : [i]; }
         }
         store.notify();
-      } else if (portAt(p) === RESULT) store.linkTo(RESULT);
+      } else if (portAt(p) !== null && isResult(portAt(p)!)) store.linkTo(portAt(p)!);
       else if (i >= 0 && grid().cells[i]) store.linkTo(i, nearPort(p, i));
       else store.toast('받을 장치를 누르면 이어진다');
       return;
@@ -183,22 +230,16 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
     mouse.current = p;
     glRef.current!.setPointerCapture(e.pointerId);
     const base: Drag = { kind: 'area', from: p, now: p, moved: false, cell: i, index: -1, done: new Set(), warned: false };
+    // 마우스를 올린 장치(또는 판 테두리)의 포트를 잡으면 선을 끈다 (UI U5.2)
+    const hold = store.tool === 'select' && !store.pasting && !looseAt(p) && !itemAt(p) ? portHit(p, [...(i >= 0 ? [i] : []), ...(main ? [] : BORDER)], PORT_R * 1.5) : null;
     if (store.pasting && store.clip) {
-      const f = E.paste(store.game, place(), store.clip, Math.floor(p.x), Math.floor(p.y));
+      const f = E.paste(store.game, place(), store.clip, rawAt(p));
       if (f) store.fail(f);
       store.notify();
     } else if (store.tool === 'place' && store.placing) { drag.current = { ...base, kind: 'fill' }; fill(drag.current, i); }
-    else if ((store.tool === 'wire' || store.tool === 'select') && pipeAt(p) && !looseAt(p)) drag.current = { ...base, kind: 'pipe', pipe: pipeAt(p)! };
-    else if (store.tool === 'wire') {
-      const port = portAt(p), from = port ?? i;
-      // 빈 곳에서 끌면 영역 선택이다. 여럿을 골라 한꺼번에 이을 때 쓴다
-      const source = port !== null ? port !== RESULT : i >= 0 && !!grid().cells[i];
-      drag.current = source ? { ...base, kind: 'wire', cell: from, cells: [] } : base;
-    }
+    else if (hold) drag.current = { ...base, kind: 'wire', cell: hold.cell, port: hold };
     else if (store.tool === 'demolish') drag.current = base;
     else {
-      const port = portAt(p);
-      if (port !== null && port !== RESULT) { onSupply?.(-port - 2); return; }
       const l = looseAt(p), it = itemAt(p);
       // 고른 장치를 끌면 옮긴다. 구역이 생기기 전(공간 확장 2 전)에는 고르지 않아도 된다. 구역은 옮기지 않는다
       const movable = !store.zoneLevel && i >= 0 && grid().cells[i] && ((store.sel.length === 1 && store.sel[0] === i) || !store.has('expand_2') || isAsm(i));
@@ -218,27 +259,8 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
       const n = Math.ceil(Math.hypot(p.x - d.now.x, p.y - d.now.y) * 3) || 1;
       for (let k = 1; k <= n; k++) fill(d, cellAt({ x: d.now.x + ((p.x - d.now.x) * k) / n, y: d.now.y + ((p.y - d.now.y) * k) / n }));
     }
-    if (d.kind === 'wire' && d.cells && isPipeGrid(grid())) {
-      // 마우스가 지나는 빈 칸을 따라 관을 그린다. 빠르게 끌어도 사이 칸을 건너뛰지 않고, 되돌아가면 거기까지 지운다
-      const n = Math.ceil(Math.hypot(p.x - d.now.x, p.y - d.now.y) * 3) || 1;
-      for (let k = 1; k <= n; k++) trace(d, rawAt({ x: d.now.x + ((p.x - d.now.x) * k) / n, y: d.now.y + ((p.y - d.now.y) * k) / n }));
-    }
     d.now = p;
     if (Math.hypot(p.x - d.from.x, p.y - d.from.y) * cell > 5) d.moved = true;
-  };
-  /** 직접 그리기에 칸 하나를 더한다. 첫 칸은 출력 바로 앞이어야 하고, 그 뒤는 앞 칸과 맞닿아야 한다 */
-  const trace = (d: Drag, i: number) => {
-    const g = grid(), list = d.cells!;
-    if (i < 0 || g.cells[anchorOf(g, i)]) return;
-    const at = list.indexOf(i);
-    if (at >= 0) { list.length = at + 1; return; }
-    if (!list.length) {
-      const a = srcEnd(g, { from: d.cell, to: RESULT, port: 0, out: E.planOut(store.game, place(), d.cell) });
-      if (a && a.front.some(([x, y]) => y * size + x === i)) list.push(i);
-      return;
-    }
-    const last = list[list.length - 1];
-    if (Math.abs((last % size) - (i % size)) + Math.abs(Math.floor(last / size) - Math.floor(i / size)) === 1) list.push(i);
   };
   const up = (e: PointerEvent) => {
     const d = drag.current, g = store.game;
@@ -249,7 +271,7 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
     const p = pos(e), i = cellAt(p);
     d.now = p;
     const refused = '지금은 그 재료가 들어갈 자리가 없다';
-    if (d.kind === 'loose') { if (!dropLoose(g, d.loose!, p.x, p.y)) store.toast(refused, 'warn'); }
+    if (d.kind === 'loose') { const h = fromView(size, p); if (!dropLoose(g, d.loose!, h.x, h.y)) store.toast(refused, 'warn'); }
     else if (d.kind === 'move' && d.group) {
       if (d.moved) { if (i >= 0 && i !== d.cell) moveGroup(d.group, d.cell, i); }
       else if (isGen(d.cell)) make(d.cell);
@@ -261,39 +283,22 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
       if (d.moved && i >= 0) {
         if (g.main.cells[i] && !dragItem(g, d.cell, d.index, i) && i !== d.cell) store.toast(refused, 'warn');
       } else if (!d.moved) press(d.cell);
-    } else if (d.kind === 'pipe') {
-      // 끌면 그 칸을 지나게 다시 그린다. 연결 도구로 누르기만 하면 끊는다
-      if (d.moved) { const c = rawAt(p); if (c >= 0) { const err = E.reroute(g, place(), d.pipe!, c); if (err) store.toast(err, 'warn'); } }
-      else if (store.tool === 'wire') E.disconnect(g, place(), d.pipe!);
     } else if (d.kind === 'wire') {
-      if (!d.moved) {
-        const w = wireAt(p);
-        if (w) E.disconnect(g, place(), w);
-        else store.sel = i >= 0 && grid().cells[i] && !isGen(i) ? [i] : [];
-      } else {
-        const port = portAt(p), to = port === RESULT ? RESULT : i;
-        if (to !== -1 || port === RESULT) {
-          // 여럿을 골라 둔 채로 그중 하나에서 끌면 한꺼번에 잇는다
-          const many = store.sel.includes(d.cell) && store.sel.length > 1;
-          const from = many ? store.sel.filter((s) => s !== to && grid().cells[s] && hasOutput(grid().cells[s]!)) : [d.cell];
-          let err: string | null = null;
-          // 손으로 그린 칸이 있으면 그 끝에서 이어 그린다 (하나만 이을 때)
-          for (const f of from) err = E.connect(g, place(), f, to, to >= 0 ? nearPort(p, to) : -1, undefined, !many && d.cells?.length ? d.cells : undefined) ?? err;
-          if (err) store.toast(err, 'warn');
-        }
-      }
+      if (d.moved) finishWire(d, p);
+      // 공급구를 누르기만 하면 받을 자원을 고른다
+      else if (d.cell < 0 && !isResult(d.cell)) onSupply?.(supplyPort(d.cell));
+      else if (d.cell >= 0 && isGen(d.cell)) make(d.cell);
+      else if (d.cell >= 0) press(d.cell);
     } else if (d.kind === 'area' && d.noArea && d.moved) {
       store.sel = [];
     } else if (d.kind === 'area') {
       const region = d.moved;
       const list = region ? areaOf(d) : i >= 0 ? [i] : [];
-      const pipe = !region && store.tool === 'demolish' ? pipeAt(p) : null;
-      if (pipe) E.disconnect(g, place(), pipe); // 관 칸을 누르면 그 연결이 통째로 끊긴다
+      const wire = !region && store.tool === 'demolish' && !onBody(p) ? wireAt(p) : null;
+      if (wire) E.disconnect(g, place(), wire); // 선을 누르면 그 연결이 끊긴다
       else if (store.tool === 'demolish') store.fail(E.remove(g, place(), list));
       else {
-        const w = store.tool === 'wire' && !d.moved ? wireAt(p) : null;
-        if (w) E.disconnect(g, place(), w);
-        else if (!region && store.tool === 'select' && store.zoneLevel) {
+        if (!region && store.tool === 'select' && store.zoneLevel) {
           // 구역을 누르면 한 단 아래로. 항성 조립기는 상세를 연다
           if (i >= 0 && grid().cells[i]?.kind === 'celestial') store.openCel(); else if (i >= 0) store.enter(i);
         } else if (!region && store.tool === 'select') { if (i >= 0 && grid().cells[i]?.kind === 'celestial') { store.sel = []; store.openCel(); } else if (i >= 0 && grid().cells[i] && !isGen(i)) press(i); else store.sel = []; }
@@ -301,23 +306,6 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
       }
     }
     store.notify();
-  };
-  /** 1단 화면: 판 바깥에 이웃 구역의 맞닿은 가장자리 한 줄을 흐리게 (UI U5.6). 포트 바깥이 무엇과 이어졌는지 보인다 */
-  const neighborEdges = (): Tile[] => {
-    const g = store.game, v = store.view, parent = E.gridAt(g, store.place, v.length - 1), n = parent.size, i = v[v.length - 1], out: Tile[] = [];
-    for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
-      const x = (i % n) + dx, y = Math.floor(i / n) + dy, c = x >= 0 && y >= 0 && x < n && y < n ? parent.cells[y * n + x] : null;
-      if (!c?.design) continue;
-      const d = c.design, r = analysisOf(g, d).grid;
-      for (const t of buildTiles(g, d, r, false, margin, new Set())) {
-        const cx = Math.round(t.x - margin - 0.5), cy = Math.round(t.y - margin - 0.5);
-        // 이쪽 판과 맞닿은 줄만: 왼쪽 이웃이면 그 판의 맨 오른쪽 열을 판 왼쪽 바깥(−1)에
-        if (dx && cx !== (dx < 0 ? size - 1 : 0)) continue;
-        if (dy && cy !== (dy < 0 ? size - 1 : 0)) continue;
-        out.push({ ...t, x: dx ? t.x + (dx < 0 ? -size : size) : t.x, y: dy ? t.y + (dy < 0 ? -size : size) : t.y, alpha: 0.28, blocked: 0, selected: 0 });
-      }
-    }
-    return out;
   };
   /** 휠: 내리면 한 단 위로, 구역 위에서 올리면 그 구역으로 (UI U5.6) */
   const wheel = (e: WheelEvent) => {
@@ -347,15 +335,8 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
     const t = Math.min(1, (now - r.at) / REVEAL_MS);
     return t * t * (3 - 2 * t);
   };
-  /** 미리보기 경로는 판 · 선 · 겨눈 칸이 같으면 다시 찾지 않는다 */
-  const routeCache = useRef<{ grid: Grid | null; map: Map<string, number[] | null> }>({ grid: null, map: new Map() });
-  const previewRoute = (w: Wire, o: { via?: number; prefix?: readonly number[] } = {}) => {
-    const c = routeCache.current, gr = grid();
-    if (c.grid !== gr) { c.grid = gr; c.map.clear(); }
-    const key = `${w.from},${w.to},${w.port},${w.out ?? ''}|${o.via ?? ''}|${o.prefix?.join('.') ?? ''}`;
-    if (!c.map.has(key)) c.map.set(key, E.previewPipe(store.game, place(), w, o));
-    return c.map.get(key)!;
-  };
+  /** 이을 선의 미리보기 길 (화면 좌표) */
+  const preview = (w: Wire): Pt[] => wireRoute(grid(), w).map((q: XY) => toView(size, q));
   function draw(r: Renderer, ctx: CanvasRenderingContext2D, now: number) {
     const g = store.game, gr = grid(), p = place(), on = active();
     if (gr.size !== size) return;
@@ -363,27 +344,25 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
     r.resize(W, W);
     const res = main ? g.last : analysisOf(g, gr as Design).grid;
     const m = mouse.current, hover = on && m ? cellAt(m) : -1, d = drag.current;
-    const hx = hover >= 0 ? hover % size : 0, hy = hover >= 0 ? Math.floor(hover / size) : 0;
+    const hb = hover >= 0 ? box(hover) : { x: 0, y: 0 }, hx = hb.x, hy = hb.y;
     // 클릭 자동화: 끌고 있지 않을 때 올려 둔 칸을 저절로 누른다 (간격 제한은 코어가 지킨다)
     if (main && hover >= 0 && !d && store.tool === 'select') autoTap(g, hover);
     if (store.hoverCell !== hover) store.hoverCell = hover;
     const sel = new Set(store.sel);
     const tiles = buildTiles(g, gr, res, main, margin, sel);
-    if (!main && !store.zoneLevel) tiles.unshift(...neighborEdges());
     const focus = new Set(sel);
     if (hover >= 0 && gr.cells[hover]) focus.add(hover);
-    const showAll = store.showWires || (on && store.tool === 'wire');
-    // 장치를 놓는 화면은 관(늘 보인다, 장치 밑), 구역 화면은 구역 사이 길 (PRD 5.4)
-    const piped = isPipeGrid(gr), hotPipe = on && m && !d ? pipeAt(m) : d?.kind === 'pipe' ? d.pipe! : null;
-    const pipes: Seg[] = piped ? buildPipes(gr, res.links, margin, hotPipe) : [];
-    const wires: Seg[] = piped ? [] : buildWires(gr, res.links, margin, showAll, focus);
+    // 선은 늘 보인다. 칸 사이 틈을 따라 장치 밑에 그린다 (PRD 5.4). 몸체 밖에서 마우스를 올린 선은 밝힌다
+    const hotPipe = on && m && !d && !onBody(m) ? wireAt(m) : null;
+    const pipes: Seg[] = buildWires(gr, res.links, margin, store.showWires ? new Set() : focus, hotPipe);
+    const wires: Seg[] = [];
     const items = main ? buildItems(g, margin, d?.kind === 'item' && d.moved ? { cell: d.cell, index: d.index } : null) : [];
     const extra: Tile[] = [];
     const labels: { x: number; y: number; text: string; warn?: boolean }[] = [];
     if (hotPipe && m && !d) {
       // 관에 마우스를 올리면 흐르는 양
       const l = res.links.find((x) => x.from === hotPipe.from && x.to === hotPipe.to && x.port === hotPipe.port && (x.out ?? -1) === (hotPipe.out ?? -1));
-      labels.push({ x: m.x, y: m.y - 0.45, text: l?.res && l.flow > 0 ? `${RES_NAME[l.res]} ${fmt(l.flow, store.settings.notation)}/초` : l?.bad ? '흐르지 않는다' : '흐르는 것 없음', warn: !l || !!l.bad });
+      labels.push({ x: m.x, y: m.y - 0.45, text: `${l?.res && l.flow > 0 ? `${RES_NAME[l.res]} ${fmt(l.flow, store.settings.notation)}/초` : l?.bad ? '흐르지 않는다' : '흐르는 것 없음'} · 우클릭으로 끊기`, warn: !l || !!l.bad });
     }
     const spots: number[] = [];
 
@@ -394,17 +373,17 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
       extra.push({ ...ghostTile(hx + 0.5 + margin, hy + 0.5 + margin, look, portsOf(src), false, ok && cost <= g.energy), kind: 3, fill: fillLevel(src.design!, g.stats.device_limit) });
       labels.push({ x: hx + 0.5, y: hy - 0.06, text: cost > 0 ? `비용 ${fmt(cost, store.settings.notation)}` : cost < 0 ? `환불 ${fmt(-cost, store.settings.notation)}` : '무료', warn: cost > g.energy });
     } else if (on && hover >= 0 && store.pasting && store.clip) {
-      const at = E.clipCells(store.clip, size, hx, hy);
+      const at = E.clipCells(store.clip, size, hover);
       store.clip.cells.forEach((c, k) => {
         const ok = at[k] >= 0 && !gr.cells[at[k]] && !E.fitFail(g, p, c.d) && !E.clipOver(g, p, store.clip!);
-        extra.push(ghostTile(hx + c.x + 0.5 + margin, hy + c.y + 0.5 + margin, deviceLook(c.d, null), portsOf(c.d), isManual(c.d.kind), ok));
+        if (at[k] >= 0) extra.push(ghostTile(vc(at[k]).x + margin, vc(at[k]).y + margin, deviceLook(c.d, null), portsOf(c.d), isManual(c.d.kind), ok));
       });
       const cost = E.clipCost(store.clip), over = E.clipOver(g, p, store.clip);
       // 한도를 넘으면 넘는 장치 수를 그림자 위에 쓴다 (PRD 4.1)
       labels.push({ x: hx + store.clip.w / 2, y: hy - 0.12, text: over ? `장치 한도 ${over}대 초과` : cost ? `비용 ${fmt(cost, store.settings.notation)}` : '무료', warn: over > 0 || cost > g.energy });
     } else if (on && store.tool === 'place' && store.placing?.kind === 'celestial') {
       // 천체 설계도: 놓을 수 있는 빈자리를 점선으로, 마우스 자리에 크기만큼 그림자 (UI 11.3)
-      const d = store.placing, k = d.span ?? 1, fit = !E.fitFail(g, p, d);
+      const d = store.placing, k = flowerR(d.span) * 2 + 1, fit = !E.fitFail(g, p, d);
       // 서로 겹치지 않는 빈자리만 점선으로 (왼쪽 위부터)
       const taken = new Set<number>();
       if (fit) for (let i = 0; i < gr.cells.length; i++) {
@@ -412,63 +391,64 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
         if (at && at.every((c) => !taken.has(c))) { spots.push(i); at.forEach((c) => taken.add(c)); }
       }
       if (hover >= 0) {
-        const raw = m ? rawAt(m) : hover, rx = raw % size, ry = Math.floor(raw / size);
-        extra.push({ ...ghostTile(rx + k / 2 + margin, ry + k / 2 + margin, deviceLook(d, null), portsOf(d), false, fit && E.roomFor(gr, raw, d)), scale: k });
-        labels.push({ x: rx + k / 2, y: ry - 0.06, text: '무료' });
+        const raw = m ? rawAt(m) : hover, c = vc(Math.max(0, raw));
+        extra.push({ ...ghostTile(c.x + margin, c.y + margin, deviceLook(d, null), portsOf(d), false, fit && E.roomFor(gr, raw, d)), scale: k });
+        labels.push({ x: c.x, y: c.y - k / 2 - 0.06, text: '무료' });
       }
     } else if (on && hover >= 0 && store.tool === 'place' && store.placing && !gr.cells[hover]) {
       const cost = E.placeCost(g, p, store.placing);
-      extra.push(ghostTile(hx + 0.5 + margin, hy + 0.5 + margin, deviceLook(store.placing, null), portsOf(store.placing), isManual(store.placing.kind), cost <= g.energy && store.usable(store.placing) && !pipesAt(gr, hover).length));
+      extra.push(ghostTile(hx + 0.5 + margin, hy + 0.5 + margin, deviceLook(store.placing, null), portsOf(store.placing), isManual(store.placing.kind), cost <= g.energy && store.usable(store.placing)));
       labels.push({ x: hx + 0.5, y: hy - 0.06, text: cost ? `비용 ${fmt(cost, store.settings.notation)}` : '무료', warn: cost > g.energy });
     }
-    if (d?.kind === 'pipe' && d.moved && hover >= 0) {
-      // 관 고치기 미리보기: 마우스 칸을 지나는 새 길
-      const c = m ? rawAt(m) : -1;
-      wires.push(...ghostPipe(gr, d.pipe!, c >= 0 ? previewRoute(d.pipe!, { via: c }) : null, margin, m));
-    }
-    if (d?.kind === 'wire' && d.moved && piped && d.cells) {
-      // 직접 그리기 미리보기: 그린 칸 + 받을 장치 위면 그 끝에서 이어 그린 길
-      const port = portAt(d.now), to = port === RESULT ? RESULT : hover;
-      const plan = (to >= 0 || port === RESULT) && to !== d.cell ? E.planWire(g, p, d.cell, to, to >= 0 && m ? nearPort(m, to) : -1) : null;
-      if (plan && typeof plan !== 'string') wires.push(...ghostPipe(gr, plan, previewRoute(plan, d.cells.length ? { prefix: d.cells } : {}), margin, d.now));
-      else wires.push(...ghostCells(gr, { from: d.cell, to: RESULT, port: 0, out: E.planOut(g, p, d.cell) }, d.cells, margin, d.now));
-    } else if (d?.kind === 'wire' && d.moved) {
-      const src = d.cell >= 0 ? gr.cells[d.cell] : (d.cell !== RESULT && gr.supply?.[-d.cell - 2]) || null;
-      if (src) {
-        const many = sel.has(d.cell) && sel.size > 1, port = portAt(d.now), to = port === RESULT ? RESULT : hover;
-        const fine = to === RESULT ? port === RESULT : to >= 0 && to !== d.cell && 'port' in E.pickPort(g, gr, d.cell, to);
-        for (const f of many ? [...sel] : [d.cell]) {
-          if (f >= 0 && !hasOutput(gr.cells[f]!)) continue;
-          const a = outPoint(gr, f);
-          wires.push(...segments([a, d.now], fine ? '#e8f2ff' : to >= 0 && gr.cells[to] && to !== d.cell ? BAD_COLOR : '#8fb4e8', margin, { flow: 1, width: 0.022 }));
-        }
+    // 포트: 평소에는 숨기고, 마우스를 올린 장치만 크게. 선을 끄는 동안은 모든 장치의 포트가 크게 보인다 (UI U5.2)
+    const portDots: { q: Port; r: number; hot: boolean; dim: boolean }[] = [];
+    const wiring = d?.kind === 'wire' && d.moved ? d.port! : null;
+    if (on && wiring && m) {
+      const want = wiring.io === 'out' ? 'in' : 'out';
+      const target = portHit(m, allCells().filter((c) => c !== wiring.cell), PORT_R_DRAG * 1.6);
+      for (const c of allCells()) for (const q of portsOfCell(c)) {
+        if (c === wiring.cell && q.n !== wiring.n) continue;
+        const hot = (c === wiring.cell && q.io === wiring.io) || (!!target && target.cell === c && target.n === q.n && target.io === q.io);
+        portDots.push({ q, r: PORT_R_DRAG, hot, dim: q.io !== want && c !== wiring.cell });
       }
+      // 미리보기: 받을 곳 위면 틈을 따라가는 길, 아니면 곧은 선
+      const port = portAt(m), over = port !== null ? port : hover, none = port === null && hover < 0;
+      const [from, to] = wiring.io === 'out' ? [wiring.cell, over] : [over, wiring.cell];
+      const plan = !none && over !== wiring.cell && (from >= 0 || !isResult(from)) ? E.planWire(g, p, from, to, wiring.io === 'in' ? wiring.n : to >= 0 ? nearPort(m, to) : -1, wiring.io === 'out' && wiring.cell >= 0 ? wiring.n : target?.io === 'out' ? target.n : undefined) : null;
+      if (plan && typeof plan !== 'string') wires.push(...ghostWire(preview(plan), true, margin));
+      else {
+        if (typeof plan === 'string') labels.push({ x: m.x, y: m.y - 0.35, text: plan, warn: true });
+        wires.push(...ghostWire([wiring.at, m], typeof plan !== 'string', margin));
+      }
+    } else if (on && !d && m && store.tool === 'select' && !store.mode && !store.pasting) {
+      const near = [...(hover >= 0 && gr.cells[hover] ? [hover] : []), ...(main ? [] : BORDER)];
+      const hit = portHit(m, near, PORT_R * 1.5);
+      if (hover >= 0 && gr.cells[hover]) for (const q of portsOfCell(hover)) portDots.push({ q, r: PORT_R, hot: !!hit && hit.n === q.n && hit.io === q.io, dim: false });
+      if (hit) labels.push({ x: hit.at.x, y: hit.at.y - 0.22, text: hit.io === 'out' ? '끌어서 입력에 잇기' : '끌어서 출력에 잇기' });
     }
     const group = store.mode?.kind === 'move' ? store.mode.cells : d?.kind === 'move' && d.moved ? d.group : undefined;
     const ghost = store.mode?.kind === 'move' ? store.mode.cell : d?.kind === 'move' && d.moved ? d.cell : -1;
     if (on && group && ghost >= 0 && hover >= 0 && hover !== ghost) {
       // 함께 옮길 장치들의 그림자. 하나라도 못 놓으면 모두 붉다
-      const { dx, dy } = offset(ghost, hover), set = new Set(group);
-      const at = group.map((c) => ({ c, x: (c % size) + dx, y: Math.floor(c / size) + dy }));
-      const ok = at.every((q) => q.x >= 0 && q.y >= 0 && q.x < size && q.y < size && (!gr.cells[q.y * size + q.x] || set.has(q.y * size + q.x)));
-      for (const q of at) { const c = gr.cells[q.c]; if (c && q.x >= 0 && q.y >= 0 && q.x < size && q.y < size) extra.push(ghostTile(q.x + 0.5 + margin, q.y + 0.5 + margin, deviceLook(c, null), portsOf(c), isManual(c.kind), ok)); }
+      const set = new Set(group), to = shifted(group, ghost, hover);
+      const ok = to.every((t) => t >= 0 && (!gr.cells[t] || set.has(t)));
+      group.forEach((c0, k) => { const c = gr.cells[c0], t = to[k]; if (c && t >= 0) extra.push(ghostTile(vc(t).x + margin, vc(t).y + margin, deviceLook(c, null), portsOf(c), isManual(c.kind), ok)); });
     } else if (on && ghost >= 0 && hover >= 0 && gr.cells[ghost] && hover !== ghost) {
       const c = gr.cells[ghost]!;
       extra.push(ghostTile(hx + 0.5 + margin, hy + 0.5 + margin, deviceLook(c, null), portsOf(c), isManual(c.kind), !gr.cells[hover]));
     }
-    const tileAt = (i: number) => tiles.find((x) => Math.floor(x.x - margin - (x.scale - 1) / 2) === i % size && Math.floor(x.y - margin - (x.scale - 1) / 2) === Math.floor(i / size));
+    const tileAt = (i: number) => { const c = vc(i); return tiles.find((x) => Math.abs(x.x - margin - c.x) < 1e-6 && Math.abs(x.y - margin - c.y) < 1e-6); };
     const glow = 0.5 + 0.5 * Math.sin(now / 160) ** 2;
     if (main && store.flash && now < store.flash.until) { const t = tileAt(store.flash.cell); if (t) t.selected = glow; }
     if (on && store.mode?.kind === 'link') {
       const from = store.mode.from;
       // 이을 수 있는 장치를 밝히고, 나머지는 흐리게
       gr.cells.forEach((c, i) => { const t = c && tileAt(i); if (t) { t.blocked = 0; if (from.includes(i)) t.selected = 1; else if ('port' in E.pickPort(g, gr, from[0], i)) t.selected = glow; else t.alpha = 0.4; } });
-      const end = m && portAt(m) === RESULT ? borderPort(size, RESULT, 0.12) : m;
-      const to = m && portAt(m) === RESULT ? RESULT : hover;
-      if (piped && end && (to >= 0 || to === RESULT) && !from.includes(to)) {
-        // 받을 장치 위: 자동 경로 미리보기 (길이 없으면 빨간 점선)
-        for (const f of from) { const plan = E.planWire(g, p, f, to, to >= 0 && m ? nearPort(m, to) : -1); if (typeof plan !== 'string') wires.push(...ghostPipe(gr, plan, previewRoute(plan), margin, end)); }
-      } else if (end) for (const f of from) wires.push(...segments([outPoint(gr, f), end], '#e8f2ff', margin, { flow: 1, width: 0.022 }));
+      const bp = m ? portAt(m) : null, rp = bp !== null && isResult(bp) ? bp : null;
+      const end = m && rp !== null ? borderPort(size, rp) : m, to = rp ?? hover;
+      if (end && (to >= 0 || rp !== null) && !from.includes(to)) {
+        for (const f of from) { const plan = E.planWire(g, p, f, to, to >= 0 && m ? nearPort(m, to) : -1); if (typeof plan !== 'string') wires.push(...ghostWire(preview(plan), true, margin)); }
+      } else if (end) for (const f of from) wires.push(...ghostWire([outPoint(gr, f), end], true, margin));
     }
     if ((d?.kind === 'item' || d?.kind === 'loose') && d.moved) {
       const q = d.loose?.res ?? g.rt[d.cell]?.queue[d.index];
@@ -477,7 +457,7 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
         g.main.cells.forEach((c, i) => { const t = c && acceptsItem(g, i, q) ? tileAt(i) : null; if (t) t.selected = glow; });
       }
     }
-    r.draw({ size, margin, time: now / 1000, grid: true, gridFade: boardFade(now), zone: store.zoneLevel, hover: hover >= 0 ? { x: hx, y: hy } : null, tiles: [...tiles, ...extra], wires, pipes, items: items.map((x) => x.tile) });
+    r.draw({ size, margin, time: now / 1000, grid: true, gridFade: boardFade(now), zone: store.zoneLevel, hover: hover >= 0 ? { x: hover % size, y: Math.floor(hover / size) } : null, tiles: [...tiles, ...extra], wires, pipes, items: items.map((x) => x.tile) });
 
     // 글자는 위에 겹친 2D 캔버스에 쓴다
     const cv = ctx.canvas;
@@ -500,27 +480,27 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
     };
     gr.cells.forEach((c, i) => {
       if (!c) return;
-      const x = i % size, y = Math.floor(i / size), o = res.cells[i]?.out?.res;
+      const { x, y } = box(i), o = res.cells[i]?.out?.res;
       if (main && c.kind === 'manual_assembler' && g.rt[i]!.queue.length > SHOWN) badge(`${g.rt[i]!.queue.length} / ${g.stats.output_queue}`, x + 0.5, y + 0.86, 0.12, '#dbe9ff');
       if (main && c.kind === 'manual_storage') badge(`${Math.floor(storeTotal(g.rt[i]!))} / ${BASIC_STORAGE_CAP}`, x + 0.5, y + 0.83, 0.12, '#dbe9ff');
       if (c.kind === 'assembler' && c.recipe) badge(SYMBOL[c.recipe], x + 0.78, y + 0.22, 0.12, RES_COLOR[c.recipe]);
       if (c.kind === 'void_out' && c.res) badge(SYMBOL[c.res], x + 0.78, y + 0.22, 0.12, RES_COLOR[c.res]);
       if (c.kind === 'storage' && o) badge(SYMBOL[o], x + 0.78, y + 0.22, 0.12, RES_COLOR[o]);
-      if (c.kind === 'celestial') celTile(x, y, c.span ?? 1);
+      if (c.kind === 'celestial') { const k = flowerR(c.span) * 2 + 1; celTile(x + 0.5 - k / 2, y + 0.5 - k / 2, k); }
       // 천체 조립기가 든 구역은 썸네일 모서리에 작은 천체 (UI U5.6)
       else if (c.kind === 'zone' && hasCel(c) && store.game.cel.k < CELESTIALS.length) drawCel(ctx, store.game.cel.k, x + 0.17, y + 0.17, 0.2, undefined, 1.6);
     });
     // 설계도를 놓을 수 있는 빈자리
     if (spots.length) {
-      const k = store.placing?.span ?? 1;
+      const k = flowerR(store.placing?.span) * 2 + 1;
       ctx.setLineDash([0.08, 0.07]); ctx.strokeStyle = 'rgba(190,215,255,.75)'; ctx.lineWidth = 0.025;
-      for (const i of spots) { ctx.beginPath(); ctx.roundRect((i % size) + 0.06, Math.floor(i / size) + 0.06, k - 0.12, k - 0.12, 0.12); ctx.stroke(); }
+      for (const i of spots) { hexPath(ctx, vc(i).x, vc(i).y, k / 2 - 0.08); ctx.stroke(); }
       ctx.setLineDash([]);
     }
     if (main && on) for (const i of guide(store)?.cells ?? []) {
       const k = (now / 1400) % 1, o = 0.04 + 0.16 * k;
       ctx.strokeStyle = `rgba(190,220,255,${(1 - k) * 0.95})`; ctx.lineWidth = 0.035;
-      ctx.beginPath(); ctx.roundRect((i % size) - o + 0.04, Math.floor(i / size) - o + 0.04, 0.92 + o * 2, 0.92 + o * 2, 0.16); ctx.stroke();
+      hexPath(ctx, vc(i).x, vc(i).y, 0.46 + o); ctx.stroke();
     }
     // 초당 생산량: 자동 장치 칸 아래쪽 테두리에 꼬리표. 칸 크기와 상관없이 같은 픽셀 크기. 내보내지 못하면 빨간 "멈춤"
     gr.cells.forEach((c, i) => {
@@ -538,7 +518,7 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
       const rate = gen ? (c.kind === 'gen_electron' ? g.stats.electron_production : g.stats.quark_production) * k * comet : made ? res.cellFx[i]?.made[made] ?? 0 : st?.out?.rate ?? 0;
       if (made && !(rate > 1e-12)) return;
       const stop = !(rate > 1e-12);
-      const u = 1 / cell, cx = (i % size) + 0.5, cy = Math.floor(i / size) + 0.965;
+      const u = 1 / cell, cx = vc(i).x, cy = vc(i).y + 0.43;
       // 구역 꼬리표에는 결과물 기호도 쓴다 (`H 3.2e12/초`)
       const label = stop ? '멈춤' : `${comet > 1 ? `×${comet} ` : ''}${c.kind === 'zone' ? `${SYMBOL[want]} ` : ''}${fmt(rate, store.settings.notation)}/초`, fh = 12 * u;
       ctx.font = '700 100px "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif';
@@ -555,7 +535,7 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
     if (main) g.main.cells.forEach((c, i) => {
       const q = c && pending(g, i);
       if (!q || (q.progress < 0 && !q.wait)) return;
-      const u = 1 / cell, cx = (i % size) + 0.5, cy = Math.floor(i / size) + 0.035;
+      const u = 1 / cell, cx = vc(i).x, cy = vc(i).y - 0.43;
       const label = `×${q.wait}`, fh = 12 * u;
       ctx.font = '700 100px system-ui, sans-serif';
       const tw = (ctx.measureText(label).width / 100) * fh, bw = 24 * u, bh = 5 * u, pad = 7 * u, gap = 6 * u, h = 18 * u;
@@ -570,30 +550,31 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
     });
     if (main) g.main.cells.forEach((c, i) => {
       if (c?.kind !== 'manual_assembler') return;
-      stockKinds(g.rt[i]!.stock).forEach(([, n], k) => { const q = stockPos(k); text(String(n), (i % size) + q.x + 0.085, Math.floor(i / size) + q.y, 0.1, '#e8f2ff'); });
+      stockKinds(g.rt[i]!.stock).forEach(([, n], k) => { const q = stockPos(k), o = box(i); text(String(n), o.x + q.x + 0.085, o.y + q.y, 0.1, '#e8f2ff'); });
     });
     for (const it of items) { const s = chipText(it.res); if (s) text(s, it.tile.x - margin, it.tile.y - margin, it.tile.scale * 0.42, '#fff'); }
     if (d && d.kind === 'area' && d.moved && !d.noArea) {
-      const list = areaOf(d), x0 = list[0] % size, y0 = Math.floor(list[0] / size), last = list[list.length - 1], bad = store.tool === 'demolish';
+      const list = areaOf(d), bad = store.tool === 'demolish';
+      const x0 = Math.min(d.from.x, d.now.x), y0 = Math.min(d.from.y, d.now.y), w = Math.abs(d.now.x - d.from.x), h = Math.abs(d.now.y - d.from.y);
       ctx.strokeStyle = bad ? '#ff6b78' : '#cfe3ff'; ctx.fillStyle = bad ? 'rgba(255,70,90,.14)' : 'rgba(140,190,255,.13)'; ctx.lineWidth = 0.025;
-      const w = (last % size) - x0 + 1, h = Math.floor(last / size) - y0 + 1;
       ctx.fillRect(x0, y0, w, h); ctx.strokeRect(x0, y0, w, h);
+      for (const c of list) if (gr.cells[c]) { hexPath(ctx, vc(c).x, vc(c).y, 0.44); ctx.stroke(); }
       if (bad) labels.push({ x: x0 + w / 2, y: y0 + h / 2 + 0.14, text: `환불 ${fmt(list.reduce((s, c) => s + E.refundOf(g, p, c), 0), store.settings.notation)}` });
     } else if (on && store.tool === 'demolish' && hover >= 0 && gr.cells[hover]) labels.push({ x: hx + 0.5, y: hy - 0.02, text: `환불 ${fmt(E.refundOf(g, p, hover), store.settings.notation)}` });
 
     if (!main) {
-      for (const id of [supplyId(0), supplyId(1), supplyId(2), RESULT]) {
-        const q = borderPort(size, id, 0.42 * pk), port = -id - 2, rs = id === RESULT ? res.out?.res ?? null : gr.supply![port];
-        const color = rs ? RES_COLOR[rs] : '#5d78a8', ang = id === RESULT || port === 2 ? 0 : port === 0 ? Math.PI / 2 : -Math.PI / 2;
+      for (const id of BORDER) {
+        const out = isResult(id), q = borderPort(size, id, 0.42 * pk), port = out ? -1 : supplyPort(id), rs = out ? res.outs[[RESULT, -5, -6].indexOf(id)]?.res ?? null : gr.supply![port];
+        // 화살표는 판 안쪽으로 (공급) · 바깥으로 (결과)
+        const side = portSideOf(id), dir = (-90 + 60 * side) * Math.PI / 180, color = rs ? RES_COLOR[rs] : '#5d78a8', ang = out ? dir : dir + Math.PI;
         const hot = on && m && portAt(m) === id;
         ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(ang); ctx.scale(pk, pk);
         ctx.beginPath(); ctx.moveTo(-0.3, -0.21); ctx.lineTo(0.14, -0.21); ctx.lineTo(0.34, 0); ctx.lineTo(0.14, 0.21); ctx.lineTo(-0.3, 0.21); ctx.closePath();
         ctx.fillStyle = hot ? 'rgba(60,100,170,.9)' : 'rgba(12,22,48,.94)'; ctx.strokeStyle = color; ctx.lineWidth = 0.022; ctx.fill(); ctx.stroke(); ctx.restore();
         const chip = rs && chipText(rs);
         if (chip) text(chip, q.x, q.y, 0.19 * pk, color);
-        else if (rs) { const im = image(resImage(rs)); if (im.complete) ctx.drawImage(im, q.x - 0.19 * pk, q.y - 0.19 * pk, 0.38 * pk, 0.38 * pk); } else if (id !== RESULT) text('+', q.x, q.y, 0.26 * pk, '#9db8e6');
-        const lx = port === 0 || port === 1 ? q.x + 0.5 * pk : q.x, ly = port === 0 || port === 1 ? q.y : q.y - 0.34 * pk;
-        text(id === RESULT ? '결과' : '공급', lx, ly, 0.15 * pk, '#9db8e6', 600);
+        else if (rs) { const im = image(resImage(rs)); if (im.complete) ctx.drawImage(im, q.x - 0.19 * pk, q.y - 0.19 * pk, 0.38 * pk, 0.38 * pk); } else if (!out) text('+', q.x, q.y, 0.26 * pk, '#9db8e6');
+        text(out ? '결과' : '공급', q.x + Math.cos(dir) * 0.42 * pk, q.y + Math.sin(dir) * 0.42 * pk, 0.15 * pk, '#9db8e6', 600);
       }
     } else {
       // 자동 장치는 1초마다 그 1초 동안 낸 에너지(= 초당 에너지)를 띄운다. 손으로 만든 것은 만들 때마다 뜬다
@@ -611,9 +592,22 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
         // 칸 크기와 상관없이 같은 픽셀 크기 (구역 화면은 칸이 크다)
         if (f.cell < 0) text(f.text, size / 2, -Math.min(margin, 34 / cell) / 2, 20 / cell, f.color); // 판 테두리 바로 위라 떠오르지 않고 흐려지기만 한다
         // 클릭 강화 글자는 칸 위쪽 테두리의 대기 배지(진행 막대 · ×N)와 겹치지 않게 그 위에서 시작한다
-        else text(f.text, (f.cell % size) + 0.5, Math.floor(f.cell / size) + (f.above ? -0.16 - 18 / cell : 0.32) - t * 0.35, Math.min(0.24, 22 / cell), f.color);
+        else text(f.text, vc(f.cell).x, box(f.cell).y + (f.above ? -0.16 - 18 / cell : 0.32) - t * 0.35, Math.min(0.24, 22 / cell), f.color);
         ctx.globalAlpha = 1;
       }
+    }
+    // 포트 원: 입력은 속이 빈 고리와 안쪽 화살표, 출력은 속이 찬 원과 바깥쪽 화살표
+    for (const { q, r: rad, hot, dim } of portDots) {
+      const R = rad * (hot ? 1.25 : 1), a = (-90 + 60 * q.side) * Math.PI / 180;
+      ctx.globalAlpha = dim ? 0.35 : 1;
+      ctx.beginPath(); ctx.arc(q.at.x, q.at.y, R, 0, Math.PI * 2);
+      ctx.fillStyle = q.io === 'out' ? (hot ? '#ffffff' : '#9fd0ff') : 'rgba(6,12,28,.92)'; ctx.fill();
+      ctx.lineWidth = R * 0.28; ctx.strokeStyle = q.io === 'out' ? '#ffffff' : hot ? '#ffffff' : '#9fd0ff'; ctx.stroke();
+      const dir = q.io === 'out' ? a : a + Math.PI, t = R * 0.55;
+      ctx.beginPath(); ctx.moveTo(q.at.x + Math.cos(dir) * t, q.at.y + Math.sin(dir) * t);
+      ctx.lineTo(q.at.x + Math.cos(dir + 2.4) * t, q.at.y + Math.sin(dir + 2.4) * t); ctx.lineTo(q.at.x + Math.cos(dir - 2.4) * t, q.at.y + Math.sin(dir - 2.4) * t); ctx.closePath();
+      ctx.fillStyle = q.io === 'out' ? '#0a1630' : '#9fd0ff'; ctx.fill();
+      ctx.globalAlpha = 1;
     }
     for (const l of labels) badge(l.text, l.x, Math.max(-margin + 0.16, l.y), store.zoneLevel ? 0.1 : 0.16, l.warn ? '#ff8a94' : '#dbe9ff');
     if (main) expanding(ctx, now);

@@ -4,56 +4,44 @@ import { RESULT, intern, isStore, type Design, type Device, type Grid, type Wire
 import { CELESTIALS, SUN, celNeed } from '../core/celestial';
 import { madeRate, makeGame, newGame, newRuntime, refresh as refreshGame, START_CELL, statsOf, type Game } from '../core/game';
 import { NODE, NODES, type Levels } from '../core/tree';
-import { layPipes } from '../core/pipe';
 
-/** 칸을 차례로 채우고 조립기 재료를 알아서 잇는 작은 설계 도구.
- *  장치를 놓는 화면은 관이 지나갈 칸이 있어야 해서, 자리를 주지 않으면 가로 · 세로로 한 칸씩 띄워 놓는다. 다 지으면 관을 자동 경로로 깐다 */
+/** 칸을 차례로 채우고 조립기 재료를 알아서 잇는 작은 설계 도구. 선은 칸을 차지하지 않아 빈 칸부터 채운다 */
 export class Builder {
   cells: (Device | null)[];
   wires: Wire[] = [];
   supply: (Res | null)[] = [null, null, null];
   constructor(readonly size: number, readonly tier?: number) { this.cells = Array(size * size).fill(null); }
-  private slot() {
-    if (this.tier !== undefined && this.tier >= 2) return this.cells.indexOf(null);
-    // 홀수 칸에 두면 네 변 앞 칸이 모두 판 안에 남는다
-    const n = this.size, odd = (v: number) => v % 2 === 1 && v < n - 1;
-    return this.cells.findIndex((c, i) => !c && odd(i % n) && odd(Math.floor(i / n)));
-  }
+  private slot() { return this.cells.indexOf(null); }
   add(d: Partial<Device> & { kind: Kind }, at = this.slot()): number {
     if (at < 0 || this.cells[at]) throw new Error('빈 칸이 없다');
     this.cells[at] = { rot: 0, ...d };
     return at;
   }
-  /** 같은 묶음은 입력 하나로 모인다. 보관함은 서쪽 변이 입력, 동쪽 변이 출력이다 */
-  wire(from: number[], to: number, port = 2) {
-    const p = to >= 0 && isStore(this.cells[to]) ? 3 : port;
-    for (const f of from) this.wires.push({ from: f, to, port: p, ...(f >= 0 && isStore(this.cells[f]) ? { out: 1 } : {}) });
+  /** 같은 묶음은 입력 하나로 모인다. 보관함은 왼위 변이 입력, 오른위 변이 출력이다. out: 나가는 출력 포트 */
+  wire(from: number[], to: number, port = 2, out = 0) {
+    const p = to >= 0 && isStore(this.cells[to]) ? 5 : port;
+    for (const f of from) {
+      const o = f >= 0 && isStore(this.cells[f]) ? 1 : out;
+      this.wires.push({ from: f, to, port: p, ...(o ? { out: o } : {}) });
+    }
   }
-  /** 재료 묶음을 입력 세 곳에 하나씩. 입력 배치를 모두 깔아 보고 관이 막히지 않고 가장 짧은 것을 고른다 */
+  /** 재료 묶음을 입력 세 곳에 하나씩 */
   asm(recipe: Res, ...inputs: number[][]): number {
     const a = this.add({ kind: 'assembler', recipe });
-    const perms = (left: number[], k: number): number[][] => (k ? left.flatMap((p) => perms(left.filter((x) => x !== p), k - 1).map((r) => [p, ...r])) : [[]]);
-    let best: Wire[] = [], score = Infinity;
-    for (const perm of perms([0, 1, 2], inputs.length)) {
-      const wires: Wire[] = inputs.flatMap((f, k) => f.map((from) => ({ from, to: a, port: perm[k] })));
-      const trial = layPipes({ size: this.size, cells: this.cells, wires: [...this.wires, ...wires], ...(this.tier !== undefined ? { tier: this.tier, supply: this.supply } : {}) });
-      const sc = trial.wires.reduce((x, w) => x + (w.path ? w.path.length : 1000), 0);
-      if (sc < score) { score = sc; best = wires; }
-    }
-    this.wires.push(...best);
+    inputs.forEach((f, k) => this.wire(f, a, k));
     return a;
   }
   many(kind: Kind, n: number) { return Array.from({ length: n }, () => this.add({ kind })); }
-  grid(): Grid { return layPipes({ size: this.size, cells: this.cells, wires: this.wires }); }
-  design(): Design { return intern(layPipes({ size: this.size, tier: this.tier!, cells: this.cells, wires: this.wires, supply: this.supply })); }
+  grid(): Grid { return { size: this.size, cells: this.cells, wires: this.wires }; }
+  design(): Design { return intern({ size: this.size, tier: this.tier!, cells: this.cells, wires: this.wires, supply: this.supply }); }
 }
 /** 판 한 변 n 에서 (x, y) 칸 번호 */
 const xy = (n: number, x: number, y: number) => y * n + x;
 export const zone = (design: Design, name?: string): Device => ({ kind: 'zone', rot: 0, design, ...(name ? { name } : {}) });
 
-/** 수소 한 줄 블록 (가로 6 · 세로 3, 오른쪽 두 열과 아래 한 줄은 관이 다니는 통로):
+/** 수소 한 줄 블록 (가로 6 · 세로 3):
  *  y   — 업 · 업 · 전자.  업쿼크는 양성자 조립기 위 입력, 전자는 수소 조립기 위 입력으로
- *  y+2 — 다운 · 양성자 조립기 · 수소 조립기.  다운쿼크는 양성자 조립기 왼쪽, 양성자는 수소 조립기 왼쪽으로 한 칸 관 */
+ *  y+2 — 다운 · 양성자 조립기 · 수소 조립기.  다운쿼크는 양성자 조립기 왼위, 양성자는 수소 조립기 왼위로 */
 export function hydrogenLine(b: Builder, x0: number, y: number, asm = true) {
   const at = (x: number, yy: number) => yy * b.size + x0 + x;
   const u = [b.add({ kind: 'gen_up' }, at(0, y)), b.add({ kind: 'gen_up' }, at(2, y))], e = b.add({ kind: 'gen_electron' }, at(4, y)), d = b.add({ kind: 'gen_down' }, at(0, y + 2));
@@ -70,7 +58,7 @@ export function hydrogenZone(lines: number, asms = lines, keep = false): Design 
   const box = keep ? b.add({ kind: 'storage' }, ZONE1_SIZE * ZONE1_SIZE - 1) : -1;
   // 조립기가 모자라는 줄은 앞 줄의 조립기에 잇는다
   rows.forEach((x, i) => wireLine(b, x, rows[i % asms]));
-  for (const k of rows.slice(0, asms)) { b.wire([k.p], k.h, 2); if (keep) b.wire([k.h], box); else b.wire([k.h], RESULT, 0); }
+  for (const k of rows.slice(0, asms)) { b.wire([k.p], k.h, 2); if (keep) b.wire([k.h], box); else b.wire([k.h], RESULT, 0, 0); }
   return b.design();
 }
 /** 한 단 아래 구역을 칸 전체에 깐다 (판 전체 복사와 같다). wire 면 모두 결과구로 모은다 */
@@ -111,12 +99,12 @@ function elementBoard(): Game {
   const n = ZONE1_SIZE, b = new Builder(n), at = (x: number, y: number) => y * n + x;
   // 생성기 여섯은 맨 아래 줄에서 오른쪽 옆의 입구로
   (['gen_up', 'gen_up', 'gen_down', 'gen_down', 'gen_electron', 'gen_electron'] as const).forEach((kind, i) => b.wire([b.add({ kind }, at(i * 2, n - 1))], b.add({ kind: 'void_in' }, at(i * 2 + 1, n - 1)), 2));
-  // 조립기는 3 × 3 묶음: 위 · 아래 · 왼쪽에 출구(입력 0 · 1 · 2), 오른쪽에 입구. 헬륨은 사다리 전체가 먹어 넷
+  // 조립기마다 위 · 왼쪽 둘에 출구, 오른쪽에 입구. 헬륨은 사다리 전체가 먹어 넷
   const list: Res[] = ['proton', 'neutron', 'helium', 'helium', 'helium', ...ELEMENTS];
-  const spots = [[0, -1, 1], [0, 1, 3], [-1, 0, 0]] as const;
+  const spots = [[0, -1], [-1, 0], [-1, 1]] as const;
   list.forEach((r, k) => {
     const x = (k % 5) * 3 + 1, y = Math.floor(k / 5) * 3 + 1, a = b.add({ kind: 'assembler', recipe: r }, at(x, y));
-    (Object.keys(RECIPES[r]!) as Res[]).forEach((res, port) => { const [dx, dy, rot] = spots[port]; b.wire([b.add({ kind: 'void_out', rot, res }, at(x + dx, y + dy))], a, port); });
+    (Object.keys(RECIPES[r]!) as Res[]).forEach((res, port) => { const [dx, dy] = spots[port]; b.wire([b.add({ kind: 'void_out', res }, at(x + dx, y + dy))], a, port); });
     b.wire([a], b.add({ kind: 'void_in' }, at(x + 1, y)), 2);
   });
   const g = makeGame({ main: b.grid(), levels, energy: 1e30, cel: { k: 7, got: {} } });
@@ -146,7 +134,7 @@ export const HAND_UP = xy(stageSize(0), 2, 2), HAND_DOWN = xy(stageSize(0), 2, 4
 function handBoard() {
   const b = new Builder(stageSize(0));
   b.add({ kind: 'manual_up' }, HAND_UP); b.add({ kind: 'manual_down' }, HAND_DOWN); b.add({ kind: 'manual_assembler' }, START_CELL);
-  b.wire([HAND_UP], START_CELL, 0); b.wire([HAND_DOWN], START_CELL, 1);
+  b.wire([HAND_UP], START_CELL, 2); b.wire([HAND_DOWN], START_CELL, 1);
   return { main: b.grid(), rt: b.cells.map((c) => (c ? newRuntime(true) : null)) };
 }
 
@@ -154,7 +142,7 @@ function gallery(): Game {
   const b = new Builder(ZONE1_SIZE);
   const n = ZONE1_SIZE;
   BASIC_KINDS.filter((k) => k !== 'celestial').forEach((kind, i) => b.add({ kind, recipe: kind === 'assembler' ? 'hydrogen' : undefined, res: kind === 'void_out' ? 'helium' : undefined }, i < 6 ? i : xy(n, i - 6, 1)));
-  for (let r = 0; r < 4; r++) b.add({ kind: 'assembler', rot: r, recipe: 'proton' }, xy(n, r, 3));
+  for (let r = 0; r < 6; r++) b.add({ kind: 'assembler', rot: r, recipe: 'proton' }, xy(n, r, 3));
   ELEMENTS.forEach((r, i) => b.add({ kind: 'assembler', recipe: r }, xy(n, i % 9, 5 + Math.floor(i / 9))));
   const levels = Object.fromEntries(NODES.filter((n) => !n.id.startsWith('expand_') || n.id === 'expand_1').map((n) => [n.id, 1]));
   const g = makeGame({ main: b.grid(), levels, energy: 1e6 });
@@ -244,7 +232,7 @@ const LIST: Record<string, { text: string; make: () => Game }> = {
       const h = handBoard(), cells = h.main.cells.slice(), n = stageSize(0);
       cells[BIG_CEL] = { kind: 'celestial', rot: 0 }; cells[xy(n, 6, 3)] = { kind: 'manual_storage', rot: 0 };
       const rt = h.rt.slice(); rt[BIG_CEL] = newRuntime(); rt[xy(n, 6, 3)] = newRuntime(true);
-      return makeGame({ main: { ...h.main, cells, wires: [...h.main.wires, { from: START_CELL, to: BIG_CEL, port: 0, path: [xy(n, 4, 3)] }] }, rt, energy: 40, levels: levelsFor('celestial_assembler', GUIDE_DONE), registered: ['proton', 'neutron'], cel: { k: 0, got: { proton: 28, neutron: 2 } } });
+      return makeGame({ main: { ...h.main, cells, wires: [...h.main.wires, { from: START_CELL, to: BIG_CEL, port: 0 }] }, rt, energy: 40, levels: levelsFor('celestial_assembler', GUIDE_DONE), registered: ['proton', 'neutron'], cel: { k: 0, got: { proton: 28, neutron: 2 } } });
     },
   },
   snowflake: {
@@ -274,8 +262,8 @@ const LIST: Record<string, { text: string; make: () => Game }> = {
   storage: {
     text: '보관함 하나에서 세 재료를 따로 내보내 1m 바위 조립기에 대기', make: () => {
       const b = new Builder(ZONE1_SIZE);
-      const box = b.add({ kind: 'storage', io: ['in', 'out', 'out', 'out'], outs: [null, 'oxygen', 'magnesium', 'silicon'] }, xy(ZONE1_SIZE, 2, 2));
-      const cel = b.add({ kind: 'celestial', rot: 0, span: 4 }, xy(ZONE1_SIZE, 5, 2));
+      const box = b.add({ kind: 'storage', io: ['in', 'out', 'out', 'out', null, null], outs: [null, 'oxygen', 'magnesium', 'silicon', null, null] }, xy(ZONE1_SIZE, 2, 2));
+      const cel = b.add({ kind: 'celestial', rot: 0, span: 4 }, xy(ZONE1_SIZE, 6, 3));
       b.wires.push({ from: box, to: cel, port: 2, out: 1 }, { from: box, to: cel, port: 2, out: 2 }, { from: box, to: cel, port: 2, out: 3 });
       const g = makeGame({ main: b.grid(), levels: levelsFor('expand_1', 'celestial_assembler', 'storage', 'recipe_silicon', ...BASE), energy: 1e30, cel: { k: 6, got: partial(6, 0.3) }, celAt: [0, 60, 120, 180, 240, 300], built: ['manual_up', 'manual_down', 'manual_assembler', 'manual_storage'] });
       // 들어 있는 만큼 1초 안에 흘러가므로 조금만 담아 둔다

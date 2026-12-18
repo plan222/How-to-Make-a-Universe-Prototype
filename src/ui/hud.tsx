@@ -226,7 +226,6 @@ export function Toolbar() {
         <Reveal from="bottom" class="tools panel">
           {tool('select', s.stage >= 2 ? '선택' : '고르기', 'V')}
           {tool('place', '배치', 'B', () => { const d = s.placing ?? firstCard(s); if (d) s.pick(d); })}
-          {tool('wire', '연결', 'C')}
           {s.canDemolish && tool('demolish', '철거', 'X')}
           <span class="tip">{s.pasting ? TIPS.paste : s.tool === 'select' && s.zoneLevel ? TIPS.zone : TIPS[s.tool]}</span>
         </Reveal>
@@ -241,9 +240,9 @@ export function Toolbar() {
   );
 }
 const TIPS = {
-  select: '우클릭 장치 메뉴 · 수동 생성기 · 핵자 조립기는 클릭하면 만든다 · R 회전 · Esc 닫기', place: '누르면 하나 놓고 끝 · Space 를 누른 채 누르거나 끌면 이어서 놓는다 · R 회전 · Esc 그만',
-  zone: '우클릭 구역 메뉴 · 구역을 누르면 들어간다 · R 회전 · Esc 닫기',
-  wire: '장치에서 끌어 잇기 · 선을 누르면 끊기 · 여럿을 골라 끌면 한꺼번에', demolish: '누르거나 끌어서 철거 · 전액 환불', paste: '누른 자리에 붙여넣기 · Esc 그만',
+  select: '장치에 올려 포트를 끌어 잇기 · 선 우클릭 끊기 · 우클릭 장치 메뉴 · R 회전 · Esc 닫기', place: '누르면 하나 놓고 끝 · Space 를 누른 채 누르거나 끌면 이어서 놓는다 · R 회전 · Esc 그만',
+  zone: '구역에 올려 포트를 끌어 잇기 · 우클릭 구역 메뉴 · 구역을 누르면 들어간다 · Esc 닫기',
+  demolish: '누르거나 끌어서 철거 · 전액 환불', paste: '누른 자리에 붙여넣기 · Esc 그만',
 };
 
 /** 팔레트 맨 위 천체 설계도 카드 (UI 11.2). 판에 놓였으면 흐리게 `놓임` */

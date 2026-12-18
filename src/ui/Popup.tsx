@@ -1,17 +1,17 @@
 import { ASSEMBLER_STOCK, BASIC_STORAGE_CAP, KIND_NAME, RECIPES, RECIPE_IDS, RESOURCES, RES_NAME, SYMBOL, isManualGen, type Res } from '../core/data';
 import { REASON_TEXT, type CellStatus } from '../core/analysis';
-import { RESULT, designPrice, hasOutput, ioOf, isStore, links, price, stripCel, type Device, type Io } from '../core/design';
+import { isResult, designPrice, hasOutput, ioOf, isStore, links, price, stripCel, type Device, type Io } from '../core/design';
 import { CELESTIALS, CEL_COUNT, sizeText } from '../core/celestial';
 import { canRecipe, celBlocked, celEta } from '../core/game';
 import { fmtTime } from '../core/format';
 import { Gauges } from './Celestial';
+import { flowerR, viewCenter } from '../core/hex';
 import * as E from '../core/edit';
 import { fmt } from '../core/format';
 import { analysisOf, boost, emptySlots, emptyStore, portKind, storeBlocked, storeTotal } from '../core/game';
 import { recipeUnlocked } from '../core/tree';
 import { deviceName, useStore } from '../app/store';
 import { ResIcon, num } from './bits';
-import { pulse } from './hud';
 import { px } from './px';
 
 export const recipeText = (r: Res) => Object.entries(RECIPES[r]!).map(([k, n]) => `${SYMBOL[k as Res]}${n > 1 ? ` ${n >= 1e6 ? num(n) : n}` : ''}`).join(' + ');
@@ -31,7 +31,7 @@ export function Popup({ x, y, cell }: { x: number; y: number; cell: number }) {
   if (d.kind === 'zone') return <ZonePopup x={x} y={y} cell={cell} i={i} d={d} />;
   if (d.kind === 'celestial') return <CelPopup x={x} y={y} cell={cell} i={i} />;
   const st = (main ? g.last : analysisOf(g, grid as never).grid).cells[i], rt = main ? g.rt[i] : null;
-  const cx = x + ((i % grid.size) + 0.5) * cell, top = y + Math.floor(i / grid.size) * cell;
+  const cx = x + viewCenter(grid.size, i).x * cell, top = y + (viewCenter(grid.size, i).y - 0.5) * cell;
   // 바로 위 장치를 되도록 가리지 않게, 수동 생성기 팝업은 낮게 만든다
   const below = top < (isManualGen(d.kind) ? 230 : 360);
   const left = Math.max(150, Math.min(innerWidth - 150, cx));
@@ -72,8 +72,7 @@ export function Popup({ x, y, cell }: { x: number; y: number; cell: number }) {
       {main && storeBlocked(g, i) && <div class="io">{stored.slice(0, 6).map(([r, v]) => <span key={r}>보유 <ResIcon res={r} size={17} />{num(v)}</span>)}
         <button class="link" onClick={set(() => { s.dialog = { title: '보관함을 비울까요?', body: '안에 든 재료가 모두 사라집니다.', ok: '비우기', cancel: '취소', danger: true, onOk: () => emptyStore(g, i) }; })}>비우기</button></div>}
       {s.showPalette && hasOutput(d) && <>
-        <button class={`link-btn ${pulse(s, 'link')}`} onClick={() => s.setMode({ kind: 'link', from: [i] })}>출력 연결하기</button>
-        {outs.length > 0 && <div class="outs">{outs.slice(0, 4).map((l) => { const t = l.to === RESULT ? '결과' : KIND_NAME[grid.cells[l.to]!.kind], r = main && d.kind === 'manual_storage' ? portKind(g, l.to, l.port) : null; return (
+        {outs.length > 0 && <div class="outs">{outs.slice(0, 4).map((l) => { const t = isResult(l.to) ? '결과' : KIND_NAME[grid.cells[l.to]!.kind], r = main && d.kind === 'manual_storage' ? portKind(g, l.to, l.port) : null; return (
           <span key={`${l.to},${l.port},${l.out ?? ""}`}>→ {t}{r && <ResIcon res={r} size={15} />}{<button aria-label={`${t} 연결 끊기`} title="연결 끊기" onClick={set(() => E.disconnect(g, p, l))}>×</button>}</span>); })}{outs.length > 4 && <span>외 {outs.length - 4}</span>}</div>}
       </>}
       <div class="foot">
@@ -90,7 +89,7 @@ export function Popup({ x, y, cell }: { x: number; y: number; cell: number }) {
 function ZonePopup({ x, y, cell, i, d }: { x: number; y: number; cell: number; i: number; d: Device }) {
   const s = useStore(), g = s.game, p = s.place, grid = E.gridAt(g, p), main = !p.path.length;
   const st = (main ? g.last : analysisOf(g, grid as never).grid).cells[i], a = analysisOf(g, d.design!);
-  const cx = x + ((i % grid.size) + 0.5) * cell, top = y + Math.floor(i / grid.size) * cell;
+  const cx = x + viewCenter(grid.size, i).x * cell, top = y + (viewCenter(grid.size, i).y - 0.5) * cell;
   const below = top < 380, left = Math.max(150, Math.min(innerWidth - 150, cx));
   const outs = links(grid).filter((l) => l.from === i), n = s.settings.notation;
   const rename = () => { s.dialog = { title: '구역 이름', input: E.zoneName(g, d), ok: '바꾸기', cancel: '취소', onOk: (t) => E.modify(g, p, i, { name: t.trim() || undefined }) }; s.notify(); };
@@ -120,7 +119,7 @@ function ZonePopup({ x, y, cell, i, d }: { x: number; y: number; cell: number; i
       <h4><button class="name" title="눌러서 이름 바꾸기" onClick={rename}>{E.zoneName(g, d)}</button><span class="tag">{E.coordName(grid.size, i)} · {d.design!.tier}단 구역</span></h4>
       <div class="io">
         {a.outRes ? <span>결과 <ResIcon res={a.outRes} size={17} />{num(st?.out?.rate ?? a.modes[0]?.out ?? 0)}/초</span> : <span>결과로 나가는 것이 없다</span>}
-        {[0, 1, 2].map((k) => d.design!.supply[k] && <span key={k}>공급 {['위', '아래', '왼쪽'][k]} <ResIcon res={d.design!.supply[k]!} size={17} /></span>)}
+        {[0, 1, 2].map((k) => d.design!.supply[k] && <span key={k}>공급 {['위', '왼아래', '왼위'][k]} <ResIcon res={d.design!.supply[k]!} size={17} /></span>)}
       </div>
       <p>안의 장치 가격 합 {num(designPrice(d.design!))}</p>
       {main && storeBlocked(g, i) && <div class="io">{(Object.entries(g.rt[i]!.store) as [Res, number][]).filter(([, v]) => v > 0).slice(0, 6).map(([r, v]) => <span key={r}>보관 <ResIcon res={r} size={17} />{num(v)}</span>)}</div>}
@@ -131,8 +130,7 @@ function ZonePopup({ x, y, cell, i, d }: { x: number; y: number; cell: number; i
         {g.stats.drawer > 0 && <button data-act="zone-drawer" onClick={() => { s.dialog = { title: '설계 서랍에 넣기', input: E.zoneName(g, d), ok: '넣기', cancel: '취소', onOk: (t) => { g.drawer = [...g.drawer, { name: t.trim() || E.zoneName(g, d), design: stripCel(d.design!) }]; s.toast('설계 서랍에 넣었다'); } }; s.notify(); }}>서랍에 넣기</button>}
       </div>
       {s.showPalette && <>
-        <button class="link-btn" onClick={() => s.setMode({ kind: 'link', from: [i] })}>출력 연결하기</button>
-        {outs.length > 0 && <div class="outs">{outs.slice(0, 4).map((l) => { const t = l.to === RESULT ? '결과' : grid.cells[l.to]!.kind === 'zone' ? E.coordName(grid.size, l.to) : KIND_NAME[grid.cells[l.to]!.kind]; return (
+        {outs.length > 0 && <div class="outs">{outs.slice(0, 4).map((l) => { const t = isResult(l.to) ? '결과' : grid.cells[l.to]!.kind === 'zone' ? E.coordName(grid.size, l.to) : KIND_NAME[grid.cells[l.to]!.kind]; return (
           <span key={`${l.to},${l.port}`}>→ {t}{<button aria-label={`${t} 연결 끊기`} title="연결 끊기" onClick={() => { E.disconnect(g, p, l); s.notify(); }}>×</button>}</span>); })}</div>}
       </>}
       <div class="foot">
@@ -147,12 +145,11 @@ const fmtE = (v: number, n: Parameters<typeof fmt>[1]) => `에너지 ${fmt(v, n)
 /** 여럿을 골랐을 때 */
 function Many({ x, y, cell }: { x: number; y: number; cell: number }) {
   const s = useStore(), g = s.game, p = s.place, grid = E.gridAt(g, p), n = grid.size;
-  const xs = s.sel.map((i) => i % n), top = y + Math.min(...s.sel.map((i) => Math.floor(i / n))) * cell;
-  const from = s.sel.filter((i) => grid.cells[i] && hasOutput(grid.cells[i]!)), below = top < 190;
+  const xs = s.sel.map((i) => viewCenter(n, i).x), ys = s.sel.map((i) => viewCenter(n, i).y), top = y + (Math.min(...ys) - 0.5) * cell;
+  const below = top < 190;
   return (
-    <div class={`popup panel slim ${below ? 'below' : ''}`} data-testid="popup" style={px({ left: Math.max(150, Math.min(innerWidth - 150, x + ((Math.min(...xs) + Math.max(...xs) + 1) / 2) * cell)), top: below ? y + (Math.max(...s.sel.map((i) => Math.floor(i / n))) + 1) * cell + 8 : top - 8 })}>
+    <div class={`popup panel slim ${below ? 'below' : ''}`} data-testid="popup" style={px({ left: Math.max(150, Math.min(innerWidth - 150, x + ((Math.min(...xs) + Math.max(...xs)) / 2) * cell)), top: below ? y + (Math.max(...ys) + 0.5) * cell + 8 : top - 8 })}>
       <h4>{s.zoneLevel ? '구역' : '장치'} {s.sel.length}개</h4>
-      {from.length > 0 && <button class="link-btn" onClick={() => s.setMode({ kind: 'link', from })}>출력 한꺼번에 연결하기</button>}
       <div class="foot">{!s.zoneLevel && <><button onClick={() => s.setMode({ kind: 'move', cell: s.sel[0], cells: s.sel })}>옮기기</button><button onClick={() => { E.rotate(g, p, s.sel); s.notify(); }}>회전</button></>}{s.canDemolish && <button onClick={() => { s.fail(E.remove(g, p, s.sel, s.zoneLevel)); s.sel = s.sel.filter((i) => E.gridAt(g, p).cells[i]); s.notify(); }}>{s.zoneLevel ? '비우기' : '철거'}</button>}</div>
     </div>
   );
@@ -160,8 +157,8 @@ function Many({ x, y, cell }: { x: number; y: number; cell: number }) {
 
 /** 천체 조립기 팝업 (UI 11.3): 재료 게이지 · 가장 느린 재료 · 남은 시간 · 옮기기 · 천체 목록 · 철거 */
 function CelPopup({ x, y, cell, i }: { x: number; y: number; cell: number; i: number }) {
-  const s = useStore(), g = s.game, p = s.place, grid = E.gridAt(g, p), d = grid.cells[i]!, k = Math.min(g.cel.k, CEL_COUNT - 1), span = d.span ?? 1;
-  const cx = x + ((i % grid.size) + span / 2) * cell, top = y + Math.floor(i / grid.size) * cell;
+  const s = useStore(), g = s.game, p = s.place, grid = E.gridAt(g, p), d = grid.cells[i]!, k = Math.min(g.cel.k, CEL_COUNT - 1), span = flowerR(d.span) * 2 + 1;
+  const cx = x + viewCenter(grid.size, i).x * cell, top = y + (viewCenter(grid.size, i).y - span / 2) * cell;
   const below = top < 420, left = Math.max(190, Math.min(innerWidth - 190, cx)), eta = celEta(g), stuck = celBlocked(g);
   return (
     <div class={`popup panel cel-pop ${below ? 'below' : ''}`} style={px({ left, top: below ? top + span * cell + 8 : top - 8 })} data-testid="popup" onPointerDown={(e) => e.stopPropagation()}>
@@ -179,8 +176,8 @@ function CelPopup({ x, y, cell, i }: { x: number; y: number; cell: number; i: nu
     </div>
   );
 }
-const SIDES = ['위', '오른쪽', '아래', '왼쪽'];
-/** 보관함 · 기초 보관함의 네 변 포트: 입력 · 출력 · 없음, 출력마다 내보낼 자원 (UI 11.7) */
+const SIDES = ['위', '오른위', '오른아래', '아래', '왼아래', '왼위'];
+/** 보관함 · 기초 보관함의 여섯 변 포트: 입력 · 출력 · 없음, 출력마다 내보낼 자원 (UI 11.7) */
 function StorePorts({ i, d }: { i: number; d: Device }) {
   const s = useStore(), g = s.game, p = s.place, io = ioOf(d), main = !p.path.length;
   const grid = E.gridAt(g, p), used = (k: number) => links(grid).some((l) => (l.to === i && l.port === k) || (l.from === i && l.out === k));
@@ -190,8 +187,8 @@ function StorePorts({ i, d }: { i: number; d: Device }) {
   const count = (v: Io) => io.filter((x) => x === v).length;
   return (
     <div class="ports" data-testid="store-ports">
-      <p class="note">포트 4 · 입력 {count('in')} · 출력 {count('out')}</p>
-      {[0, 1, 2, 3].map((k) => (
+      <p class="note">포트 6 · 입력 {count('in')} · 출력 {count('out')}</p>
+      {[0, 1, 2, 3, 4, 5].map((k) => (
         <div key={k} class="port-row" data-side={k}>
           <span>{SIDES[k]}</span>
           <span class="seg">{(['in', 'out', null] as Io[]).map((v) => <button key={String(v)} class={io[k] === v ? 'on' : ''} disabled={used(k) && io[k] !== v} title={used(k) && io[k] !== v ? '선을 끊어야 바꾼다' : undefined} onClick={() => set(k, v, d.outs?.[k] ?? null)}>{v === 'in' ? '입력' : v === 'out' ? '출력' : '없음'}</button>)}</span>

@@ -1,8 +1,8 @@
 import { PRICE, isLimited, zoneSize, type Kind, type Res } from './data';
-import { isPipeGrid, pipeAt, pipesOf } from './pipe';
+import { boardH, boardW, center, flower, flowerR, flowerSide, hexRoute, pathLength, sideMid, type XY } from './hex';
 
-/** 변: 0 북 · 1 동 · 2 남 · 3 서 */
-export type Side = 0 | 1 | 2 | 3;
+/** 육각의 변: 0 위 · 1 오른위 · 2 오른아래 · 3 아래 · 4 왼아래 · 5 왼위 */
+export type Side = 0 | 1 | 2 | 3 | 4 | 5;
 
 /** 장치 하나의 설계. 바꾸지 않고 새로 만들어 쓴다 */
 export interface Device {
@@ -15,17 +15,16 @@ export interface Device {
   readonly design?: Design;
   /** 구역에 붙인 이름. 없으면 결과물로 짓는다 */
   readonly name?: string;
-  /** 칸 크기 천체 조립기의 한 변. 이 칸이 왼쪽 위이고 나머지 칸은 덮인다 (PRD 11.4) */
+  /** 칸 크기 천체 조립기의 크기: 2 → 7칸, 3 · 4 → 19칸 꽃모양. 이 칸이 가운데이고 둘레 칸은 덮인다 (PRD 11.4) */
   readonly span?: number;
-  /** 보관함 · 기초 보관함의 네 변 포트 (북 · 동 · 남 · 서): 입력 · 출력 · 없음 (PRD 5.7). 없으면 서 입력 · 동 출력 */
+  /** 보관함 · 기초 보관함의 여섯 변 포트: 입력 · 출력 · 없음 (PRD 5.7). 없으면 다른 장치와 같다 (왼쪽 반 입력 · 오른쪽 반 출력) */
   readonly io?: readonly Io[];
   /** 출력 포트마다 내보낼 자원. 없으면 들어온 것 */
   readonly outs?: readonly (Res | null)[];
 }
 export type Io = 'in' | 'out' | null;
-/** out 은 출력이 여럿인 장치(보관함)에서 선이 나가는 변.
- *  path 는 장치를 놓는 화면에서 관이 지나는 칸들 (출력 쪽부터). 없으면 길이 없어 흐르지 않는다. [] 이면 출력과 입력이 맞붙었다 (PRD 5.4) */
-export interface Wire { readonly from: number; readonly to: number; readonly port: number; readonly out?: number; readonly path?: readonly number[] }
+/** port: 받는 쪽 입력 포트 (0 · 1 · 2, 보관함은 변). out: 선이 나가는 출력 포트 (0 · 1 · 2, 보관함은 변). 없으면 0 */
+export interface Wire { readonly from: number; readonly to: number; readonly port: number; readonly out?: number }
 export interface Grid {
   readonly size: number;
   readonly cells: readonly (Device | null)[];
@@ -36,29 +35,36 @@ export interface Grid {
 /** 구역 안의 배치. tier 는 N단 구역의 N. intern 을 거쳐 내용이 같으면 같은 객체다 */
 export interface Design extends Grid { readonly tier: number; readonly supply: readonly (Res | null)[] }
 
+/** 결과구 0 (구역 안에서 Wire.to 로 쓴다). 결과구는 셋: resultId(0 · 1 · 2) */
 export const RESULT = -1;
+export const resultId = (p: number) => (p === 0 ? RESULT : -4 - p);
+export const isResult = (id: number) => id === RESULT || id === -5 || id === -6;
+export const resultPort = (id: number) => (id === RESULT ? 0 : -id - 4);
 /** 공급구 p 를 Wire.from 으로 쓸 때의 값. p 는 장치의 입력 포트 번호와 같다 */
 export const supplyId = (p: number) => -1 - p - 1;
 export const supplyPort = (from: number) => -from - 2;
 
-/** 입력 포트 0 · 1 · 2 = 12시 · 6시 · 9시 */
-const PORT_SIDE = [0, 2, 3];
-/** 네 변 포트를 고르는 장치. 입력 포트 번호가 곧 변이다 */
+/** 입력 포트 0 · 1 · 2 = 위 · 왼아래 · 왼위, 출력 포트 0 · 1 · 2 = 오른위 · 오른아래 · 아래 (회전 전). 왼쪽 반이 입력, 오른쪽 반이 출력 */
+export const IN_SIDES = [0, 4, 5] as const;
+export const OUT_SIDES = [1, 2, 3] as const;
+/** 여섯 변 포트를 고르는 장치. 포트 번호가 곧 변이다 */
 export const isStore = (d: Device | null | undefined) => d?.kind === 'storage' || d?.kind === 'manual_storage';
-export const DEFAULT_IO: readonly Io[] = [null, 'out', null, 'in'];
+export const DEFAULT_IO: readonly Io[] = ['in', 'out', 'out', 'out', 'in', 'in'];
 export const ioOf = (d: Device): readonly Io[] => d.io ?? DEFAULT_IO;
-export const portSide = (d: Device, port: number) => (isStore(d) ? port : (PORT_SIDE[port] + d.rot) % 4) as Side;
-/** 출력 변들. 보관함은 여럿일 수 있다 */
-export const outSides = (d: Device): Side[] => (isStore(d) ? ([0, 1, 2, 3] as Side[]).filter((k) => ioOf(d)[k] === 'out') : hasOutput(d) ? [((1 + d.rot) % 4) as Side] : []);
-export const outSide = (d: Device, out?: number) => (isStore(d) ? ((out ?? outSides(d)[0] ?? 1) as Side) : ((1 + d.rot) % 4) as Side);
+export const portSide = (d: Device, port: number) => (isStore(d) ? port : (IN_SIDES[port] + d.rot) % 6) as Side;
+/** 출력 변들 */
+export const outSides = (d: Device): Side[] => (isStore(d) ? ([0, 1, 2, 3, 4, 5] as Side[]).filter((k) => ioOf(d)[k] === 'out') : hasOutput(d) ? OUT_SIDES.map((k) => ((k + d.rot) % 6) as Side) : []);
+/** 출력 포트 번호들 (보관함은 변) */
+export const outPorts = (d: Device): number[] => (isStore(d) ? outSides(d) : hasOutput(d) ? [0, 1, 2] : []);
+export const outSide = (d: Device, out?: number) => (isStore(d) ? ((out ?? outSides(d)[0] ?? 1) as Side) : ((OUT_SIDES[out ?? 0] + d.rot) % 6) as Side);
 /** 보관함 출력 변이 내보내는 자원. 고르지 않았으면 null (들어온 것) */
 export const outPick = (d: Device, out?: number): Res | null => (isStore(d) && out !== undefined ? d.outs?.[out] ?? null : null);
 
 export function inPorts(d: Device): number[] {
   switch (d.kind) {
     case 'manual_assembler': case 'assembler': case 'celestial': return [0, 1, 2];
-    case 'void_in': return [2];
-    case 'storage': case 'manual_storage': return [0, 1, 2, 3].filter((k) => ioOf(d)[k] === 'in');
+    case 'void_in': return [0, 1, 2];
+    case 'storage': case 'manual_storage': return [0, 1, 2, 3, 4, 5].filter((k) => ioOf(d)[k] === 'in');
     case 'zone': return [0, 1, 2].filter((p) => d.design!.supply[p]);
     default: return [];
   }
@@ -74,7 +80,7 @@ export const designId = (d: Design) => ids.get(d)!;
 export function intern(d: Design): Design {
   if (ids.has(d)) return d;
   const key = JSON.stringify([d.tier, d.size, d.supply, d.wires.map((w) => [w.from, w.to, w.port]),
-    d.wires.map((w) => w.out ?? -9), d.wires.map((w) => w.path ?? 0), d.cells.map((c) => c && [c.kind, c.rot, c.recipe ?? 0, c.res ?? 0, c.name ?? 0, c.span ?? 0, c.io ?? 0, c.outs ?? 0, c.design ? designId(intern(c.design)) : 0])]);
+    d.wires.map((w) => w.out ?? -9), d.cells.map((c) => c && [c.kind, c.rot, c.recipe ?? 0, c.res ?? 0, c.name ?? 0, c.span ?? 0, c.io ?? 0, c.outs ?? 0, c.design ? designId(intern(c.design)) : 0])]);
   const hit = pool.get(key);
   if (hit) return hit;
   const made: Design = { tier: d.tier, size: d.size, supply: d.supply, wires: d.wires, cells: d.cells.map((c) => (c?.design ? { ...c, design: intern(c.design) } : c)) };
@@ -140,8 +146,9 @@ export function coverOf(g: Grid): Map<number, number> {
   if (!m) {
     m = new Map();
     g.cells.forEach((c, i) => {
-      const k = c?.span ?? 1;
-      if (k > 1) for (let y = 0; y < k; y++) for (let x = 0; x < k; x++) if (x || y) m!.set(i + y * g.size + x, i);
+      // 꽃모양: 가운데 칸이 장치 칸이고 둘레 칸이 덮인다
+      const R = flowerR(c?.span);
+      if (R) for (const k of flower(g.size, i, R) ?? []) if (k !== i) m!.set(k, i);
     });
     coverCache.set(g, m);
   }
@@ -149,8 +156,8 @@ export function coverOf(g: Grid): Map<number, number> {
 }
 /** 그 칸을 차지한 장치의 칸. 덮인 칸이면 조립기 칸 */
 export const anchorOf = (g: Grid, i: number) => coverOf(g).get(i) ?? i;
-/** 빈 칸인가 (덮인 칸 · 관이 지나는 칸은 빈 칸이 아니다) */
-export const isFreeCell = (g: Grid, i: number) => !g.cells[i] && !coverOf(g).has(i) && !pipeAt(g, i);
+/** 빈 칸인가 (덮인 칸은 빈 칸이 아니다) */
+export const isFreeCell = (g: Grid, i: number) => !g.cells[i] && !coverOf(g).has(i);
 
 
 // ── 연결 ──────────────────────────────────────────
@@ -158,14 +165,44 @@ export const isFreeCell = (g: Grid, i: number) => !g.cells[i] && !coverOf(g).has
 export type Link = Wire;
 /** 판 한 변의 가운데 칸 번호(⌊(k − 1) / 2⌋). 확장할 때 옛 판이 놓이는 자리 (PRD 6.3) */
 export const midIndex = (size: number) => Math.floor((size - 1) / 2);
-/** 판 테두리 포트의 자리: 늘 변의 정가운데다. 짝수 칸이면 두 칸 사이 (PRD 6.2).
- *  공급구 0 · 1 · 2 = 위 · 아래 · 왼쪽, 결과구 = 오른쪽 */
+/** 판 테두리 포트의 자리 (육각 좌표). 구역의 여섯 변과 같은 쪽에 둔다 (PRD 6.2):
+ *  공급구 0 · 1 · 2 = 위 · 왼아래 · 왼위, 결과구 0 · 1 · 2 = 오른위 · 오른아래 · 아래 */
 export function portPoint(size: number, id: number): { x: number; y: number } {
-  const m = size / 2;
-  if (id === RESULT) return { x: size, y: m };
-  const p = supplyPort(id);
-  return p === 0 ? { x: m, y: 0 } : p === 1 ? { x: m, y: size } : { x: 0, y: m };
+  const W = boardW(size), H = boardH(size);
+  const at = [{ x: W / 2, y: 0 }, { x: W, y: H * 0.28 }, { x: W, y: H * 0.72 }, { x: W / 2, y: H }, { x: 0, y: H * 0.72 }, { x: 0, y: H * 0.28 }];
+  return isResult(id) ? at[[1, 2, 3][resultPort(id)]] : at[[0, 4, 5][supplyPort(id)]];
 }
+/** 장치 변의 가운데 (큰 장치는 꽃모양 바깥 변). 판 테두리 포트(음수)는 그 자리 */
+export function sidePt(grid: Grid, i: number, side: number): XY {
+  if (i < 0) return portPoint(grid.size, i);
+  const R = flowerR(grid.cells[i]?.span);
+  return R ? flowerSide(grid.size, i, R, side) : sideMid(grid.size, i, side);
+}
+/** 선의 두 끝: 출력 포트 → 입력 포트 */
+export function wireEnds(g: Grid, w: Wire): [XY, XY] {
+  const a = w.from >= 0 ? sidePt(g, w.from, outSide(g.cells[w.from]!, w.out)) : portPoint(g.size, w.from);
+  const b = w.to >= 0 ? sidePt(g, w.to, portSide(g.cells[w.to]!, w.port)) : portPoint(g.size, w.to);
+  return [a, b];
+}
+const routeCache = new WeakMap<Grid, Map<string, XY[]>>();
+/** 선이 지나는 길: 장치 사이 틈(육각의 변)을 따라 가장 짧게 (PRD 5.4) */
+export function wireRoute(g: Grid, w: Wire): XY[] {
+  let m = routeCache.get(g);
+  if (!m) routeCache.set(g, (m = new Map()));
+  const k = `${w.from},${w.to},${w.port},${w.out ?? 0}`;
+  let r = m.get(k);
+  if (!r) {
+    const [a, b] = wireEnds(g, w), cover = coverOf(g);
+    // 큰 장치 안쪽으로는 다니지 않는다
+    const big = [...new Set(cover.values())].map((c) => ({ at: center(g.size, c), r: flowerR(g.cells[c]?.span) + 0.2 }));
+    r = hexRoute(g.size, a, b, big.length ? (p) => big.some((k) => Math.hypot(p.x - k.at.x, p.y - k.at.y) < k.r) : undefined);
+    m.set(k, r);
+  }
+  return r;
+}
+export const wireLength = (g: Grid, w: Wire) => pathLength(wireRoute(g, w));
+/** 판 테두리 포트가 바라보는 변 (바깥쪽) */
+export const portSideOf = (id: number) => (isResult(id) ? [1, 2, 3][resultPort(id)] : [0, 4, 5][supplyPort(id)]);
 
 const linkCache = new WeakMap<Grid, Link[]>();
 /** 손으로 이은 선 가운데 지금 유효한 것 */
@@ -175,12 +212,10 @@ export function links(g: Grid): Link[] {
   const made = new Map<string, Link>();
   for (const w of g.wires) {
     const a = w.from >= 0 ? g.cells[w.from] : g.supply?.[supplyPort(w.from)];
-    const b = w.to >= 0 ? g.cells[w.to] : w.to === RESULT && g.tier !== undefined;
+    const b = w.to >= 0 ? g.cells[w.to] : isResult(w.to) && g.tier !== undefined;
     if (!a || !b || (w.to >= 0 && !inPorts(g.cells[w.to]!).includes(w.port))) continue;
     // 보관함은 고른 출력 변에서만 나간다
     if (typeof a === 'object' && isStore(a) && (w.out === undefined || ioOf(a)[w.out] !== 'out')) continue;
-    // 장치를 놓는 화면에서는 관이 제대로 이어진 선만 흐른다
-    if (isPipeGrid(g) && !pipesOf(g).ok.has(w)) continue;
     made.set(`${w.from},${w.to},${w.port},${w.out ?? ''}`, w);
   }
   const all = [...made.values()];

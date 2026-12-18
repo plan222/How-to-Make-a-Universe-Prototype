@@ -1,6 +1,6 @@
 // 장치 그림은 전부 거리 함수다. 텍스처가 없다 (UI U7.0). 기준 구현은 Docs/Design/preview.html.
 
-/** 칸의 반이 셰이더 좌표로 얼마인가. 몸체 반폭은 0.74 */
+/** 칸의 반(평평한 변까지)이 셰이더 좌표로 얼마인가. 육각 몸체는 변까지 0.8 — 칸보다 작아 둘레 틈으로 선이 다닌다 */
 export const HALF_CELL = 0.95;
 /** 발광이 번질 여백까지 그리는 사각형의 반폭 */
 export const HALF_QUAD = 1.15;
@@ -10,7 +10,7 @@ layout(location=0) in vec2 corner;
 layout(location=1) in vec4 a0; // x y 배율 아이콘
 layout(location=2) in vec4 a1; // 강조색, 가동
 layout(location=3) in vec4 a2; // 선택, 진행도, 종류(0 자동 1 수동 2 낱개 3 구역), 위상
-layout(location=4) in vec4 a3; // 북 동 남 서 포트 (0 없음 1 입력 2 출력)
+layout(location=4) in vec4 a3; // 변 0 ~ 3 포트 (0 없음 1 입력 2 출력). 평소에는 그리지 않는다
 layout(location=5) in vec4 a4; // 막힘, 흐림, 구버전, 불투명도
 layout(location=6) in vec4 a5; // 클릭 가속 남은 비율, 구역 채움(1 조금 2 절반 3 가득)
 uniform vec2 uView;
@@ -34,7 +34,10 @@ float sdRoundBox(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return leng
 float fillAA(float d) { return clamp(0.5 - d / max(fwidth(d), 1e-6), 0.0, 1.0); }
 float sdSeg(vec2 p, vec2 a, vec2 b) { vec2 pa = p - a, ba = b - a; return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)); }
 mat2 rot(float a) { float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
-float sdBody(vec2 p) { return sdRoundBox(p, vec2(0.74), 0.16); }
+// 위아래가 평평한 육각형. r 은 변까지 거리
+float sdHex(vec2 p, float r) { const vec3 k = vec3(-0.866025404, 0.5, 0.577350269); p = abs(p); p -= 2.0 * min(dot(k.xy, p), 0.0) * k.xy; p -= vec2(clamp(p.x, -k.z * r, k.z * r), r); return length(p) * sign(p.y); }
+float sdRHex(vec2 p, float r, float c) { return sdHex(p, r - c) - c; }
+float sdBody(vec2 p) { return sdRHex(p, 0.8, 0.1); }
 
 vec4 sphere(vec2 p, vec2 c, float r, vec3 base) {
   vec2 q = (p - c) / r; float d = length(q);
@@ -120,26 +123,14 @@ float gridL(vec2 q, float n, float w) { vec2 g = abs(fract(q * n + 0.5) - 0.5) /
 
 // 구역 썸네일: 채움 무늬 · 결과물 아이콘 · 포트 (UI U5.6)
 vec4 zone(vec2 p, int id, vec3 accent, float act, float t) {
-  float fill = v5.y, dB = sdRoundBox(p, vec2(0.74), 0.13);
-  float dTab = 1e3, dSock = 1e3;
-  for (int s = 0; s < 4; s++) {
-    float k = v3[s];
-    if (k < 0.5) continue;
-    vec2 q = s == 0 ? p : s == 1 ? vec2(-p.y, p.x) : s == 2 ? -p : vec2(p.y, -p.x);
-    if (k > 1.5) dTab = min(dTab, sdRoundBox(q - vec2(0, 0.81), vec2(0.18, 0.115), 0.05));
-    else dSock = min(dSock, sdRoundBox(q - vec2(0, 0.735), vec2(0.15, 0.085), 0.04));
-  }
+  float fill = v5.y, dB = sdRHex(p, 0.8, 0.08);
   vec3 col = vec3(0.0); float a = 0.0;
-  float fTab = fillAA(dTab);
-  col = mix(col, vec3(0.2, 0.25, 0.34) + accent * 0.9 * mix(0.5, 1.0, act), fTab); a = max(a, fTab);
   float fB = fillAA(dB);
   vec3 bg = vec3(0.035, 0.055, 0.11) + accent * 0.05;
-  vec2 q = p / 0.74;
+  vec2 q = p / 0.8;
   float pat = fill > 2.5 ? gridL(q, 7.0, 0.014) : fill > 1.5 ? gridL(q, 3.0, 0.018) : 0.0;
   if (fill > 0.5 && fill < 1.5) for (int i = 0; i < 5; i++) { vec2 c = vec2(fract(float(i) * 0.618 + 0.1) * 1.5 - 0.75, fract(float(i) * 0.382 + 0.27) * 1.5 - 0.75); pat = max(pat, fillAA(length(q - c) - 0.075)); }
   bg += accent * pat * 0.9 * mix(0.6, 1.0, act);
-  // 포트가 없으면 거리가 상수라 fwidth 가 0 이다. 0 으로 나누지 않는다
-  if (dSock < 1e2) bg = mix(bg, vec3(0.01, 0.02, 0.05), fillAA(dSock));
   col = mix(col, bg, fB); a = max(a, fB);
   // 결과물 아이콘은 가운데 어두운 원 위에
   if (id > 0) {
@@ -173,11 +164,11 @@ void main() {
   float selected = v2.x, blocked = v4.x, dim = v4.y, old = v4.z;
   if (v2.z > 2.5) {
     vec4 z = zone(p, id, accent, act, t);
-    float dEdge = abs(sdRoundBox(p, vec2(0.79), 0.2));
+    float dEdge = abs(sdRHex(p, 0.86, 0.1));
     float ringA = 1.0 - smoothstep(0.018, 0.018 + fwidth(dEdge) * 1.5, dEdge);
     z.rgb = mix(z.rgb, vec3(1.25), ringA * selected); z.a = max(z.a, ringA * selected);
     // 막힌 장치를 품은 구역은 모서리에 빨간 점
-    float dot_ = fillAA(length(p - vec2(0.6, 0.6)) - 0.075) * blocked * (0.55 + 0.45 * sin(uTime * 2.6));
+    float dot_ = fillAA(length(p - vec2(0.45, 0.5)) - 0.075) * blocked * (0.55 + 0.45 * sin(uTime * 2.6));
     z.rgb = mix(z.rgb, vec3(1.7, 0.16, 0.2), dot_); z.a = max(z.a, dot_);
     outColor = z * v4.w;
     return;
@@ -186,54 +177,36 @@ void main() {
   float pulse = 0.78 + 0.22 * sin(t * 3.0);
   float dBody = sdBody(p);
 
-  // 포트: 출력은 튀어나오고 입력은 파인 홈 (UI U5.2)
-  float dTab = 1e3, dSock = 1e3, strip = 1e3;
-  for (int s = 0; s < 4; s++) {
-    float k = v3[s];
-    if (k < 0.5) continue;
-    vec2 q = s == 0 ? p : s == 1 ? vec2(-p.y, p.x) : s == 2 ? -p : vec2(p.y, -p.x); // 바깥이 +y
-    if (k > 1.5) {
-      dTab = min(dTab, sdRoundBox(q - vec2(0, 0.81), vec2(0.18, 0.115), 0.05));
-      strip = min(strip, max(abs(q.x) + (q.y - 0.9) * 1.1, 0.79 - q.y) - 0.0);
-    } else dSock = min(dSock, sdRoundBox(q - vec2(0, 0.735), vec2(0.15, 0.085), 0.04));
-  }
-  float dOuter = min(dBody, dTab);
+  // 포트는 평소에 그리지 않는다. 마우스를 올리거나 선을 끌 때 판 위에 크게 띄운다 (UI U5.2)
+  float dOuter = dBody;
   vec3 col = vec3(0.0); float alpha = 0.0;
 
   float dSh = sdBody(p - vec2(0.03, -0.06));
   alpha = (1.0 - smoothstep(-0.04, 0.14, dSh)) * 0.55;
-  float edge = 1.0 - smoothstep(0.95, 1.14, max(abs(p.x), abs(p.y)));
+  float edge = 1.0 - smoothstep(0.95, 1.14, length(p));
   float halo = exp(-max(dOuter, 0.0) * 14.0) * selected * edge;
   col += vec3(0.8, 0.9, 1.0) * halo * 0.6; alpha = max(alpha, halo * 0.6);
-
-  float fTab = fillAA(dTab);
-  vec3 tab = mix(vec3(0.14, 0.18, 0.26), vec3(0.28, 0.34, 0.45), p.y * 0.5 + 0.5) + accent * fillAA(strip) * mix(0.5, 2.0, act);
-  col = mix(col, tab, fTab); alpha = max(alpha, fTab);
 
   float fBody = fillAA(dBody);
   vec3 body = mix(vec3(0.09, 0.12, 0.19), vec3(0.22, 0.27, 0.37), p.y * 0.6 + 0.5);
   vec2 e = vec2(0.002, 0.0);
   vec2 n = normalize(vec2(sdBody(p + e.xy) - sdBody(p - e.xy), sdBody(p + e.yx) - sdBody(p - e.yx)) + 1e-5);
   body += smoothstep(-0.07, 0.0, dBody) * dot(n, normalize(vec2(-0.6, 0.8))) * 0.22;
-  vec2 bq = abs(p) - vec2(0.62);
-  body = mix(body, vec3(0.34, 0.4, 0.5), fillAA(length(bq) - 0.035));
-  body = mix(body, vec3(0.08, 0.10, 0.14), fillAA(length(bq) - 0.013));
-  if (!manual) body = mix(body, accent * mix(0.25, 2.2, act * pulse), fillAA(sdRoundBox(p - vec2(0.0, -0.645), vec2(0.13, 0.024), 0.02)) * step(dSock, 1e2) * step(0.06, dSock) + 0.0);
-  float fs = fillAA(dSock);
-  body = mix(body, vec3(0.015, 0.025, 0.05) + accent * 0.12, fs);
-  body += accent * exp(-abs(dSock) * 60.0) * mix(0.35, 0.9, act);
+  // 여섯 모서리의 나사
+  for (int k = 0; k < 6; k++) { float a = float(k) * 1.0471976; vec2 bq = p - vec2(cos(a), sin(a)) * 0.74; body = mix(body, vec3(0.34, 0.4, 0.5), fillAA(length(bq) - 0.03)); body = mix(body, vec3(0.08, 0.10, 0.14), fillAA(length(bq) - 0.011)); }
+  if (!manual) body = mix(body, accent * mix(0.25, 2.2, act * pulse), fillAA(sdRoundBox(p - vec2(0.0, -0.69), vec2(0.13, 0.022), 0.02)));
   col = mix(col, body, fBody); alpha = max(alpha, fBody);
 
-  float dPanel = sdRoundBox(p, vec2(manual ? 0.6 : 0.5), 0.12);
+  float dPanel = sdRHex(p, manual ? 0.66 : 0.56, 0.1);
   vec3 panel = vec3(0.03, 0.045, 0.085) + accent * 0.10 * max(0.0, 1.0 - length(p) / 0.75) * mix(0.5, 1.0, act);
   panel *= 1.0 - smoothstep(-0.14, 0.0, dPanel + 0.05 * p.y) * 0.5;
-  if (manual && id == 0) panel += accent * 0.5 * lineAA(abs(sdRoundBox(p, vec2(0.46), 0.08)), 0.006); // 낱개 받을 자리
+  if (manual && id == 0) panel += accent * 0.5 * lineAA(abs(sdRHex(p, 0.5, 0.06)), 0.006); // 낱개 받을 자리
   vec4 ic = icon(id, manual ? p * 1.1 : p * 0.74, accent, act, t);
   ic.rgb *= mix(1.0, 0.42, dim);
   if (manual && id != 0) ic.a *= 0.55;
   panel = mix(panel, ic.rgb, ic.a);
   col = mix(col, panel, fillAA(dPanel));
-  if (manual) col = mix(col, vec3(0.75, 0.86, 1.0), fillAA(sdHand((p - vec2(0.585, -0.6)) * 0.85)) * 0.9);
+  if (manual) col = mix(col, vec3(0.75, 0.86, 1.0), fillAA(sdHand((p - vec2(0.5, -0.5)) * 0.85)) * 0.9);
 
   float ad = abs(dPanel), ln = 1.0 - smoothstep(0.010, 0.010 + fwidth(dPanel) * 1.5, ad);
   col += accent * (ln * 1.4 + exp(-ad * 22.0) * 0.35) * mix(0.28, pulse, act) * fBody;
@@ -241,12 +214,11 @@ void main() {
   col += mix(accent, vec3(1.0), 0.55) * (1.0 - smoothstep(0.022, 0.022 + fwidth(dPanel), ad)) * step(ang, v2.y) * step(0.001, v2.y) * 1.6;
 
   // 상태는 테두리로만 (UI U7.1)
-  float dEdge = abs(sdRoundBox(p, vec2(0.79), 0.2));
+  float dEdge = abs(sdRHex(p, 0.86, 0.1));
   float ringA = 1.0 - smoothstep(0.018, 0.018 + fwidth(dEdge) * 1.5, dEdge);
   float blink = 0.55 + 0.45 * sin(uTime * 2.6);
   col = mix(col, vec3(1.7, 0.16, 0.2) * blink, ringA * blocked); alpha = max(alpha, ringA * blocked * blink);
-  float per = abs(p.x) > abs(p.y) ? p.y : p.x;
-  float dash = ringA * step(0.5, fract(per * 5.0 + 0.25)) * old;
+  float dash = ringA * step(0.5, fract(atan(p.y, p.x) * 2.865 + 0.25)) * old;
   col = mix(col, vec3(0.72, 0.8, 0.95), dash); alpha = max(alpha, dash);
   col = mix(col, vec3(1.25), ringA * selected); alpha = max(alpha, ringA * selected);
   // 클릭 가속: 선택 테두리와 같은 선이 12시에서 시계 방향으로 줄어든다
@@ -289,28 +261,39 @@ export const QUAD_VS = `#version 300 es
 layout(location=0) in vec2 corner; out vec2 vUv;
 void main() { vUv = corner * 0.5 + 0.5; gl_Position = vec4(corner, 0.0, 1.0); }`;
 
-// 칸은 떠 있는 판이고 칸 사이가 선이 다니는 골목이다. 판은 장치 몸체와 같은 크기다.
+// 칸은 위아래가 평평한 육각 판이다. 열마다 반 칸씩 엇갈린다 (홀수 열이 아래로). 칸 사이 틈(변)이 선이 다니는 길이다.
+// 판은 화면 가운데 놓인다 (가로 2R + (n − 1)·1.5R, 세로 n + 0.5).
 // 구역 화면(uZone)에서는 빈 구역이 점선 테두리만 보이고 경계가 굵다 (UI U5.3 · U5.6)
 export const GRID_FS = `#version 300 es
 precision highp float;
 in vec2 vUv; uniform vec2 uView; uniform float uSize, uMargin, uTime, uZone, uFade; uniform vec4 uHover; out vec4 outColor;
+const float R = 0.577350269;
 float sdRoundBox(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
+float sdHex(vec2 p, float r) { const vec3 k = vec3(-0.866025404, 0.5, 0.577350269); p = abs(p); p -= 2.0 * min(dot(k.xy, p), 0.0) * k.xy; p -= vec2(clamp(p.x, -k.z * r, k.z * r), r); return length(p) * sign(p.y); }
 void main() {
-  vec2 p = vec2(vUv.x, 1.0 - vUv.y) * uView - uMargin;
-  float w = fwidth(p.x);
-  float box = sdRoundBox(p - uSize * 0.5, vec2(uSize * 0.5 + 0.13), 0.2);
+  vec2 v = vec2(vUv.x, 1.0 - vUv.y) * uView - uMargin;
+  float w = fwidth(v.x);
+  float bw = 2.0 * R + (uSize - 1.0) * 1.5 * R, bh = uSize + (uSize > 1.0 ? 0.5 : 0.0);
+  vec2 o = vec2((uSize - bw) * 0.5, (uSize - bh) * 0.5), p = v - o;
+  float box = sdRoundBox(v - uSize * 0.5, vec2(bw, bh) * 0.5 + 0.13, 0.2);
   float inside = 1.0 - smoothstep(-w, w, box);
   vec3 col = vec3(0.012, 0.02, 0.05) * inside; float a = 0.9 * inside;
-  vec2 cell = floor(p), lp = fract(p) - 0.5;
-  bool on = cell.x >= 0.0 && cell.y >= 0.0 && cell.x < uSize && cell.y < uSize;
-  // 장치를 놓는 화면은 관이 칸을 지나므로 골목을 걷고 가는 구분선만 남긴다 (UI U5.3)
-  float d = sdRoundBox(lp, vec2(uZone > 0.5 ? ${(0.74 / 0.95 / 2).toFixed(4)} : 0.492), uZone > 0.5 ? 0.07 : 0.02);
+  // 가장 가까운 칸 (축 좌표 반올림)
+  vec2 h = p - vec2(R, 0.5);
+  float q = h.x / (1.5 * R), r = -h.x / (3.0 * R) + h.y / (3.0 * R) * 1.7320508;
+  float s = -q - r, rq = floor(q + 0.5), rr = floor(r + 0.5), rs = floor(s + 0.5);
+  float dq = abs(rq - q), dr = abs(rr - r), ds = abs(rs - s);
+  if (dq > dr && dq > ds) rq = -rr - rs; else if (dr > ds) rr = -rq - rs;
+  float cx = rq, odd = mod(cx, 2.0), cy = rr + (cx - odd) * 0.5;
+  vec2 c = vec2(R + cx * 1.5 * R, 0.5 + cy + odd * 0.5), lp = p - c;
+  bool on = cx >= 0.0 && cy >= 0.0 && cx < uSize && cy < uSize;
+  float d = sdHex(lp, uZone > 0.5 ? 0.41 : 0.47);
   float plate = (1.0 - smoothstep(-w, w, d)) * (on ? 1.0 : 0.0);
-  float hot = uHover.z > 0.5 && cell == uHover.xy ? 1.0 : 0.0;
+  float hot = uHover.z > 0.5 && vec2(cx, cy) == uHover.xy ? 1.0 : 0.0;
   col = mix(col, (uZone > 0.5 ? vec3(0.025, 0.04, 0.085) : vec3(0.045, 0.07, 0.15)) + vec3(0.06, 0.12, 0.24) * hot, plate);
-  float rw = uZone > 0.5 ? 0.009 : 0.004;
+  float rw = uZone > 0.5 ? 0.009 : 0.005;
   float rim = (1.0 - smoothstep(rw, rw + w * 1.5, abs(d))) * (on ? 1.0 : 0.0);
-  if (uZone > 0.5) { float per = abs(lp.x) > abs(lp.y) ? lp.y : lp.x; rim *= step(0.5, fract(per * 9.0 + 0.25)); }
+  if (uZone > 0.5) rim *= step(0.5, fract(atan(lp.y, lp.x) * 2.865 + 0.25));
   col += vec3(0.1, 0.17, 0.33) * rim * (uZone > 0.5 ? 1.6 : 1.0) * (0.6 + hot);
   float fw = uZone > 0.5 ? 0.016 : 0.008;
   float fr = 1.0 - smoothstep(fw, fw + w * 1.5, abs(box));

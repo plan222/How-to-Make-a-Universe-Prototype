@@ -8,7 +8,8 @@ export interface Tile {
   surge?: number; kind: 0 | 1 | 2 | 3; phase?: number;
   /** 구역 썸네일의 채움: 1 조금 · 2 절반 · 3 가득 */
   fill?: number;
-  ports?: [number, number, number, number]; blocked?: number; dim?: number; old?: number; alpha?: number;
+  /** 여섯 변 포트 (0 없음 1 입력 2 출력). 평소에는 그리지 않는다 */
+  ports?: number[]; blocked?: number; dim?: number; old?: number; alpha?: number;
 }
 export interface Seg { ax: number; ay: number; bx: number; by: number; color: RGB; start: number; width: number; flow: number; alpha: number; dashed: number }
 export interface Scene {
@@ -19,7 +20,7 @@ export interface Scene {
   zone?: boolean;
   hover: { x: number; y: number } | null;
   tiles: Tile[]; wires: Seg[]; items: Tile[];
-  /** 칸을 차지하는 관 — 장치 밑에 그린다 (PRD 5.4) */
+  /** 선 — 장치 밑, 칸 사이 틈에 그린다 (PRD 5.4) */
   pipes?: Seg[];
 }
 interface Target { tex: WebGLTexture; fbo: WebGLFramebuffer; w: number; h: number }
@@ -115,7 +116,7 @@ export class Renderer {
     const d = new Float32Array(list.length * TILE_F);
     list.forEach((t, i) => d.set([
       t.x, t.y, t.scale, t.icon, ...t.color, t.act, t.selected ?? 0, t.progress ?? 0, t.kind, t.phase ?? 0,
-      ...(t.ports ?? [0, 0, 0, 0]), t.blocked ?? 0, t.dim ?? 0, t.old ?? 0, t.alpha ?? 1, t.surge ?? 0, t.fill ?? 0, 0, 0,
+      ...(t.ports ?? [0, 0, 0, 0]).slice(0, 4), t.blocked ?? 0, t.dim ?? 0, t.old ?? 0, t.alpha ?? 1, t.surge ?? 0, t.fill ?? 0, t.ports?.[4] ?? 0, t.ports?.[5] ?? 0,
     ], i * TILE_F));
     this.gl.useProgram(this.progs.tile);
     this.instances(this.vao.tile, d, list.length);

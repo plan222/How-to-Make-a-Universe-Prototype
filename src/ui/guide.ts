@@ -1,5 +1,5 @@
 // 초반 안내. 지금 할 일 한 줄과 강조할 곳을 정한다 (PRD 10.1). 상태를 바꾸지 않는다.
-import { RESULT, links, midIndex } from '../core/design';
+import { isResult, links, midIndex } from '../core/design';
 import { nucleonCount, type Game } from '../core/game';
 import { levelOf, nextCost, NODE } from '../core/tree';
 import type { Store } from '../app/store';
@@ -37,8 +37,7 @@ export function guide(s: Store): Guide | null {
   const to = (from: number, kind: string) => ls.some((l) => l.from === from && g.main.cells[l.to]?.kind === kind);
   const link = (from: number[], target: number[], name: string, dst: string): Guide => {
     if (s.mode?.kind === 'link') return { text: `${dst}를 누르면 이어진다`.replace('보관함를', '보관함을'), cells: target };
-    if (s.sel.length === 1 && from.includes(s.sel[0])) return { text: '‘출력 연결하기’ 누르기', ui: ['link'] };
-    return { text: `${name}를 우클릭해 메뉴 열기 — ${dst}에 이을 차례`, cells: from };
+    return { text: `${name}에 마우스를 올려 출력 포트를 ${dst} 입력까지 끌기`, cells: [...from, ...target] };
   };
   const gens = cellsOf(g, 'manual_up', 'manual_down');
   if (!has('basic_storage')) {
@@ -73,7 +72,7 @@ function zoneGuide(s: Store): Guide | null {
   if (g.stage !== 2) return null;
   const n = g.main.size, center = midIndex(n) * n + midIndex(n), c = g.main.cells[center];
   if (!g.seen.includes('fill')) return s.view.length ? null : { text: '가운데 구역을 우클릭해 ‘판 전체 복사’ — 빈 구역이 한 번에 찬다', cells: [center] };
-  if (c?.kind === 'zone' && !links(c.design!).some((l) => l.to === RESULT)) {
+  if (c?.kind === 'zone' && !links(c.design!).some((l) => isResult(l.to))) {
     return { text: '새로 생긴 결과구는 아직 비어 있다 — 구역 안에서 결과로 이어 보자', cells: s.view.length ? [] : [center] };
   }
   return null;

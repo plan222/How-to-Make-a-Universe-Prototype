@@ -1,14 +1,13 @@
 // 게임 상태 → 그릴 것. 상태를 바꾸지 않는다.
 import { analyze, type Analysis, type GridResult, type LinkStatus } from '../core/analysis';
 import { BASIC_STORAGE_CAP, isManual, type Res } from '../core/data';
-import { isPipeGrid, pipesOf, sameFlow, sameWire, srcEnd, dstEnd, type WireKey as PipeKey } from '../core/pipe';
-import { RESULT, coverOf, deviceCount, isEmptyZone, limitedDevices, links, outSide, portPoint, portSide, supplyPort, zoneCells, type Design, type Grid } from '../core/design';
+import { deviceCount, isEmptyZone, limitedDevices, links, outSide, portPoint, portSideOf, wireRoute, zoneCells, type Design, type Grid, type Wire } from '../core/design';
+import { flowerR, sideDir, toView, viewCenter } from '../core/hex';
 import { envOf, makeTime, storeTotal, type Game, type Loose } from '../core/game';
 import { RES_COLOR, deviceLook, resIcon, rgb } from '../render/colors';
 import { portsOf } from '../render/icons';
 import type { Seg, Tile } from '../render/renderer';
 
-const DIR = [[0, -1], [1, 0], [0, 1], [-1, 0]];
 export interface Pt { x: number; y: number }
 
 /** 조립기 칸에 낱개로 보이는 수. 나머지는 숫자로 쓴다 */
@@ -59,7 +58,7 @@ export function buildTiles(g: Game, grid: Grid, r: GridResult, main: boolean, ma
     if (d.kind === 'zone') {
       const out = analyze(d.design!, envOf(g)).outRes, look = deviceLook(d, out);
       tiles.push({
-        x: (i % grid.size) + 0.5 + margin, y: Math.floor(i / grid.size) + 0.5 + margin, scale: 1, icon: look.icon, color: rgb(look.color), kind: 3, fill: fillLevel(d.design!, g.stats.device_limit),
+        x: viewCenter(grid.size, i).x + margin, y: viewCenter(grid.size, i).y + margin, scale: 1, icon: look.icon, color: rgb(look.color), kind: 3, fill: fillLevel(d.design!, g.stats.device_limit),
         act: Math.min(1, Math.max(0.5, (s?.act ?? 0) ** 0.5)), selected: sel.has(i) ? 1 : 0, phase: (i * 1.7) % 6.28, ports: portsOf(d),
         blocked: innerBlocked(d.design!, g) || (s && BLOCKED.includes(s.reason)) ? 1 : 0,
       });
@@ -68,10 +67,10 @@ export function buildTiles(g: Game, grid: Grid, r: GridResult, main: boolean, ma
     const look = deviceLook(d, s?.out?.res ?? null);
     const manual = isManual(d.kind);
     const making = rt && rt.making >= 0;
-    // 칸 크기 천체 조립기는 차지한 칸 전체에 걸쳐 크게 그린다
-    const k = d.span ?? 1;
+    // 꽃모양 천체 조립기는 차지한 칸 전체에 걸쳐 크게 그린다
+    const k = flowerR(d.span) * 2 + 1, c = viewCenter(grid.size, i);
     tiles.push({
-      x: (i % grid.size) + k / 2 + margin, y: Math.floor(i / grid.size) + k / 2 + margin, scale: k, icon: look.icon, color: rgb(look.color),
+      x: c.x + margin, y: c.y + margin, scale: k, icon: look.icon, color: rgb(look.color),
       act: manual ? (making ? 1 : 0.25) : Math.min(1, Math.max(s?.reason === 'ok' ? 0.5 : 0, (s?.act ?? 0) ** 0.5)),
       selected: sel.has(i) ? 1 : 0, kind: manual ? 1 : 0, phase: (i * 1.7) % 6.28, ports: portsOf(d),
       progress: making ? Math.min(1, rt.making / makeTime(g, d.kind)) : 0,
@@ -89,7 +88,7 @@ export function buildItems(g: Game, margin: number, hide: { cell: number; index:
   const out: { tile: Tile; res: Res }[] = [], n = g.main.size;
   g.main.cells.forEach((d, i) => {
     if (!d || !isManual(d.kind)) return;
-    const rt = g.rt[i]!, ox = (i % n) + margin, oy = Math.floor(i / n) + margin;
+    const c = viewCenter(n, i), rt = g.rt[i]!, ox = c.x - 0.5 + margin, oy = c.y - 0.5 + margin;
     rt.queue.forEach((res, k) => {
       if (d.kind === 'manual_assembler' && k >= SHOWN) return;
       if (hide && hide.cell === i && hide.index === k) return;
@@ -99,109 +98,79 @@ export function buildItems(g: Game, margin: number, hide: { cell: number; index:
     if (d.kind === 'manual_assembler') stockKinds(rt.stock).forEach(([res], k) => { const p = stockPos(k); out.push({ res, tile: item(res, ox + p.x, oy + p.y, p.s, k) }); });
     if (d.kind === 'manual_assembler') rt.slots.forEach((res, k) => { const p = slotPos(k); out.push({ res, tile: item(res, ox + p.x, oy + p.y, p.s, k) }); });
   });
-  g.loose.forEach((l: Loose, i) => { if (!l.held) out.push({ res: l.res, tile: item(l.res, l.x + margin, l.y + margin, 0.42 * (1 - (1 - Math.min(1, l.age / 0.5)) ** 3), i) }); });
+  g.loose.forEach((l: Loose, i) => { const v = toView(n, l); if (!l.held) out.push({ res: l.res, tile: item(l.res, v.x + margin, v.y + margin, 0.42 * (1 - (1 - Math.min(1, l.age / 0.5)) ** 3), i) }); });
   for (const f of g.flights) {
-    const l = g.last.links.find((x) => x.from === f.from && x.to === f.to && x.port === f.port && (x.out ?? -1) === (f.out ?? -1));
-    const path = l?.path && isPipeGrid(g.main) ? pipePoints(g.main, l, l.path) : l ? route(g.main, l) : [center(g.main, f.from), center(g.main, f.to)];
+    const l = g.last.links.find((x) => x.from === f.from && x.to === f.to && x.port === f.port && (x.out ?? 0) === (f.out ?? 0));
+    const path = l ? route(g.main, l) : [cellCenter(g.main, f.from), cellCenter(g.main, f.to)];
     const p = along(path, Math.min(1, f.t));
     out.push({ res: f.res, tile: item(f.res, p.x + margin, p.y + margin, 0.24) });
   }
   return out;
 }
 
-/** 장치 가운데에서 side 쪽으로 r. k 칸짜리 장치는 테두리가 그만큼 바깥이다 */
-export const sidePoint = (i: number, side: number, size: number, r: number, k = 1): Pt => ({ x: (i % size) + k / 2 + DIR[side][0] * (r + (k - 1) / 2), y: Math.floor(i / size) + k / 2 + DIR[side][1] * (r + (k - 1) / 2) });
-const center = (g: Grid, i: number): Pt => { const k = g.cells[i]?.span ?? 1; return { x: (i % g.size) + k / 2, y: Math.floor(i / g.size) + k / 2 }; };
-const at = (g: Grid, i: number, side: number, r: number) => sidePoint(i, side, g.size, r, g.cells[i]?.span ?? 1);
-/** 테두리 포트 자리 (변의 정가운데)에서 바깥으로 off 만큼. 공급 0 · 1 · 2 = 위 · 아래 · 왼쪽, 결과 = 오른쪽 */
-export function borderPort(size: number, id: number, off = 0): Pt {
-  const q = portPoint(size, id);
-  if (id === RESULT) return { x: q.x + off, y: q.y };
-  const p = supplyPort(id);
-  return p === 0 ? { x: q.x, y: -off } : p === 1 ? { x: q.x, y: size + off } : { x: -off, y: q.y };
+/** 칸 가운데 (화면 좌표) */
+export const cellCenter = (g: Grid, i: number): Pt => viewCenter(g.size, i);
+/** 장치 변 side 쪽으로 가운데에서 r 만큼 (화면 좌표). 큰 장치는 꽃모양 바깥 변까지 */
+export function sidePoint(g: Grid, i: number, side: number, r: number): Pt {
+  const c = cellCenter(g, i), d = sideDir(side), R = flowerR(g.cells[i]?.span);
+  return { x: c.x + d.x * (r + R), y: c.y + d.y * (r + R) };
 }
+/** 테두리 포트 자리 (화면 좌표). off 만큼 바깥으로 */
+export function borderPort(size: number, id: number, off = 0): Pt {
+  const q = toView(size, portPoint(size, id)), d = sideDir(portSideOf(id));
+  return { x: q.x + d.x * off, y: q.y + d.y * off };
+}
+/** 선이 나가는 자리 */
+export const outPoint = (g: Grid, from: number, out?: number): Pt => (from >= 0 ? sidePoint(g, from, outSide(g.cells[from]!, out), 0.5) : borderPort(g.size, from));
 
-/** 선이 나가는 자리. out 은 보관함의 출력 변 */
-export const outPoint = (g: Grid, from: number, out?: number): Pt => (from >= 0 ? at(g, from, outSide(g.cells[from]!, out), 0.45) : borderPort(g.size, from, 0.12));
-
+type WireKey = Pick<Wire, 'from' | 'to' | 'port' | 'out'>;
+const keyOf = (l: WireKey) => `${l.from},${l.to},${l.port},${l.out ?? 0}`;
+export const sameWire = (a: WireKey, b: WireKey) => keyOf(a) === keyOf(b);
 const routes = new WeakMap<Grid, Map<string, Pt[]>>();
-type WireKey = PipeKey;
-const keyOf = (l: WireKey) => `${l.from},${l.to},${l.port},${l.out ?? ''}`;
-/** 칸 사이 골목만 지나는 직각 경로. 판이 바뀌면 판의 선을 한꺼번에 다시 그어 같은 골목을 쓰는 선끼리 비켜 세운다 */
+/** 선이 지나는 길 (화면 좌표): 장치 사이 틈을 따라간다. 같은 틈을 지나는 다른 흐름은 나란히 비켜 선다 (PRD 5.4) */
 export function route(g: Grid, l: WireKey): Pt[] {
   let seen = routes.get(g);
   if (!seen) routes.set(g, (seen = layWires(g)));
   let path = seen.get(keyOf(l));
-  if (!path) seen.set(keyOf(l), (path = findRoute(g, l)));
+  if (!path) seen.set(keyOf(l), (path = viewRoute(g, l as Wire)));
   return path;
 }
-/** 골목 한 줄에 나란히 설 때의 간격. 골목 폭이 칸의 약 0.21 이라 세 줄까지 들어간다 */
-const LANE = 0.045, LANES = [0, 1, -1, 2, -2];
+/** 화면 좌표 길. 맞붙은 장치(두 포트가 한 점)는 틈을 건너는 짧은 토막으로 보인다 */
+function viewRoute(g: Grid, l: Wire): Pt[] {
+  const path = wireRoute(g, l).map((p) => toView(g.size, p));
+  const len = path.slice(1).reduce((s, q, k) => s + Math.hypot(q.x - path[k].x, q.y - path[k].y), 0);
+  if (len > 1e-6 || l.from < 0) return path;
+  const d = sideDir(outSide(g.cells[l.from]!, l.out)), m = path[0];
+  return [{ x: m.x - d.x * 0.1, y: m.y - d.y * 0.1 }, { x: m.x + d.x * 0.1, y: m.y + d.y * 0.1 }];
+}
+/** 틈 한 줄에 나란히 설 때의 간격. 같은 입력으로 모이는 선은 한 줄로 겹친다 */
+const LANE = 0.05, LANES = [0, 1, -1, 2, -2, 3, -3];
 function layWires(g: Grid): Map<string, Pt[]> {
   const out = new Map<string, Pt[]>();
-  // 같은 입력으로 모이는 선은 한 줄로 합쳐도 된다. 다른 선과는 겹치지 않게 비킨다
-  const used = new Map<string, { a: number; b: number; group: string; lane: number }[]>();
-  const same = (p: number, q: number) => Math.abs(p - q) < 1e-6;
+  const used = new Map<string, { group: string; lane: number }[]>();
+  const pk = (p: Pt) => `${Math.round(p.x * 200)},${Math.round(p.y * 200)}`;
   for (const l of links(g)) {
-    const path = findRoute(g, l);
-    out.set(keyOf(l), path);
-    const group = `${l.to},${l.port}`;
-    // 처음과 끝 토막은 포트와 골목을 잇는 짧은 토막이다. 그 사이만 골목을 따라간다
-    for (let i = 1; i < path.length - 2; i++) {
-      const p = path[i], q = path[i + 1], flat = same(p.y, q.y), k = flat ? 'y' : 'x', along = flat ? 'x' : 'y';
-      const line = `${k}${Math.round(p[k] * 2)}`, a = Math.min(p[along], q[along]), b = Math.max(p[along], q[along]);
-      const list = used.get(line) ?? [];
-      const hit = list.filter((u) => u.a < b - 1e-6 && a < u.b - 1e-6);
-      const mine = hit.find((u) => u.group === group);
-      const taken = new Set(hit.filter((u) => u.group !== group).map((u) => u.lane));
-      const lane = mine && !taken.has(mine.lane) ? mine.lane : LANES.findIndex((_, n) => !taken.has(n));
-      list.push({ a, b, group, lane: Math.max(0, lane) }); used.set(line, list);
-      const off = LANES[Math.max(0, lane)] * LANE;
-      p[k] += off; q[k] += off;
-    }
+    const path = viewRoute(g, l), group = `${l.to},${l.port}`;
+    // 토막마다 차선을 정하고 그 수직 방향으로 옮긴다. 꺾이는 점은 앞뒤 토막의 옮김을 평균한다
+    const offs = path.slice(1).map((q, k) => {
+      const p = path[k], key = [pk(p), pk(q)].sort().join('|'), list = used.get(key) ?? [];
+      const mine = list.find((u) => u.group === group);
+      const lane = mine ? mine.lane : LANES.findIndex((_, n) => !list.some((u) => u.lane === n));
+      if (!mine) { list.push({ group, lane: Math.max(0, lane) }); used.set(key, list); }
+      const len = Math.hypot(q.x - p.x, q.y - p.y) || 1, s = LANES[Math.max(0, lane)] * LANE;
+      // 방향과 상관없이 같은 쪽으로 비키게 정렬한 순서로 수직을 잡는다
+      const [a, b] = pk(p) < pk(q) ? [p, q] : [q, p], nx = -(b.y - a.y) / len, ny = (b.x - a.x) / len;
+      return { x: nx * s, y: ny * s };
+    });
+    const moved = path.map((p, k) => {
+      // 양 끝(포트)은 옮기지 않는다
+      if (k === 0 || k === path.length - 1) return { ...p };
+      const a = offs[k - 1], b = offs[k];
+      return { x: p.x + (a.x + b.x) / 2, y: p.y + (a.y + b.y) / 2 };
+    });
+    out.set(keyOf(l), moved);
   }
   return out;
-}
-const STEP = 10, BEND = 12;
-function findRoute(g: Grid, l: WireKey): Pt[] {
-  const leave = l.from >= 0 ? outSide(g.cells[l.from]!, l.out) : [2, 0, 1][supplyPort(l.from)];
-  const side = l.to >= 0 ? portSide(g.cells[l.to]!, l.port) : 3, enter = (side + 2) % 4;
-  const a = l.from >= 0 ? at(g, l.from, leave, 0.5) : borderPort(g.size, l.from);
-  const b = l.to >= 0 ? at(g, l.to, side, 0.5) : borderPort(g.size, RESULT);
-  // 반 칸 간격의 점 위에서 가장 싼 길을 찾는다. 짝수 줄이 칸 사이 골목이고, 홀수 줄(칸 가운데)로는 다니지 않는다
-  const n = g.size * 2 + 1, id = (p: Pt) => Math.round(p.y * 2) * n + Math.round(p.x * 2), goal = id(b);
-  // 큰 장치(칸 크기 천체 조립기) 밑의 골목으로는 다니지 않는다
-  const inside = new Uint8Array(n * n);
-  if (coverOf(g).size) g.cells.forEach((c, i) => {
-    const k = c?.span ?? 1;
-    if (k < 2) return;
-    const x0 = (i % g.size) * 2, y0 = Math.floor(i / g.size) * 2;
-    for (let y = y0 + 1; y < y0 + k * 2; y++) for (let x = x0 + 1; x < x0 + k * 2; x++) inside[y * n + x] = 1;
-  });
-  const cost = new Float64Array(n * n * 4).fill(Infinity), prev = new Int32Array(n * n * 4).fill(-1);
-  const buckets: number[][] = [];
-  const reach = (s: number, c: number, from: number) => { if (c < cost[s]) { cost[s] = c; prev[s] = from; (buckets[c] ??= []).push(s); } };
-  reach(id(a) * 4 + leave, 0, -1);
-  let end = -1;
-  for (let c = 0; c < buckets.length && end < 0; c++) for (const s of buckets[c] ?? []) {
-    if (cost[s] !== c) continue;
-    const p = s >> 2, dir = s & 3, x = p % n, y = (p - x) / n;
-    if (p === goal && dir === enter) { end = s; break; }
-    for (const turn of [1, 3]) reach(p * 4 + ((dir + turn) % 4), c + BEND, s);
-    const nx = x + DIR[dir][0], ny = y + DIR[dir][1];
-    if (nx < 0 || ny < 0 || nx >= n || ny >= n || (dir % 2 ? y : x) % 2 === 1 || inside[ny * n + nx]) continue;
-    reach((ny * n + nx) * 4 + dir, c + STEP, s);
-  }
-  const mid: Pt[] = [];
-  for (let s = end; s >= 0; s = prev[s]) { const p = s >> 2; mid.unshift({ x: (p % n) / 2, y: Math.floor(p / n) / 2 }); }
-  const same = (p: number, q: number) => Math.abs(p - q) < 1e-6;
-  // 꺾을 때 같은 점이 거듭 나온다. 겹친 점을 빼고 꺾이는 점만 남긴다
-  const all = [outPoint(g, l.from, l.out), ...mid, l.to >= 0 ? at(g, l.to, side, 0.4) : borderPort(g.size, RESULT, 0.12)]
-    .filter((p, i, list) => !i || !same(p.x, list[i - 1].x) || !same(p.y, list[i - 1].y));
-  return all.filter((p, i) => {
-    const q = all[i - 1], r = all[i + 1];
-    return !q || !r || !((same(q.x, p.x) && same(p.x, r.x)) || (same(q.y, p.y) && same(p.y, r.y)));
-  }).map((p) => ({ ...p }));
 }
 export function along(path: Pt[], t: number): Pt {
   const len = path.slice(1).map((p, i) => Math.hypot(p.x - path[i].x, p.y - path[i].y));
@@ -222,87 +191,22 @@ export function segments(path: Pt[], color: string, margin: number, o: { width?:
 }
 export const BAD_COLOR = '#ff4455';
 
-// ── 관 (장치를 놓는 화면, PRD 5.4) ─────────────────────
-const D4 = [[0, -1], [1, 0], [0, 1], [-1, 0]];
-/** 관이 지나는 점: 출력 장치 테두리 → 칸 가운데들 → 입력 장치 테두리. 꺾이는 점만 남긴다 */
-export function pipePoints(g: Grid, w: WireKey, path: readonly number[]): Pt[] {
-  const a = srcEnd(g, w), b = dstEnd(g, w), n = g.size;
-  if (!a || !b) return [];
-  const c = (i: number): Pt => ({ x: (i % n) + 0.5, y: Math.floor(i / n) + 0.5 });
-  let pts: Pt[];
-  if (!path.length) {
-    // 맞붙은 장치: 두 테두리 사이 짧은 토막
-    const [bx, by] = a.body.find((_, i) => b.body.some(([x, y]) => x === a.front[i][0] && y === a.front[i][1])) ?? a.body[0];
-    const p = { x: bx + 0.5 + D4[a.dir][0] * 0.38, y: by + 0.5 + D4[a.dir][1] * 0.38 };
-    pts = [p, { x: p.x + D4[a.dir][0] * 0.24, y: p.y + D4[a.dir][1] * 0.24 }];
-  } else {
-    const s = c(path[0]), e = c(path[path.length - 1]);
-    pts = [{ x: s.x - D4[a.dir][0] * 0.62, y: s.y - D4[a.dir][1] * 0.62 }, ...path.map(c), { x: e.x + D4[b.dir][0] * 0.62, y: e.y + D4[b.dir][1] * 0.62 }];
-  }
-  const same = (p: number, q: number) => Math.abs(p - q) < 1e-6;
-  return pts.filter((p, i) => { const q = pts[i - 1], r = pts[i + 1]; return !q || !r || !((same(q.x, p.x) && same(p.x, r.x)) || (same(q.y, p.y) && same(p.y, r.y))); });
+/** 끌고 있는 선 미리보기 */
+export function ghostWire(pts: Pt[], ok: boolean, margin: number): Seg[] {
+  return [...segments(pts, '#04070f', margin, { width: 0.05, alpha: 0.6 }), ...segments(pts, ok ? '#e8f2ff' : BAD_COLOR, margin, { width: 0.032, alpha: 0.85, flow: 1, dashed: ok ? 0 : 1 })];
 }
-/** 관을 그린다. 바닥 띠 → 어두운 테두리 → 자원 색 관(흐르면 점이 흐른다) 순서. 교차 칸은 나중에 놓은 관이 위로 지난다.
- *  길이 없는 선은 두 포트 사이 빨간 점선. hot 은 마우스를 올린 관 (출발부터 도착까지 밝힌다) */
-export function buildPipes(grid: Grid, ls: LinkStatus[], margin: number, hot: WireKey | null): Seg[] {
-  const floor: Seg[] = [], rim: Seg[] = [], body: Seg[] = [], top: Seg[] = [], bad: Seg[] = [];
-  const ok = pipesOf(grid).ok, n = grid.size;
-  const draw = (pts: Pt[], color: string, flow: boolean, dashed: boolean, lit: boolean, into = { rim, body }) => {
-    into.rim.push(...segments(pts, '#04070f', margin, { width: 0.19 }));
-    if (lit) into.body.push(...segments(pts, '#ffffff', margin, { width: 0.21, alpha: 0.35 }));
-    into.body.push(...segments(pts, color, margin, { width: 0.15, flow: flow ? 1 : 0, dashed: dashed ? 1 : 0 }));
-  };
-  for (const w of grid.wires) {
-    const l = ls.find((x) => sameWire(x, w)), lit = !!hot && sameWire(hot, w);
-    if (!ok.has(w) || !w.path) {
-      // 길이 없다: 두 끝을 빨간 점선으로 (흐르지 않는다)
-      const a = srcEnd(grid, w), b = dstEnd(grid, w);
-      if (!a || !b) continue;
-      const p = a.front[0], q = b.front[0];
-      bad.push(...segments([{ x: p[0] + 0.5 - D4[a.dir][0] * 0.4, y: p[1] + 0.5 - D4[a.dir][1] * 0.4 }, { x: q[0] + 0.5 + D4[b.dir][0] * 0.4, y: q[1] + 0.5 + D4[b.dir][1] * 0.4 }], BAD_COLOR, margin, { width: lit ? 0.05 : 0.03, dashed: 1 }));
-      continue;
-    }
-    const pts = pipePoints(grid, w, w.path), color = l?.bad ? BAD_COLOR : l?.res ? RES_COLOR[l.res] : '#8fb4e8';
-    floor.push(...segments(pts, '#4a72c8', margin, { width: 0.4, alpha: 0.09 }));
-    draw(pts, color, (l?.flow ?? 0) > 0, !!l?.bad, lit);
-  }
-  // 교차 칸: 마지막에 지나간 다른 흐름의 관을 그 칸만 한 번 더 그린다
-  for (const [cell, uses] of pipesOf(grid).at) {
-    if (uses.every((u) => sameFlow(u.w, uses[0].w))) continue;
-    const u = uses[uses.length - 1], l = ls.find((x) => sameWire(x, u.w)), d = D4[u.inD], x = (cell % n) + 0.5, y = Math.floor(cell / n) + 0.5;
-    draw([{ x: x - d[0] * 0.5, y: y - d[1] * 0.5 }, { x: x + d[0] * 0.5, y: y + d[1] * 0.5 }], l?.bad ? BAD_COLOR : l?.res ? RES_COLOR[l.res] : '#8fb4e8', (l?.flow ?? 0) > 0, !!l?.bad, !!hot && sameWire(hot, u.w), { rim: top, body: top });
-  }
-  return [...floor, ...rim, ...body, ...top, ...bad];
-}
-/** 미리보기: 반투명 관. 길이 없으면 빨갛다 */
-export function ghostPipe(grid: Grid, w: WireKey, path: readonly number[] | null, margin: number, to: Pt | null): Seg[] {
-  if (!path) return to ? segments([outPoint(grid, w.from, w.out), to], BAD_COLOR, margin, { width: 0.04, dashed: 1 }) : [];
-  const pts = pipePoints(grid, w, path);
-  return [...segments(pts, '#04070f', margin, { width: 0.19, alpha: 0.5 }), ...segments(pts, '#e8f2ff', margin, { width: 0.15, alpha: 0.55, flow: 1 })];
-}
-/** 손으로 그리는 중인 칸들 (아직 끝나지 않은 관) */
-export function ghostCells(grid: Grid, w: WireKey, cells: readonly number[], margin: number, tip: Pt): Seg[] {
-  const a = srcEnd(grid, w), n = grid.size;
-  if (!a) return [];
-  const c = (i: number): Pt => ({ x: (i % n) + 0.5, y: Math.floor(i / n) + 0.5 });
-  const start = cells.length ? c(cells[0]) : tip;
-  const pts = [{ x: start.x - D4[a.dir][0] * 0.62, y: start.y - D4[a.dir][1] * 0.62 }, ...cells.map(c)];
-  if (!cells.length) pts.push(tip);
-  return [...segments(pts, '#04070f', margin, { width: 0.19, alpha: 0.5 }), ...segments(pts, '#e8f2ff', margin, { width: 0.15, alpha: 0.7, flow: 1 })];
-}
-export function buildWires(grid: Grid, ls: LinkStatus[], margin: number, all: boolean, focus: Set<number>): Seg[] {
-  const out: Seg[] = [];
+/** 선은 늘 보인다: 어두운 테두리 + 자원 색 + 흐르는 점. focus 가 있으면 거기 닿은 선만 또렷하게. hot 은 마우스를 올린 선 */
+export function buildWires(grid: Grid, ls: LinkStatus[], margin: number, focus: Set<number>, hot: WireKey | null = null): Seg[] {
+  const under: Seg[] = [], out: Seg[] = [];
   for (const l of ls) {
-    const near = focus.has(l.from) || focus.has(l.to);
+    const near = focus.has(l.from) || focus.has(l.to), lit = !!hot && sameWire(hot, l);
     const color = l.bad ? BAD_COLOR : l.res ? RES_COLOR[l.res] : '#8fb4e8';
-    if (all || near) {
-      // 구역 사이 길도 관과 같은 모양: 어두운 테두리 + 자원 색 + 흐르는 점 (PRD 5.4)
-      const path = route(grid, l), alpha = focus.size && !near ? 0.35 : 1;
-      out.push(...segments(path, '#04070f', margin, { width: 0.05, alpha }));
-      out.push(...segments(path, color, margin, { width: 0.034, flow: l.flow > 0 ? 1 : 0, alpha, dashed: l.bad ? 1 : 0 }));
-    }
+    const path = route(grid, l), alpha = focus.size && !near && !lit ? 0.45 : 1;
+    if (lit) under.push(...segments(path, '#ffffff', margin, { width: 0.07, alpha: 0.4 }));
+    under.push(...segments(path, '#04070f', margin, { width: 0.05, alpha }));
+    out.push(...segments(path, color, margin, { width: 0.032, flow: l.flow > 0 ? 1 : 0, alpha, dashed: l.bad ? 1 : 0 }));
   }
-  return out;
+  return [...under, ...out];
 }
-export const ghostTile = (x: number, y: number, look: { icon: number; color: string }, ports: [number, number, number, number], manual: boolean, ok: boolean): Tile =>
+export const ghostTile = (x: number, y: number, look: { icon: number; color: string }, ports: number[], manual: boolean, ok: boolean): Tile =>
   ({ x, y, scale: 1, icon: look.icon, color: rgb(look.color), act: 0.4, kind: manual ? 1 : 0, ports, alpha: 0.6, blocked: ok ? 0 : 1 });

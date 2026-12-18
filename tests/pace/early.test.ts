@@ -3,6 +3,7 @@
 import { expect, it } from 'vitest';
 import { PRICE, isManual, isManualGen, type BasicKind } from '../../src/core/data';
 import type { Device } from '../../src/core/design';
+import { center } from '../../src/core/hex';
 import * as E from '../../src/core/edit';
 import {
   START_CELL, acceptsItem, boost, buyNode, dropLoose, emptyStore, have, income, newGame, refresh, startMaking, storeTotal, tick, type Game,
@@ -29,12 +30,12 @@ export function earlyPace(o: EarlyOpt) {
   const g: Game = newGame();
   const log: { t: number; what: string; energy: number; income: number }[] = [];
   const optional = ['quark_queue', 'click_boost', 'quark_queue_v2', 'quark_production_v1', ...(o.autoClick ? ['auto_click'] : [])];
-  // 관이 지나갈 칸을 두고 한 칸씩 띄워 홀수 칸에만 놓는다 (네 변 앞 칸이 비어 있다)
+  // 선은 칸을 차지하지 않는다. 판 가운데에서 가까운 빈 칸부터
   const frees = () => {
-    const c: number[] = [], N = g.main.size, m = N / 2, odd = (v: number) => v % 2 === 1 && v < N - 1;
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (odd(x) && odd(y) && E.roomFor(g.main, y * N + x, { kind: 'gen_up', rot: 0 })) c.push(y * N + x);
-    c.sort((a, b) => Math.hypot((a % N) - m, Math.floor(a / N) - m + 0.5) - Math.hypot((b % N) - m, Math.floor(b / N) - m + 0.5));
-    return c;
+    const c: number[] = [], N = g.main.size, m = center(N, START_CELL);
+    for (let i = 0; i < N * N; i++) if (E.roomFor(g.main, i, { kind: 'gen_up', rot: 0 })) c.push(i);
+    const d = (i: number) => { const q = center(N, i); return Math.hypot(q.x - m.x, q.y - m.y); };
+    return c.sort((a, b) => d(a) - d(b));
   };
   const free = () => frees()[0];
   const put = (kind: BasicKind, extra: Partial<Device> = {}) => {
@@ -90,7 +91,7 @@ export function earlyPace(o: EarlyOpt) {
     dragT += dt;
     if (g.loose.length && dragT >= 1 / o.drag) {
       const l = g.loose.find((x) => acceptsItem(g, asm0, x.res));
-      if (l) { dropLoose(g, l, (asm0 % g.main.size) + 0.5, Math.floor(asm0 / g.main.size) + 0.5); dragT = 0; }
+      if (l) { const c = center(g.main.size, asm0); dropLoose(g, l, c.x, c.y); dragT = 0; }
     }
     const req = REQUIRED.find((id) => !g.levels[id]);
     if (req && requirementsMet(g.levels, NODE[req])) buy(req);

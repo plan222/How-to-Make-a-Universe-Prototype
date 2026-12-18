@@ -11,8 +11,9 @@ export function computeLayout(size: number, ports: boolean, w = innerWidth, h = 
   const aw = w - LEFT - 16, ah = h - TOP - BOTTOM - 8 - (ports ? ZONE_BAR : 0);
   // 판 테두리가 칸 둘레 0.13 칸 밖에 그려지므로 칸이 크면 여백도 그만큼 는다
   const m = Math.max(ports ? PORT_PX : MARGIN_PX, Math.round((0.24 * Math.min(aw, ah)) / (size + 0.5)));
-  const cell = Math.max(24, Math.floor((Math.min(aw, ah) - m * 2) / size)), span = cell * size + m * 2;
-  return { w, h, size, cell, margin: m / cell, span, x: LEFT + Math.max(0, (aw - span) / 2), y: TOP + Math.max(0, (ah - span) / 2) };
+  // 육각 판은 세로가 반 칸 더 길다 (n + 0.5). 위아래로 넘치는 반 칸씩을 여백에 더한다
+  const cell = Math.max(24, Math.floor((Math.min(aw, ah) - m * 2) / (size + 0.5))), span = cell * (size + 0.5) + m * 2;
+  return { w, h, size, cell, margin: (m + cell * 0.25) / cell, span, x: LEFT + Math.max(0, (aw - span) / 2), y: TOP + Math.max(0, (ah - span) / 2) };
 }
 export function useLayout(size: number, ports: boolean): Layout {
   const [win, set] = useState(() => ({ w: innerWidth, h: innerHeight }));

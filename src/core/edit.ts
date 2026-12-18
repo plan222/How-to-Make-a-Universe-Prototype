@@ -2,13 +2,13 @@
 import { GEN_RES, RECIPES, RES_NAME, START_LIMIT, isLimited, isManual, type BasicKind, type Res } from './data';
 import { mainProduct, outResAt } from './analysis';
 import {
-  RESULT, anchorOf, coverOf, emptyDesign, emptyZone, hasCel, hasOutput, hasStorage, inPorts, intern, ioOf, isEmptyZone, isFreeCell, isStore, links, outSide, outSides, portPoint, portSide, price, stripCel, supplyId, supplyPort,
+  anchorOf, isResult, outPorts, resultId, sidePt, coverOf, emptyDesign, emptyZone, hasCel, hasOutput, hasStorage, inPorts, intern, ioOf, isEmptyZone, isFreeCell, isStore, links, outSide, portPoint, portSide, price, stripCel, supplyId, supplyPort,
   type Design, type Device, type Grid, type Io, type Wire,
 } from './design';
 import { CEL_COUNT, celNeed, celSpan, celViewTier } from './celestial';
 import { canRecipe, celBlocked, envOf, findCel, newRuntime, refresh, repackSlots, storeBlocked, type Game } from './game';
 import { canDemolish, kindUnlocked } from './tree';
-import { isPipeGrid, pipesOf, routePipe, sameWire } from './pipe';
+import { center, cubeAdd, cubeSub, flower, flowerR, fromCube, toCube } from './hex';
 
 /** 보고 있는 곳. path 는 가장 높은 단의 판부터 고른 구역 칸들이다. 비면 판 전체 (PRD 6.4) */
 export interface Place { path: number[] }
@@ -88,11 +88,10 @@ export const limitLeft = (g: Game, p: Place) => deviceLimit(g, p) - limitedCount
 
 /** 칸 i 에 놓으면 차지하는 칸들. 판을 벗어나면 null */
 export function footprint(grid: Grid, i: number, d: Device): number[] | null {
-  const k = d.span ?? 1, n = grid.size, x = i % n, y = Math.floor(i / n);
-  if (x + k > n || y + k > n) return null;
-  const out: number[] = [];
-  for (let b = 0; b < k; b++) for (let a = 0; a < k; a++) out.push((y + b) * n + x + a);
-  return out;
+  if (i < 0 || i >= grid.size * grid.size) return null;
+  // 큰 천체 조립기는 i 를 가운데로 한 꽃모양 (PRD 11.4)
+  const R = flowerR(d.span);
+  return R ? flower(grid.size, i, R) : [i];
 }
 /** 칸 i 에 d 를 놓을 자리가 비었는가. 구역 크기 천체 조립기는 빈 구역 칸에도 놓는다 */
 export function roomFor(grid: Grid, i: number, d: Device): boolean {
@@ -157,29 +156,29 @@ export function remove(g: Game, p: Place, list: number[], force = false): Fail |
 
 /** 장치를 빈 칸으로 옮긴다. 값이 들지 않고, 이어진 선과 안에 든 것도 따라간다 */
 export const move = (g: Game, p: Place, from: number, to: number): Fail | null => {
-  const n = gridAt(g, p).size;
   from = anchorOf(gridAt(g, p), from);
-  return moveMany(g, p, [from], (to % n) - (from % n), Math.floor(to / n) - Math.floor(from / n));
+  return moveMany(g, p, [from], from, to);
 };
-/** 여럿을 같은 간격만큼 한꺼번에 옮긴다. 판 밖으로 나가거나 남의 칸에 겹치면 하나도 옮기지 않는다. 구역은 옮기지 않는다 */
-export function moveMany(g: Game, p: Place, list: number[], dx: number, dy: number): Fail | null {
+/** 여럿을 한꺼번에 옮긴다: from 칸이 to 칸으로 가는 만큼 모두 같이 (육각 세 축 좌표로 더해 모양이 그대로다).
+ *  판 밖으로 나가거나 남의 칸에 겹치면 하나도 옮기지 않는다. 구역은 옮기지 않는다 */
+export { sidePt };
+export function moveMany(g: Game, p: Place, list: number[], from: number, to: number): Fail | null {
   const grid = gridAt(g, p), n = grid.size;
   if (!isCellLevel(g, p)) return 'tier';
   const sel = [...new Set(list.map((i) => anchorOf(grid, i)))].filter((i) => grid.cells[i]);
-  if (!sel.length || (!dx && !dy)) return null;
+  const delta = cubeSub(toCube(n, to), toCube(n, from));
+  if (!sel.length || (!delta.q && !delta.r)) return null;
   const map = new Map<number, number>();
   for (const i of sel) {
-    const x = (i % n) + dx, y = Math.floor(i / n) + dy;
-    if (x < 0 || y < 0 || x >= n || y >= n) return 'occupied';
-    map.set(i, y * n + x);
+    const k = fromCube(n, cubeAdd(toCube(n, i), delta));
+    if (k < 0) return 'occupied';
+    map.set(i, k);
   }
-  // 옮기는 장치들이 비우는 칸과 그 장치들에 이어진 관은 다시 써도 된다. 큰 장치는 차지하는 칸 모두를 본다
+  // 옮기는 장치들이 비우는 칸은 다시 써도 된다. 큰 장치는 차지하는 칸 모두를 본다
   const leaving = new Set(sel.flatMap((i) => footprint(grid, i, grid.cells[i]!) ?? [i]));
-  const touched = (w: Wire) => sel.includes(w.from) || sel.includes(w.to);
-  const bare = { ...grid, wires: grid.wires.map((w) => (touched(w) ? { ...w, path: undefined } : w)) };
   for (const i of sel) {
     const at = footprint(grid, map.get(i)!, grid.cells[i]!);
-    if (!at || at.some((c) => !leaving.has(c) && !isFreeCell(bare, c))) return 'occupied';
+    if (!at || at.some((c) => !leaving.has(c) && !isFreeCell(grid, c))) return 'occupied';
   }
   const at = (i: number) => map.get(i) ?? i;
   const cells = grid.cells.slice();
@@ -191,27 +190,8 @@ export function moveMany(g: Game, p: Place, list: number[], dx: number, dy: numb
     sel.forEach((i, k) => { g.rt[at(i)] = rt[k]; });
     g.flights = g.flights.map((f) => ({ ...f, from: at(f.from), to: at(f.to) }));
   }
-  // 이어진 관은 함께 옮겨 보고, 안 되면 자동 경로로 다시 그린다. 길이 없으면 막힌 관으로 남는다 (PRD 5.4)
-  const shift = (c: number) => c + dx + dy * n;
-  const moved = grid.wires.map((w) => (!touched(w) ? w : {
-    ...w, from: at(w.from), to: at(w.to),
-    path: w.path && sel.includes(w.from) && sel.includes(w.to) && w.path.every((c) => { const x = (c % n) + dx, y = Math.floor(c / n) + dy; return x >= 0 && y >= 0 && x < n && y < n; }) ? w.path.map(shift) : undefined,
-  }));
-  put(g, p, repipe({ ...grid, cells, wires: moved }, grid.wires.map(touched)));
+  put(g, p, { ...grid, cells, wires: grid.wires.map((w) => ({ ...w, from: at(w.from), to: at(w.to) })) });
   return null;
-}
-/** 고른 선들의 관을 다시 깐다. 지금 경로가 흐르면 그대로 두고, 아니면 자동 경로. 길이 없으면 경로 없이 둔다 */
-function repipe<T extends Grid>(grid: T, which: boolean[]): T {
-  if (!isPipeGrid(grid)) return grid;
-  let cur = grid;
-  which.forEach((on, k) => {
-    if (!on) return;
-    const w = cur.wires[k];
-    if (w.path && pipesOf(cur).ok.has(w)) return;
-    const path = routePipe({ ...cur, wires: cur.wires.filter((_, j) => j !== k && (!which[j] || j < k)) }, w) ?? undefined;
-    const wires = cur.wires.slice(); wires[k] = { ...w, path }; cur = { ...cur, wires };
-  });
-  return cur;
 }
 
 /** 회전 · 조합법 · 꺼낼 자원 · 구역 이름 변경. 값이 들지 않는다 */
@@ -233,23 +213,16 @@ export function setHandPick(g: Game, p: Place, i: number, pick: Res | null) {
   put(g, p, { ...grid, cells });
   if (isMain(p)) repackSlots(g, i);
 }
-/** 구역 · 천체 조립기는 돌지 않는다 (PRD 6.2). 보관함은 네 변 포트가 함께 돌고, 이어진 선도 따라간다 */
+/** 구역 · 천체 조립기는 돌지 않는다 (PRD 6.2). 60도씩. 보관함은 여섯 변 포트가 함께 돌고, 이어진 선도 따라간다 */
 export const rotate = (g: Game, p: Place, list: number[]) => {
   for (const i of list) {
     const grid = gridAt(g, p), d = grid.cells[i];
     if (!d || d.kind === 'zone' || d.kind === 'celestial') continue;
-    const touched = grid.wires.map((w) => w.from === i || w.to === i);
-    const loose = (w: Wire, k: number) => (touched[k] ? { ...w, path: undefined } : w);
-    if (!isStore(d)) {
-      const cells = grid.cells.slice();
-      cells[i] = { ...d, rot: (d.rot + 1) % 4 };
-      put(g, p, repipe({ ...grid, cells, wires: grid.wires.map(loose) }, touched));
-      continue;
-    }
-    const turn = <T,>(a: readonly T[]) => [a[3], a[0], a[1], a[2]];
+    if (!isStore(d)) { modify(g, p, i, { rot: (d.rot + 1) % 6 }); continue; }
+    const turn = <T,>(a: readonly T[]) => [a[5], a[0], a[1], a[2], a[3], a[4]];
     const cells = grid.cells.slice();
     cells[i] = { ...d, io: turn(ioOf(d)), outs: d.outs ? turn(d.outs) : undefined };
-    put(g, p, repipe({ ...grid, cells, wires: grid.wires.map((w, k) => loose({ ...w, port: w.to === i ? (w.port + 1) % 4 : w.port, out: w.from === i && w.out !== undefined ? (w.out + 1) % 4 : w.out }, k)) }, touched));
+    put(g, p, { ...grid, cells, wires: grid.wires.map((w) => ({ ...w, port: w.to === i ? (w.port + 1) % 6 : w.port, out: w.from === i && w.out !== undefined ? (w.out + 1) % 6 : w.out })) });
   }
 };
 /** 보관함 한 변의 포트를 입력 · 출력 · 없음으로. 선이 이어진 포트는 바꾸지 않는다 (PRD 5.7) */
@@ -260,8 +233,8 @@ export function setIo(g: Game, p: Place, i: number, side: number, io: Io, res: R
   const cur = ioOf(d)[side];
   if (used && cur !== io) return '선을 끊어야 바꾼다';
   const next = ioOf(d).slice(); next[side] = io;
-  if (io === 'in' && next.filter((x) => x === 'in').length > 4) return null;
-  const outs = (d.outs ?? [null, null, null, null]).slice(); outs[side] = io === 'out' ? res : null;
+  if (io === 'in' && next.filter((x) => x === 'in').length > 5) return null;
+  const outs = (d.outs ?? [null, null, null, null, null, null]).slice(); outs[side] = io === 'out' ? res : null;
   const cells = grid.cells.slice();
   cells[i] = { ...d, io: next, outs: outs.some((x) => x) ? outs : undefined };
   put(g, p, { ...grid, cells });
@@ -277,14 +250,20 @@ export function setSupply(g: Game, p: Place, port: number, res: Res | null) {
 }
 
 // ── 선 ────────────────────────────────────────────
-const DIR = [[0, -1], [1, 0], [0, 1], [-1, 0]];
-/** 출력에서 입력 포트까지 가로 · 세로로 잰 거리 */
-function reach(grid: Grid, from: number, to: number, port: number): number {
-  const edge = (i: number, side: number) => [(i % grid.size) + DIR[side][0] / 2, Math.floor(i / grid.size) + DIR[side][1] / 2];
-  const s = portPoint(grid.size, from);
-  const a = from >= 0 ? edge(from, outSide(grid.cells[from]!)) : [s.x - 0.5, s.y - 0.5];
-  const b = edge(to, portSide(grid.cells[to]!, port));
-  return Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]);
+/** 출력 포트에서 입력 포트까지의 곧은 거리 */
+function reach(grid: Grid, from: number, to: number, port: number, out?: number): number {
+  const a = from >= 0 ? sidePt(grid, from, outSide(grid.cells[from]!, out)) : portPoint(grid.size, from);
+  const b = to >= 0 ? sidePt(grid, to, portSide(grid.cells[to]!, port)) : portPoint(grid.size, to);
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+/** 받는 쪽을 바라보는 출력 포트 (보관함은 출력 변) */
+export function bestOut(grid: Grid, from: number, to: number): number | undefined {
+  const d = from >= 0 ? grid.cells[from] : null;
+  if (!d) return undefined;
+  const ports = outPorts(d);
+  if (!ports.length) return undefined;
+  const t = to >= 0 ? center(grid.size, to) : portPoint(grid.size, to);
+  return ports.slice().sort((a, b) => { const p = sidePt(grid, from, outSide(d, a)), q = sidePt(grid, from, outSide(d, b)); return Math.hypot(p.x - t.x, p.y - t.y) - Math.hypot(q.x - t.x, q.y - t.y); })[0];
 }
 /** from 에서 to 로 이을 포트를 고른다. 이을 수 없으면 이유를 돌려준다 */
 export function pickPort(g: Game, grid: Grid, from: number, to: number, prefer = -1): { port: number } | { error: string } {
@@ -301,9 +280,9 @@ export function pickPort(g: Game, grid: Grid, from: number, to: number, prefer =
   const handMade = !!src && isManual(src.kind);
   const resOf = (f: number) => (f >= 0 && grid.cells[f] && GEN_RES[grid.cells[f]!.kind]) || outResAt(grid, f, env);
   const res = resOf(from);
-  if (to === RESULT) {
-    const other = all.filter((l) => l.to === RESULT).map((l) => resOf(l.from)).find((r) => r);
-    return other && res && other !== res ? { error: `결과에는 한 종류만 나간다 (${RES_NAME[other]})` } : { port: 0 };
+  if (isResult(to)) {
+    const other = all.filter((l) => l.to === to).map((l) => resOf(l.from)).find((r) => r);
+    return other && res && other !== res ? { error: `결과구 하나에는 한 종류만 나간다 (${RES_NAME[other]})` } : { port: 0 };
   }
   const dst = grid.cells[to];
   const ports = dst ? inPorts(dst) : [];
@@ -323,56 +302,25 @@ export function pickPort(g: Game, grid: Grid, from: number, to: number, prefer =
   const free = ok.filter((q) => !all.some((l) => l.to === to && l.port === q)).sort((a, b) => reach(grid, from, to, a) - reach(grid, from, to, b));
   return { port: ok.find((q) => res && feeds(q).includes(res)) ?? free[0] ?? ok[0] };
 }
-/** 이을 선 (아직 판에 넣지 않는다). out: 보관함에서 나갈 변. 없으면 아직 선이 없는 출력 변부터 */
+/** 이을 선 (아직 판에 넣지 않는다). out: 선이 나갈 출력 포트(보관함은 변). 없으면 받는 쪽을 바라보는 것 */
 export function planWire(g: Game, p: Place, from: number, to: number, prefer = -1, out?: number): Wire | string {
   const grid = gridAt(g, p);
   const r = pickPort(g, grid, from, to, prefer);
   if ('error' in r) return r.error;
   const src = from >= 0 ? grid.cells[from] : null;
-  let side: number | undefined;
-  if (src && isStore(src)) {
-    const sides = outSides(src), used = links(grid).filter((l) => l.from === from).map((l) => l.out);
-    side = out !== undefined && sides.includes(out as never) ? out : sides.find((k) => !used.includes(k)) ?? sides[0];
-  }
-  return { from, to, port: r.port, ...(side !== undefined ? { out: side } : {}) };
+  const ports = src ? outPorts(src) : [];
+  const o = out !== undefined && ports.includes(out) ? out : bestOut(grid, from, to);
+  return { from, to, port: r.port, ...(o !== undefined && o !== 0 ? { out: o } : src && isStore(src) && o !== undefined ? { out: o } : {}) };
 }
-/** 보관함에서 새 선이 나갈 변: 아직 선이 없는 출력 변부터. 보관함이 아니면 undefined */
-export function planOut(g: Game, p: Place, from: number): number | undefined {
-  const grid = gridAt(g, p), src = from >= 0 ? grid.cells[from] : null;
-  if (!src || !isStore(src)) return undefined;
-  const sides = outSides(src), used = links(grid).filter((l) => l.from === from).map((l) => l.out);
-  return sides.find((k) => !used.includes(k)) ?? sides[0];
-}
-export const NO_PATH = '길이 없다';
-/** 잇는다. 장치를 놓는 화면에서는 관을 깐다: 누르면 자동 경로, 손으로 그린 앞부분(prefix)이 있으면 그 끝에서 이어 그린다 (PRD 5.4) */
-export function connect(g: Game, p: Place, from: number, to: number, prefer = -1, out?: number, prefix?: readonly number[]): string | null {
+/** 잇는다. 선은 칸을 차지하지 않고 장치 사이 틈을 따라간다 (PRD 5.4) */
+export function connect(g: Game, p: Place, from: number, to: number, prefer = -1, out?: number): string | null {
   const grid = gridAt(g, p);
   const w = planWire(g, p, from, to, prefer, out);
   if (typeof w === 'string') return w;
-  let path: number[] | undefined;
-  if (isPipeGrid(grid)) {
-    const r = routePipe(grid, w, { prefix });
-    if (!r) return NO_PATH;
-    path = r;
-  }
-  put(g, p, { ...grid, wires: [...grid.wires, { ...w, ...(path ? { path } : {}) }] });
+  put(g, p, { ...grid, wires: [...grid.wires, w] });
   return null;
 }
-/** 이은 관을 칸 via 를 지나게 다시 그린다 (관 고치기) */
-export function reroute(g: Game, p: Place, w: Wire, via: number): string | null {
-  const grid = gridAt(g, p), k = grid.wires.findIndex((x) => sameWire(x, w));
-  if (k < 0 || !isPipeGrid(grid)) return null;
-  const path = routePipe(grid, w, { via });
-  if (!path) return NO_PATH;
-  const wires = grid.wires.slice(); wires[k] = { ...grid.wires[k], path };
-  put(g, p, { ...grid, wires });
-  return null;
-}
-/** 경로 미리보기: 판에 넣지 않고 관이 지날 칸만 구한다 */
-export function previewPipe(g: Game, p: Place, w: Wire, o: { via?: number; prefix?: readonly number[] } = {}): number[] | null {
-  const grid = gridAt(g, p);
-  return isPipeGrid(grid) ? routePipe(grid, w, o) : [];
-}
+const sameWire = (a: Wire, b: Wire) => a.from === b.from && a.to === b.to && a.port === b.port && (a.out ?? 0) === (b.out ?? 0);
 export function disconnect(g: Game, p: Place, w: Wire) {
   const grid = gridAt(g, p);
   put(g, p, { ...grid, wires: grid.wires.filter((x) => !sameWire(x, w)) });
@@ -382,37 +330,36 @@ export function disconnect(g: Game, p: Place, w: Wire) {
 export function connectRest(g: Game, p: Place): number {
   let n = 0;
   const used = new Set(links(gridAt(g, p)).map((l) => l.from));
-  gridAt(g, p).cells.forEach((d, i) => { if (d && hasOutput(d) && !used.has(i) && connect(g, p, i, RESULT) === null) n++; });
+  // 결과구 셋 가운데 이을 수 있는 첫 곳
+  gridAt(g, p).cells.forEach((d, i) => { if (d && hasOutput(d) && !used.has(i) && [0, 1, 2].some((k) => connect(g, p, i, resultId(k)) === null)) n++; });
   return n;
 }
 
 // ── 복사 · 붙여넣기 ──────────────────────────────────
-/** 관 칸은 복사한 영역 왼쪽 위에서 잰 (x, y) 로 적는다 (paths) */
-export interface Clip { w: number; h: number; cells: { x: number; y: number; d: Device }[]; wires: Wire[]; paths?: ({ x: number; y: number }[] | undefined)[] }
+/** 칸 자리는 첫 칸에서 잰 육각 세 축 좌표 (dq, dr). w · h 는 그림자 글자를 놓을 대략의 크기 */
+export interface Clip { w: number; h: number; cells: { dq: number; dr: number; d: Device }[]; wires: Wire[] }
 /** 천체 조립기는 복사되지 않는다 (판에 하나뿐, PRD 11.3) */
 export function copy(grid: Grid, list: number[]): Clip | null {
-  const sel = list.filter((i) => grid.cells[i] && grid.cells[i]!.kind !== 'celestial');
+  const n = grid.size, sel = list.filter((i) => grid.cells[i] && grid.cells[i]!.kind !== 'celestial').sort((a, b) => a - b);
   if (!sel.length) return null;
-  const xs = sel.map((i) => i % grid.size), ys = sel.map((i) => Math.floor(i / grid.size));
-  const x0 = Math.min(...xs), y0 = Math.min(...ys);
+  const o = toCube(n, sel[0]), xs = sel.map((i) => i % n), ys = sel.map((i) => Math.floor(i / n));
   const at = new Map(sel.map((i, k) => [i, k]));
   // 칸 번호 대신 목록 순서로 적는다. 테두리 포트(음수)는 그대로 둔다
   const kept = grid.wires.filter((w) => (at.has(w.from) || w.from < 0) && (at.has(w.to) || w.to < 0) && (at.has(w.from) || at.has(w.to)));
   return {
-    w: Math.max(...xs) - x0 + 1, h: Math.max(...ys) - y0 + 1,
-    cells: sel.map((i, k) => ({ x: xs[k] - x0, y: ys[k] - y0, d: grid.cells[i]! })),
-    wires: kept.map((w) => { const { path: _, ...rest } = w; return { ...rest, from: at.get(w.from) ?? w.from, to: at.get(w.to) ?? w.to }; }),
-    paths: kept.map((w) => w.path?.map((c) => ({ x: (c % grid.size) - x0, y: Math.floor(c / grid.size) - y0 }))),
+    w: Math.max(...xs) - Math.min(...xs) + 1, h: Math.max(...ys) - Math.min(...ys) + 1,
+    cells: sel.map((i) => { const c = cubeSub(toCube(n, i), o); return { dq: c.q, dr: c.r, d: grid.cells[i]! }; }),
+    wires: kept.map((w) => ({ ...w, from: at.get(w.from) ?? w.from, to: at.get(w.to) ?? w.to })),
   };
 }
-export const clipCells = (c: Clip, size: number, x: number, y: number) =>
-  c.cells.map((k) => (k.x + x < size && k.y + y < size ? (k.y + y) * size + k.x + x : -1));
+/** 칸 i 에 붙이면 놓이는 칸들 (판 밖은 -1) */
+export const clipCells = (c: Clip, size: number, i: number) => c.cells.map((k) => (i < 0 ? -1 : fromCube(size, cubeAdd(toCube(size, i), { q: k.dq, r: k.dr }))));
 export const clipCost = (c: Clip) => c.cells.reduce((s, k) => s + price(k.d), 0);
 /** 붙여넣으면 한도를 몇 대 넘는가. 0 이면 들어간다 */
 export const clipOver = (g: Game, p: Place, c: Clip) => Math.max(0, c.cells.filter((k) => isLimited(k.d.kind)).length - limitLeft(g, p));
-export function paste(g: Game, p: Place, c: Clip, x: number, y: number): Fail | null {
-  const grid = gridAt(g, p), at = clipCells(c, grid.size, x, y);
-  if (at.some((i) => i < 0 || !isFreeCell(grid, i))) return 'occupied';
+export function paste(g: Game, p: Place, c: Clip, i: number): Fail | null {
+  const grid = gridAt(g, p), at = clipCells(c, grid.size, i);
+  if (at.some((k) => k < 0 || !isFreeCell(grid, k))) return 'occupied';
   if (c.cells.some((k) => !canUse(g, k.d))) return 'locked';
   const bad = c.cells.map((k) => fitFail(g, p, k.d)).find((f) => f);
   if (bad) return bad;
@@ -421,16 +368,10 @@ export function paste(g: Game, p: Place, c: Clip, x: number, y: number): Fail | 
   if (g.energy < cost) return 'energy';
   g.energy -= cost;
   const cells = grid.cells.slice();
-  c.cells.forEach((k, n) => { cells[at[n]] = k.d; if (isMain(p)) { g.rt[at[n]] = newRuntime(); if (!g.built.includes(k.d.kind)) g.built.push(k.d.kind); } });
-  // 관도 함께 옮겨 붙인다. 판 밖 · 남의 칸으로 가면 자동 경로로 다시 그린다 (PRD 5.4)
-  const n = grid.size, keep = c.wires.map((w) => !isMain(p) || (w.from >= 0 && w.to >= 0));
-  const wires = c.wires.flatMap((w, k) => {
-    if (!keep[k]) return [];
-    const path = c.paths?.[k]?.every((q) => q.x + x < n && q.y + y < n && q.x + x >= 0 && q.y + y >= 0) ? c.paths[k]!.map((q) => (q.y + y) * n + q.x + x) : undefined;
-    return [{ ...w, from: w.from >= 0 ? at[w.from] : w.from, to: w.to >= 0 ? at[w.to] : w.to, ...(path ? { path } : {}) }];
-  });
-  const all = [...grid.wires, ...wires];
-  put(g, p, repipe({ ...grid, cells, wires: all }, all.map((_, k) => k >= grid.wires.length)));
+  c.cells.forEach((k, m) => { cells[at[m]] = k.d; if (isMain(p)) { g.rt[at[m]] = newRuntime(); if (!g.built.includes(k.d.kind)) g.built.push(k.d.kind); } });
+  const wires = c.wires.filter((w) => !isMain(p) || (w.from >= 0 && w.to >= 0))
+    .map((w) => ({ ...w, from: w.from >= 0 ? at[w.from] : w.from, to: w.to >= 0 ? at[w.to] : w.to }));
+  put(g, p, { ...grid, cells, wires: [...grid.wires, ...wires] });
   return null;
 }
 

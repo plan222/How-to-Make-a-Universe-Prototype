@@ -17,8 +17,8 @@ function shot(key: string, tile: Omit<Tile, 'x' | 'y'>, margin: number): string 
   return url;
 }
 export const resImage = (r: Res) => shot(r, { scale: 1, icon: resIcon(r), color: rgb(RES_COLOR[r]), act: 1, kind: 2 }, 0);
-export function portsOf(d: Device): [number, number, number, number] {
-  const p: [number, number, number, number] = [0, 0, 0, 0];
+export function portsOf(d: Device): number[] {
+  const p = [0, 0, 0, 0, 0, 0];
   for (const q of inPorts(d)) p[portSide(d, q)] = 1;
   for (const k of outSides(d)) p[k] = 2;
   return p;

@@ -2,6 +2,7 @@ import { useEffect, useReducer } from 'preact/hooks';
 import { KIND_NAME, RES_NAME, isLimited, isManualGen, type BasicKind, type Made, type Res } from '../core/data';
 import { isMade } from '../core/discoveries';
 import type { Device } from '../core/design';
+import { viewCenter } from '../core/hex';
 import * as E from '../core/edit';
 import { fmt, type Notation } from '../core/format';
 import { catchSky, newGame, tick, type Game } from '../core/game';
@@ -10,7 +11,7 @@ import { deserialize, serialize } from '../core/save';
 import { NODE, canDemolish, levelOf } from '../core/tree';
 import { SCENARIOS } from './scenarios';
 
-export type Tool = 'select' | 'place' | 'wire' | 'demolish';
+export type Tool = 'select' | 'place' | 'demolish';
 export type Screen = null | 'tree' | 'elements' | 'settings' | 'sun' | 'ending' | 'cel';
 export interface Dialog {
   title: string; body?: string; input?: string;
@@ -196,7 +197,7 @@ export class Store {
     if (done) { if (this.mode.from.some((f) => this.isManualGen(f))) this.sel = []; this.mode = null; this.toast(done > 1 ? `${done}개를 이었다` : '이었다'); } else this.toast(err ?? '자기 자신에는 이을 수 없다', 'warn');
     this.notify();
   }
-  setTool(t: Tool) { this.tool = t; this.mode = null; this.pasting = false; if (t !== 'place') this.placing = null; if (t !== 'wire' && t !== 'select') this.sel = []; this.notify(); }
+  setTool(t: Tool) { this.tool = t; this.mode = null; this.pasting = false; if (t !== 'place') this.placing = null; if (t !== 'select') this.sel = []; this.notify(); }
   pick(d: Device) { this.tool = 'place'; this.mode = null; this.pasting = false; this.placing = { ...d, rot: this.placing?.kind === d.kind ? this.placing.rot : 0 }; this.sel = []; this.notify(); }
   isManualGen(i: number) { const d = i >= 0 ? E.gridAt(this.game, this.place).cells[i] : null; return !!d && isManualGen(d.kind); }
   fail(f: E.Fail | null) { if (f) this.toast(E.FAIL_TEXT[f], 'warn'); }
@@ -231,7 +232,8 @@ export class Store {
   /** 그 깊이 격자에서 칸 i 의 가운데 (판 한 변을 1 로) */
   private cellFrac(depth: number, i: number) {
     const n = E.gridAt(this.game, this.place, depth).size;
-    return { x: ((i % n) + 0.5) / n, y: (Math.floor(i / n) + 0.5) / n };
+    const c = viewCenter(n, i);
+    return { x: c.x / n, y: c.y / n };
   }
   /** 천체 조립기를 누르면: 태양은 태양 상세, 나머지는 천체 목록 */
   openCel() { this.screen = this.game.cel.k === SUN ? 'sun' : 'cel'; this.celPick = null; this.notify(); }

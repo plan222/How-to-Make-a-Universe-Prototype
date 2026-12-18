@@ -3,7 +3,8 @@ import {
   type Amounts, type CostRes, type Kind, type Res, type Stats,
 } from './data';
 import { addAmounts, analyze, evaluate, type Env, type GridResult } from './analysis';
-import { anchorOf, coverOf, emptyGrid, hasCel, hasStorage, intern, isStore, midIndex, outPick, type Design, type Device, type Grid } from './design';
+import { boardH, boardW, cellAt, center, COL_STEP } from './hex';
+import { anchorOf, coverOf, emptyGrid, wireLength, hasCel, hasStorage, intern, isStore, midIndex, outPick, type Design, type Device, type Grid } from './design';
 import { CEL_COUNT, SUN, celNeed, celWants } from './celestial';
 import { BIG } from './solver';
 import { NODE, computeStats, levelOf, nextCost, recipeUnlocked, requirementsMet, stageOf, NODES, type Levels } from './tree';
@@ -137,10 +138,10 @@ export function nextWave(g: Game) {
   const list: Res[] = [];
   for (let i = 0; i < Math.max(w.up_quark, w.down_quark); i++) { if (i < w.up_quark) list.push('up_quark'); if (i < w.down_quark) list.push('down_quark'); }
   // 판 크기에 맞춰 가운데 둘레에 흩는다 (10 × 10 기준 거리 2.2 · 3.4)
-  const n = g.main.size, k = n / 10, c = n / 2;
+  const n = g.main.size, k = n / 10, c = center(n, START_CELL);
   g.loose = list.map((res, i): Loose => {
     const a = (i / list.length) * Math.PI * 2 + g.wave, d = (list.length > 3 && i % 2 ? 3.4 : 2.2) * k, v = a * 3 + 1;
-    return { res, x: c + 0.5 * k + Math.cos(a) * d, y: c - 0.5 * k + Math.sin(a) * d, vx: Math.cos(v) * 0.3 * k, vy: Math.sin(v) * 0.3 * k, age: 0 };
+    return { res, x: c.x + Math.cos(a) * d, y: c.y + Math.sin(a) * d, vx: Math.cos(v) * 0.3 * k, vy: Math.sin(v) * 0.3 * k, age: 0 };
   });
 }
 export function makeGame(p: Partial<Game>): Game {
@@ -454,23 +455,23 @@ export function dragItem(g: Game, from: number, index: number, to: number): bool
 /** 떠다니는 쿼크를 놓는다. 받는 장치 위가 아니면 놓은 자리에서 다시 떠다닌다 */
 export function dropLoose(g: Game, l: Loose, x: number, y: number): boolean {
   l.held = false;
-  const n = g.main.size, inside = x >= 0 && y >= 0 && x < n && y < n, cell = inside ? anchorOf(g.main, Math.floor(y) * n + Math.floor(x)) : -1;
+  const n = g.main.size, at = cellAt(n, { x, y }), cell = at >= 0 ? anchorOf(g.main, at) : -1;
   if (cell >= 0 && g.main.cells[cell]) {
     if (!acceptsItem(g, cell, l.res)) return false;
     g.loose = g.loose.filter((o) => o !== l);
     giveItem(g, cell, l.res);
     return true;
   }
-  l.x = Math.max(0.2, Math.min(n - 0.2, x));
-  l.y = Math.max(0.2, Math.min(n - 0.2, y));
+  l.x = Math.max(0.2, Math.min(boardW(n) - 0.2, x));
+  l.y = Math.max(0.2, Math.min(boardH(n) - 0.2, y));
   return true;
 }
 function tickLoose(g: Game, dt: number) {
   // 앞 묶음을 모두 조립하면 다음 묶음이 나타난다
   if (g.wave < WAVES.length && !g.loose.length && g.rt.every((x) => !x || (x.making < 0 && !x.slots.length && !x.stock.length))) nextWave(g);
-  const n = g.main.size, r = 0.18;
+  const n = g.main.size, r = 0.18, W = boardW(n), H = boardH(n);
   const cover = coverOf(g.main);
-  const solid = (x: number, y: number) => { const i = Math.floor(y) * n + Math.floor(x); return x < r || y < r || x > n - r || y > n - r || !!g.main.cells[i] || cover.has(i); };
+  const solid = (x: number, y: number) => { const i = cellAt(n, { x, y }); return x < r || y < r || x > W - r || y > H - r || i < 0 || !!g.main.cells[i] || cover.has(i); };
   for (const l of g.loose) {
     l.age += dt;
     if (l.held) continue;
@@ -479,8 +480,8 @@ function tickLoose(g: Game, dt: number) {
     const nx = l.x + l.vx * dt, ny = l.y + l.vy * dt;
     if (!stuck && solid(nx, l.y)) l.vx = -l.vx; else l.x = nx;
     if (!stuck && solid(l.x, ny)) l.vy = -l.vy; else l.y = ny;
-    if (l.x < r) l.vx = Math.abs(l.vx); else if (l.x > n - r) l.vx = -Math.abs(l.vx);
-    if (l.y < r) l.vy = Math.abs(l.vy); else if (l.y > n - r) l.vy = -Math.abs(l.vy);
+    if (l.x < r) l.vx = Math.abs(l.vx); else if (l.x > W - r) l.vx = -Math.abs(l.vx);
+    if (l.y < r) l.vy = Math.abs(l.vy); else if (l.y > H - r) l.vy = -Math.abs(l.vy);
   }
 }
 
@@ -550,7 +551,7 @@ function tickManual(g: Game, dt: number): number {
       const l = out[pick];
       if (oneKind(g.main.cells[l.to]) && !portKind(g, l.to, l.port)) g.rt[l.to]!.lock[l.port] = res;
       takeItem(rt, res);
-      g.flights.push({ from: i, to: l.to, port: l.port, res, t: 0, cells: l.path?.length ?? 0, ...(l.out !== undefined ? { out: l.out } : {}) });
+      g.flights.push({ from: i, to: l.to, port: l.port, res, t: 0, cells: wireLength(g.main, l), ...(l.out !== undefined ? { out: l.out } : {}) });
       rt.turns[res] = (pick + 1) % out.length;
       rt.wait = interval;
       break;
@@ -766,10 +767,10 @@ export function expand(g: Game) {
     const off = Math.floor((n - old.size) / 2), at = (i: number) => (i < 0 ? i : (Math.floor(i / old.size) + off) * n + (i % old.size) + off);
     const cells: (Device | null)[] = Array(n * n).fill(null), rt: (Runtime | null)[] = Array(n * n).fill(null);
     old.cells.forEach((c, i) => { cells[at(i)] = c; rt[at(i)] = g.rt[i]; });
-    g.main = { size: n, cells, wires: old.wires.map((w) => ({ ...w, from: at(w.from), to: at(w.to), ...(w.path ? { path: w.path.map(at) } : {}) })) };
+    g.main = { size: n, cells, wires: old.wires.map((w) => ({ ...w, from: at(w.from), to: at(w.to) })) };
     g.rt = rt;
     g.flights = g.flights.map((f) => ({ ...f, from: at(f.from), to: at(f.to) }));
-    for (const l of g.loose) { l.x += off; l.y += off; }
+    for (const l of g.loose) { l.x += off * COL_STEP; l.y += off; } // 짝수 칸만큼 옮기니 열 엇갈림이 그대로다
   } else {
     // 수동 장치의 낱개는 구역이 되면 돌지 않는다 (ROADMAP 결정 10). 보관함에 든 것은 구역 한 칸의 합으로 남는다
     const design = intern({ tier: s - 1, size: old.size, cells: old.cells, wires: old.wires, supply: [null, null, null] });

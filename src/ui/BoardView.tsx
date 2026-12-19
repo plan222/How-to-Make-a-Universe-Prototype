@@ -526,9 +526,9 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
       ctx.strokeStyle = `rgba(190,220,255,${(1 - k) * 0.95})`; ctx.lineWidth = 0.035;
       hexPath(ctx, vc(i).x, vc(i).y, 0.46 + o); ctx.stroke();
     }
-    // 클릭 범위: 마우스를 올린 칸(빈 칸이어도)에서 함께 눌릴 칸을 옅은 노란 테두리로. 범위가 1 × 1 보다 크고 그 안에 장치가 있을 때만
+    // 클릭 범위: 마우스가 있는 칸(빈 칸이어도)에서 함께 눌릴 칸을 늘 옅은 노란 테두리로. 범위가 1 × 1 보다 클 때만
     const reach = main && on && hover >= 0 && !d && store.tool === 'select' && !store.mode && !store.pasting && g.stats.click_range > 1 ? areaCells(hover) : [];
-    if (reach.some((i) => gr.cells[i])) {
+    if (reach.length) {
       ctx.strokeStyle = 'rgba(255,200,97,.7)'; ctx.lineWidth = 0.03;
       for (const i of reach) { hexPath(ctx, vc(i).x, vc(i).y, 0.47); ctx.stroke(); }
     }

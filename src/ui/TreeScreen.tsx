@@ -20,7 +20,7 @@ for (let t = 2; t <= 9; t++) POS[`expand_${t}`] = [2 + t, 1];
   .forEach((r, i) => { POS[`recipe_${r}`] = [5 + i, 3]; });
 // 에너지 증가: 수소 · 핵자만 트리에 남는다 (헬륨 ~ 철은 천체 보상)
 POS.energy_hydrogen = [1, 4]; POS.energy_nucleon = [-2, 4];
-POS.click_boost_auto = [-1, 2];
+POS.click_range = [-1, 2];
 // 장치 가격 고정: 자동 생성기 바로 아래 (B114)
 POS.price_lock = [2, 4];
 // 클릭 강화 다음 확장 둘: 수동 쿼크 생성기 확장 → 핵자 조립기 확장

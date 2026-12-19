@@ -2,13 +2,13 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { analyze, evaluate, type Env } from '../../src/core/analysis';
-import { BASE_STATS, ELEMENTS, MADE, chainEnergy, energyOf, type Kind, type Res, type Stats } from '../../src/core/data';
-import { HEX_R, boardH, boardW, cellAt, center, flower, fromCube, hexRoute, neighbor, sideMid, toCube } from '../../src/core/hex';
+import { BASE_STATS, ELEMENTS, MADE, chainEnergy, energyOf, isManualGen, type Kind, type Res, type Stats } from '../../src/core/data';
+import { HEX_R, boardH, clickBlock, boardW, cellAt, center, flower, fromCube, hexRoute, neighbor, sideMid, toCube } from '../../src/core/hex';
 import { DISCOVERIES, discoveryLines, recipeLine } from '../../src/core/discoveries';
 import { RESULT, inPorts, ioOf, links, midIndex, outPorts, outSide, portPoint, portSide, price, resultId, supplyId, wireLength, wireRoute, type Design, type Device } from '../../src/core/design';
 import { CELESTIALS, celNeed } from '../../src/core/celestial';
 import { fmt, parseEnergy } from '../../src/core/format';
-import { START_CELL, JAM_MAX, applyLevels, setEnergy, acceptsItem, autoTap, celBlock, celEta, celGauges, celJam, celSplit, celSplitLinks, handPickHint, boost, buyNode, canRecipe, catchSky, findCel, giveItem, have, nextGoal, makeTime, pending, dropLoose, emptyStore, makeGame, newGame, nodeState, refresh, startMaking, statsOf, storeTotal, surgeOf, tick, type Game } from '../../src/core/game';
+import { START_CELL, JAM_MAX, applyLevels, setEnergy, acceptsItem, autoTap, celBlock, celEta, celGauges, celJam, celSplit, celSplitLinks, handPickHint, boost, buyNode, canRecipe, catchSky, findCel, giveItem, have, nextGoal, makeTime, pending, dropLoose, emptyStore, makeGame, newGame, nodeState, pressCells, refresh, startMaking, statsOf, storeTotal, surgeOf, tick, type Game } from '../../src/core/game';
 import * as E from '../../src/core/edit';
 import { deserialize, serialize } from '../../src/core/save';
 import { share } from '../../src/core/solver';
@@ -464,19 +464,34 @@ describe('초반 시나리오 (PRD 10.1)', () => {
     close(energy([...AUTO.u, AUTO.d]), 6); // 전자가 그대로라 수소는 늘지 않는다
     close(energy([AUTO.p, AUTO.h]), 6);
   });
-  it('클릭 자동화: 올려 둔 칸을 0.1초마다 저절로 누른다', () => {
-    const g = makeGame({ ...SCENARIOS.generators.make(), levels: levelsFor('click_boost:1'), energy: 0 });
+  it('클릭 범위 강화: 누른 칸 둘레 k × k 의 장치가 함께 눌린다', () => {
+    expect(NODE.click_boost_auto).toBeUndefined(); // 클릭 강화 자동화는 없앴다
+    expect([NODE.click_range.maxLevel, computeStats({}).click_range, computeStats({ click_range: 2 }).click_range]).toEqual([2, 1, 3]);
+    expect(clickBlock(8, 9, 1)).toEqual([9]);
+    expect(clickBlock(8, 9, 2)).toEqual([9, 10, 17, 18]);
+    expect(clickBlock(8, 9, 2, -1, -1).sort((a, b) => a - b)).toEqual([0, 1, 8, 9]); // 마우스가 있는 쪽으로
+    expect(clickBlock(8, 9, 3)).toEqual([0, 1, 2, 8, 9, 10, 16, 17, 18]);
+    expect(clickBlock(8, 0, 3)).toEqual([0, 1, 8, 9]); // 판 밖은 뺀다
+    const g = makeGame({ ...SCENARIOS.generators.make(), levels: levelsFor('click_boost:1', 'click_range:2'), energy: 0 });
     g.main = { ...g.main, wires: [] };
-    expect(autoTap(g, 10)).toBe(false); // 노드가 없으면 아무 일도 없다
-    expect(g.rt[10]!.making).toBe(-1);
-    const h = makeGame({ ...SCENARIOS.generators.make(), levels: levelsFor('click_boost_auto') });
-    h.main = { ...h.main, wires: [] };
-    expect([autoTap(h, 10), autoTap(h, 10)]).toEqual([true, false]); // 누른 것처럼 만들기 시작, 간격 제한
-    for (let i = 0; i < 15; i++) { tick(h, 0.1); autoTap(h, 10); }
-    // 1.5초 동안 한 번 누르면 1개, 자동화는 계속 다시 만들고 0.1초씩 당겨 더 많이
-    expect(h.rt[10]!.queue.length).toBeGreaterThanOrEqual(2);
-    // 자동 장치는 따로 사야 한다
-    const a = makeGame({ ...SCENARIOS.auto.make(), levels: levelsFor('assembler', 'auto_click', 'click_boost_auto') });
+    const gens = g.main.cells.flatMap((c, i) => (c && isManualGen(c.kind) ? [i] : []));
+    expect(gens.length).toBeGreaterThan(1);
+    // 범위 안 수동 생성기는 모두 만들기 시작한다
+    expect([...pressCells(g, gens)]).toEqual(gens);
+    for (const i of gens) expect(g.rt[i]!.making).toBeGreaterThanOrEqual(0);
+    // 다시 누르면 칸마다 클릭 강화가 걸리고, 간격 제한은 한 번만 센다
+    pressCells(g, gens);
+    expect(g.events.filter((e) => e.type === 'boost')).toHaveLength(gens.length);
+    expect(g.clickWait).toBeGreaterThan(0);
+    pressCells(g, gens);
+    expect(g.events.filter((e) => e.type === 'boost')).toHaveLength(gens.length);
+  });
+  it('자동 장치 클릭 가속 자동화: 올려 둔 자동 장치를 0.1초마다 저절로 누른다', () => {
+    // 수동 장치는 저절로 누르지 않는다
+    const h = makeGame({ ...SCENARIOS.generators.make(), levels: levelsFor('click_boost:1'), cel: { k: 2, got: {} } });
+    expect(autoTap(h, 10)).toBe(false);
+    // 자동 장치는 첫 빛 보상이 있어야 한다
+    const a = makeGame({ ...SCENARIOS.auto.make(), levels: levelsFor('assembler', 'auto_click') });
     const gen = a.main.cells.findIndex((c) => c?.kind === 'gen_up');
     expect(autoTap(a, gen)).toBe(false);
     // 자동 장치 클릭 가속 자동화는 첫 빛(두 번째 천체)의 보상이다
@@ -551,7 +566,7 @@ describe('초반 시나리오 (PRD 10.1)', () => {
     expect([g.stage, g.main.size, g.main.h, g.stats.device_limit]).toEqual([1, 16, 12, 96]);
     shift(12, 16);
     expect(g.main.cells[box]?.kind).toBe('manual_storage');
-    for (const id of ['click_boost_auto', 'void_pouch', 'auto_generators', 'assembler']) buy(id);
+    for (const id of ['click_range', 'void_pouch', 'auto_generators', 'assembler']) buy(id);
     // 왼쪽 위 빈 곳에 자동 양성자 줄: 업 둘은 조립기 위 입력, 다운은 왼쪽 입력, 조립기 오른쪽에 공허주머니 입구
     put(0, { kind: 'gen_up', rot: 0 }); put(2, { kind: 'gen_up', rot: 0 }); put(32, { kind: 'gen_down', rot: 0 });
     put(34, { kind: 'assembler', rot: 0, recipe: 'proton' }); put(36, { kind: 'void_in', rot: 0 });

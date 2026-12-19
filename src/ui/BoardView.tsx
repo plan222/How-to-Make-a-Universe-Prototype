@@ -1,12 +1,12 @@
 import { useEffect, useRef } from 'preact/hooks';
 import { BASIC_STORAGE_CAP, GEN_RES, stageDim, RES_NAME, SYMBOL, isManual, isManualGen, type Res } from '../core/data';
 import { RESULT, anchorOf, dimOf, midCell, hasCel, hasOutput, inPorts, isResult, links, outPorts, portSideOf, outSide, portSide, resultId, supplyId, supplyPort, type Design, type Grid, type Wire } from '../core/design';
-import { HEX_R, boardH, boardW, cubeAdd, cubeSub, dimH, flowerR, fromCube, toCube, toView, fromView, viewCell, viewCenter } from '../core/hex';
+import { HEX_R, clickBlock, boardH, boardW, cubeAdd, cubeSub, dimH, flowerR, fromCube, toCube, toView, fromView, viewCell, viewCenter } from '../core/hex';
 import { mainProduct } from '../core/analysis';
 import { CELESTIALS, celNeed } from '../core/celestial';
 import { drawCel } from './celIcons';
 import * as E from '../core/edit';
-import { acceptsItem, analysisOf, growOffset, celSplitLinks, autoTap, boost, cometMult, dragItem, dropLoose, envOf, pending, startMaking, storeTotal, surgeOf, type Loose } from '../core/game';
+import { acceptsItem, analysisOf, growOffset, celSplitLinks, autoTap, cometMult, pressCells, dragItem, dropLoose, envOf, pending, storeTotal, surgeOf, type Loose } from '../core/game';
 import { fmt, fmtPct } from '../core/format';
 import { EXPAND_SHOW, store } from '../app/store';
 import { RES_COLOR, chipText, deviceLook } from '../render/colors';
@@ -118,11 +118,15 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
   /** 핵자 조립기는 끌어도 옮겨진다 */
   const isAsm = (i: number) => main && i >= 0 && grid().cells[i]?.kind === 'manual_assembler';
   /** 장치 좌클릭: 고르지 않고 빨리 만들기 · 클릭 가속만 한다. 메뉴는 우클릭 */
-  const press = (i: number) => { store.sel = []; if (grid().cells[i]?.kind === 'celestial') { store.openCel(); return; } if (main) boost(store.game, i); };
+  /** 클릭 범위(클릭 범위 강화): 본판에서 누르면 함께 눌리는 칸들. 2 × 2 는 칸 안에서 마우스가 있는 쪽으로 */
+  const areaCells = (i: number): number[] => {
+    const k = main ? store.game.stats.click_range : 1, m = mouse.current, c = vc(i);
+    return clickBlock(dm, i, k, m && m.x < c.x ? -1 : 1, m && m.y < c.y ? -1 : 1);
+  };
+  const press = (i: number) => { store.sel = []; if (grid().cells[i]?.kind === 'celestial') { store.openCel(); return; } if (main) pressCells(store.game, areaCells(i)); };
   const make = (i: number) => {
     const g = store.game;
-    boost(g, i);
-    if (!startMaking(g, i) && g.rt[i]!.queue.length >= g.stats.output_queue) {
+    if (!pressCells(g, areaCells(i)).has(i) && g.rt[i]!.queue.length >= g.stats.output_queue) {
       // 이어진 핵자 조립기가 일하는 중이면 병목은 조립기다: 그 조립기를 번쩍이고 누르라고 알린다
       const asm = g.last.links.filter((l) => l.from === i && g.main.cells[l.to]?.kind === 'manual_assembler').map((l) => l.to).find((a) => g.rt[a]!.making >= 0);
       if (asm !== undefined) { store.flash = { cell: asm, until: performance.now() + 2000 }; store.toast('조립기가 밀렸다 — 일하는 조립기를 누르면 빨리 만든다', 'warn'); }
@@ -358,7 +362,7 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
     const m = mouse.current, hover = on && m ? cellAt(m) : -1, d = drag.current;
     const hb = hover >= 0 ? box(hover) : { x: 0, y: 0 }, hx = hb.x, hy = hb.y;
     // 클릭 자동화: 끌고 있지 않을 때 올려 둔 칸을 저절로 누른다 (간격 제한은 코어가 지킨다)
-    if (main && hover >= 0 && !d && store.tool === 'select') autoTap(g, hover);
+    if (main && hover >= 0 && !d && store.tool === 'select') autoTap(g, hover, areaCells(hover));
     if (store.hoverCell !== hover) store.hoverCell = hover;
     const sel = new Set(store.sel);
     const tiles = buildTiles(g, gr, res, main, margin, sel);
@@ -521,6 +525,11 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
       const k = (now / 1400) % 1, o = 0.04 + 0.16 * k;
       ctx.strokeStyle = `rgba(190,220,255,${(1 - k) * 0.95})`; ctx.lineWidth = 0.035;
       hexPath(ctx, vc(i).x, vc(i).y, 0.46 + o); ctx.stroke();
+    }
+    // 클릭 범위: 장치에 마우스를 올리면 함께 눌릴 칸을 옅은 노란 테두리로 (범위가 1 × 1 보다 클 때만)
+    if (main && on && hover >= 0 && gr.cells[hover] && !d && store.tool === 'select' && !store.mode && !store.pasting && g.stats.click_range > 1) {
+      ctx.strokeStyle = 'rgba(255,200,97,.7)'; ctx.lineWidth = 0.03;
+      for (const i of areaCells(hover)) { hexPath(ctx, vc(i).x, vc(i).y, 0.47); ctx.stroke(); }
     }
     // 초당 생산량: 자동 장치 칸 아래쪽 테두리에 꼬리표. 칸 크기와 상관없이 같은 픽셀 크기. 내보내지 못하면 빨간 "멈춤"
     gr.cells.forEach((c, i) => {

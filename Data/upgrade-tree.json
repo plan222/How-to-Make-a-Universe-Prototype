@@ -312,9 +312,9 @@
       "note": "기본 2. 가속 중 생산량에 곱한다"
     },
     {
-      "id": "click_boost_auto",
-      "name": "클릭 강화 자동화",
-      "note": "기본 0. 1이면 마우스를 올린 수동 장치를 저절로 누른다"
+      "id": "click_range",
+      "name": "클릭 범위",
+      "note": "기본 1. 누르면 k × k 칸의 장치가 함께 눌린다 (최대 3)"
     },
     {
       "id": "auto_click_auto",
@@ -577,15 +577,16 @@
       "pos": null
     },
     {
-      "id": "click_boost_auto",
-      "name": "클릭 강화 자동화",
+      "id": "click_range",
+      "name": "클릭 범위 강화",
       "status": "idea",
-      "maxLevel": 1,
+      "maxLevel": 2,
       "cost": [
         {
           "resource": "energy",
           "values": [
-            500
+            500,
+            2000
           ]
         }
       ],
@@ -601,13 +602,13 @@
       "effects": [
         {
           "type": "add",
-          "target": "click_boost_auto",
+          "target": "click_range",
           "value": 1,
           "perLevel": true
         }
       ],
-      "description": "마우스를 올려 둔 수동 생성기 · 핵자 조립기를 초당 10번 저절로 누른다",
-      "designNote": "누르는 것과 같다: 수동 생성기는 만들고, 클릭 강화가 걸린다 (B25)",
+      "description": "장치를 누르면 둘레 장치도 함께 눌린다. 1 × 1 → 2 × 2 → 3 × 3",
+      "designNote": "클릭 강화 자동화를 대신한다 (같은 자리 · Lv.1 은 같은 값 500, Lv.2 2,000 은 임시값). 범위 안 칸마다 클릭 강화 · 클릭 가속이 걸리고 수동 생성기는 만든다. 2 × 2 는 누른 칸에서 마우스가 있는 쪽으로 (ROADMAP B119)",
       "tags": [
         "초반"
       ],
@@ -728,7 +729,7 @@
       "requires": {
         "all": [
           {
-            "node": "click_boost_auto",
+            "node": "click_range",
             "minLevel": 1
           }
         ],

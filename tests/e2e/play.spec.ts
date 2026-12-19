@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { dimOf, outSide, outSides, portPoint, portSideOf, wireRoute, type Grid } from '../../src/core/design';
-import { cornerDir, dim, flowerR, toView, viewCenter } from '../../src/core/hex';
+import { clickBlock, cornerDir, dim, flowerR, toView, viewCenter } from '../../src/core/hex';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const errors: string[] = [];
@@ -241,7 +241,7 @@ test('구간 2: 팝업에서 끊고, 포트를 끌어 잇고, 트리에서 고�
   // 공허주머니는 손 클릭 자동화 다음이고, 수소 50 이 든다
   await game(page, (g) => { g.energy = 1300; g.void.hydrogen = 50; });
   await page.keyboard.press('t');
-  await page.locator('[data-node=click_boost_auto]').click();
+  await page.locator('[data-node=click_range]').click();
   await page.locator('[data-node=void_pouch]').click();
   await expect(page.locator('[data-node=void_pouch]')).toHaveClass(/done/);
   await page.locator('[data-node=auto_generators]').click({ button: 'right' });
@@ -475,20 +475,27 @@ test('작은 창에서도 판이 한 화면에 들어온다', async ({ page }) =
   expect(b.x + b.width).toBeLessThanOrEqual(1280); expect(b.y + b.height).toBeLessThanOrEqual(670);
 });
 
-test('클릭 강화 자동화: 마우스를 올려 둔 수동 생성기가 저절로 눌린다', async ({ page }) => {
-  await open(page, 'connect');
-  await game(page, (g) => { g.energy = 600; });
+test('클릭 범위 강화: 장치를 누르면 둘레 3 × 3 의 자동 장치가 함께 가속된다', async ({ page }) => {
+  await open(page, 'gallery');
+  expect(await game(page, (g) => [g.levels.click_boost_auto, g.levels.click_range, g.stats.click_range])).toEqual([undefined, 1, 2]);
   await page.keyboard.press('t');
-  await page.locator('[data-node=click_boost]').click();
-  await page.locator('[data-node=click_boost_auto]').click();
-  await expect(page.locator('[data-node=click_boost_auto]')).toHaveClass(/done/);
-  await page.screenshot({ path: 'test-results/click-auto-tree.png' });
+  await page.locator('[data-node=click_range]').click();
+  await expect(page.locator('[data-node=click_range]')).toHaveClass(/done/);
   await page.keyboard.press('Escape');
-  const made = () => game(page, (g) => g.rt[10].making >= 0 || g.rt[10].queue.length > 0);
-  expect(await made()).toBe(false);
-  const p = await at(page, 2.5, 1.5);
+  expect(await game(page, (g) => g.stats.click_range)).toBe(3);
+  // 자동 장치 하나를 누르면 범위 안 자동 장치가 모두 가속된다
+  const { w, h, kinds } = await game(page, (g) => ({ w: g.main.size, h: g.main.h, kinds: g.main.cells.map((c: any) => c?.kind ?? null) as (string | null)[] }));
+  const auto = (i: number) => ['gen_up', 'gen_down', 'gen_electron', 'assembler', 'void_out'].includes(kinds[i] ?? '');
+  const inBlock = (i: number) => clickBlock({ w, h }, i, 3).filter(auto).sort((a, b) => a - b);
+  // 범위 안 자동 장치가 가장 많은 장치를 누른다
+  const gen = kinds.map((_, i) => i).filter(auto).sort((a, b) => inBlock(b).length - inBlock(a).length)[0];
+  const want = inBlock(gen);
+  expect(want.length).toBeGreaterThan(1);
+  const p = await at(page, gen % w + 0.5, Math.floor(gen / w) + 0.5);
   await page.mouse.move(p.x, p.y);
-  await expect.poll(made).toBe(true);
+  await page.screenshot({ path: 'test-results/click-range.png' });
+  await page.mouse.down(); await page.mouse.up();
+  expect(await game(page, (g) => g.rt.flatMap((r: any, i: number) => (r?.surge > 0 ? [i] : [])))).toEqual(want);
   expect(await page.evaluate(() => (window as any).store.sel)).toEqual([]); // 누른 것처럼 해도 고르지는 않는다
 });
 

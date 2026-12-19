@@ -429,16 +429,36 @@ export function startMaking(g: Game, cell: number): boolean {
   if (rt.making < 0) rt.making = 0;
   return true;
 }
-/** 클릭 강화: 일하는 수동 장치를 누르면 그만큼 빨리 끝난다 */
-export function boost(g: Game, cell: number): boolean {
+/** 한 칸을 누른 효과 (간격 제한은 부르는 쪽이 본다): 수동 장치는 클릭 강화, 자동 장치는 클릭 가속 */
+function boostOne(g: Game, cell: number): boolean {
   const rt = g.rt[cell], d = g.main.cells[cell];
-  if (!rt || !d || g.clickWait > 1e-9) return false;
+  if (!rt || !d) return false;
   if (!isManual(d.kind)) return surge(g, cell);
   if (rt.making < 0 || g.stats.click_boost <= 0) return false;
   rt.making += g.stats.click_boost;
-  g.clickWait = CLICK_INTERVAL;
   g.events.push({ type: 'boost', cell, amount: g.stats.click_boost });
   return true;
+}
+/** 클릭 강화: 일하는 수동 장치를 누르면 그만큼 빨리 끝난다. 자동 장치는 클릭 가속 */
+export function boost(g: Game, cell: number): boolean {
+  if (g.clickWait > 1e-9 || !boostOne(g, cell)) return false;
+  g.clickWait = CLICK_INTERVAL;
+  return true;
+}
+/** 클릭 범위 강화: 누른 칸과 둘레 칸들(1 × 1 → 2 × 2 → 3 × 3)을 한 번에 누른다.
+ *  칸마다 강화 · 가속이 걸리고(간격 제한은 한 번만 센다), 수동 생성기는 만들기까지 한다. 만들기를 시작한 칸들을 돌려준다 */
+export function pressCells(g: Game, cells: readonly number[]): Set<number> {
+  const made = new Set<number>(), wait = g.clickWait > 1e-9;
+  let hit = false;
+  for (const c of cells) {
+    const d = g.main.cells[c];
+    if (!d || !g.rt[c]) continue;
+    // 손으로 누를 때의 차례: 강화 먼저, 그다음 만들기
+    if (!wait && boostOne(g, c)) hit = true;
+    if (isManualGen(d.kind) && startMaking(g, c)) made.add(c);
+  }
+  if (hit) g.clickWait = CLICK_INTERVAL;
+  return made;
 }
 /** 클릭 가속을 받는 자동 장치 */
 export const SURGE_KINDS = new Set<Kind>(['gen_up', 'gen_down', 'gen_electron', 'assembler', 'void_out']);
@@ -449,23 +469,19 @@ function surge(g: Game, cell: number, auto = false): boolean {
   // 자동화로 이어 누를 때는 가속이 새로 걸릴 때만 알린다
   if (!auto || rt.surge <= 0) g.events.push({ type: 'surge', cell, seconds: k, mult: g.stats.auto_click_mult });
   rt.surge = k;
-  g.clickWait = CLICK_INTERVAL;
   return true;
 }
-/** 클릭 자동화: 마우스를 올려 둔 칸을 누른 것처럼 한다. 0.1초 간격 제한이 그대로라 초당 10번이다.
- *  수동 생성기는 만들고 클릭 강화가 걸리며(클릭 강화 자동화), 자동 장치는 클릭 가속이 이어진다(자동 장치 클릭 가속 자동화) */
-export function autoTap(g: Game, cell: number): boolean {
-  const d = g.main.cells[cell], rt = g.rt[cell];
-  if (!d || !rt || g.clickWait > 1e-9) return false;
-  if (!isManual(d.kind)) return g.stats.auto_click_auto > 0 && surge(g, cell, true);
-  if (g.stats.click_boost_auto <= 0) return false;
-  // 손으로 누를 때와 같은 차례: 강화 먼저, 그다음 만들기
-  const sped = rt.making >= 0 && g.stats.click_boost > 0;
-  if (sped) rt.making += g.stats.click_boost;
-  const made = isManualGen(d.kind) && startMaking(g, cell);
-  // 아무 일도 없었어도 다음 시도는 0.1초 뒤
-  g.clickWait = CLICK_INTERVAL;
-  return made || sped;
+/** 자동 장치 클릭 가속 자동화(첫 빛 보상): 마우스를 올려 둔 자동 장치를 누른 것처럼 가속을 이어 간다.
+ *  0.1초 간격 제한이 그대로라 초당 10번이다. 클릭 범위 안의 자동 장치도 함께. 수동 장치는 누르지 않는다 */
+export function autoTap(g: Game, cell: number, cells: readonly number[] = [cell]): boolean {
+  if (g.clickWait > 1e-9 || g.stats.auto_click_auto <= 0) return false;
+  let hit = false;
+  for (const c of cells) {
+    const d = g.main.cells[c];
+    if (d && g.rt[c] && !isManual(d.kind) && surge(g, c, true)) hit = true;
+  }
+  if (hit) g.clickWait = CLICK_INTERVAL;
+  return hit;
 }
 /** 가속 중인 칸의 생산 배율 */
 export const surgeOf = (g: Game, cell: number) => ((g.rt[cell]?.surge ?? 0) > 0 && g.sky.boost <= 0 ? g.stats.auto_click_mult : 1);

@@ -53,7 +53,7 @@ function image(url: string) {
 /** 지금 보는 단의 판 하나. 판 전체(main)면 장치마다 살아 있는 상태가 있고, 구역 안이면 테두리에 공급 · 결과 포트가 있다 */
 export function BoardView({ cell, margin, onSupply }: { cell: number; margin: number; onSupply?: (port: number) => void }) {
   const glRef = useRef<HTMLCanvasElement>(null), txRef = useRef<HTMLCanvasElement>(null), boxRef = useRef<HTMLDivElement>(null);
-  const drag = useRef<Drag | null>(null), mouse = useRef<Pt | null>(null), energyAt = useRef(0), wheelAt = useRef(0);
+  const drag = useRef<Drag | null>(null), mouse = useRef<Pt | null>(null), pulse = useRef<{ cells: number[]; at: number } | null>(null), energyAt = useRef(0), wheelAt = useRef(0);
   const main = !store.view.length;
   const place = () => store.place;
   const active = () => !store.screen && !store.dialog && !store.locked;
@@ -119,11 +119,17 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
   const isAsm = (i: number) => main && i >= 0 && grid().cells[i]?.kind === 'manual_assembler';
   /** 클릭 범위(클릭 범위 강화): 본판에서 누르면 함께 눌리는 칸들. 1 칸 → 둘레 6칸까지 7칸 → 두 겹 19칸 */
   const areaCells = (i: number): number[] => clickDisk(dm, i, main ? store.game.stats.click_range - 1 : 0);
+  /** 손으로 누른 범위: 범위가 1칸보다 크면 누른 순간 잠깐 보인다 */
+  const hit = (i: number) => {
+    const cells = areaCells(i);
+    if (cells.length > 1) pulse.current = { cells, at: performance.now() };
+    return pressCells(store.game, cells);
+  };
   /** 장치 · 빈 칸 좌클릭: 고르지 않고 범위 안 장치에 빨리 만들기 · 클릭 가속만 한다 (빈 칸이면 둘레만). 메뉴는 우클릭 */
-  const press = (i: number) => { store.sel = []; if (grid().cells[i]?.kind === 'celestial') { store.openCel(); return; } if (main) pressCells(store.game, areaCells(i)); };
+  const press = (i: number) => { store.sel = []; if (grid().cells[i]?.kind === 'celestial') { store.openCel(); return; } if (main) hit(i); };
   const make = (i: number) => {
     const g = store.game;
-    if (!pressCells(g, areaCells(i)).has(i) && g.rt[i]!.queue.length >= g.stats.output_queue) {
+    if (!hit(i).has(i) && g.rt[i]!.queue.length >= g.stats.output_queue) {
       // 이어진 핵자 조립기가 일하는 중이면 병목은 조립기다: 그 조립기를 번쩍이고 누르라고 알린다
       const asm = g.last.links.filter((l) => l.from === i && g.main.cells[l.to]?.kind === 'manual_assembler').map((l) => l.to).find((a) => g.rt[a]!.making >= 0);
       if (asm !== undefined) { store.flash = { cell: asm, until: performance.now() + 2000 }; store.toast('조립기가 밀렸다 — 일하는 조립기를 누르면 빨리 만든다', 'warn'); }
@@ -523,12 +529,12 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
       ctx.strokeStyle = `rgba(190,220,255,${(1 - k) * 0.95})`; ctx.lineWidth = 0.035;
       hexPath(ctx, vc(i).x, vc(i).y, 0.46 + o); ctx.stroke();
     }
-    // 클릭 범위: 마우스가 있는 칸(빈 칸이어도)에서 함께 눌릴 칸을 늘 옅은 노란 테두리로. 범위가 1 × 1 보다 클 때만
-    const reach = main && on && hover >= 0 && !d && store.tool === 'select' && !store.mode && !store.pasting && g.stats.click_range > 1 ? areaCells(hover) : [];
-    if (reach.length) {
-      ctx.strokeStyle = 'rgba(255,200,97,.7)'; ctx.lineWidth = 0.03;
-      for (const i of reach) { hexPath(ctx, vc(i).x, vc(i).y, 0.47); ctx.stroke(); }
-    }
+    // 클릭 범위: 누른 순간 함께 눌린 칸을 노란 테두리로 0.35초 동안 보이고 흐려진다 (마우스를 올리기만 하면 보이지 않는다)
+    const pl = pulse.current, pk2 = pl ? (now - pl.at) / 350 : 1;
+    if (pl && pk2 < 1) {
+      ctx.strokeStyle = `rgba(255,200,97,${0.85 * (1 - pk2)})`; ctx.lineWidth = 0.035;
+      for (const i of pl.cells) { hexPath(ctx, vc(i).x, vc(i).y, 0.47); ctx.stroke(); }
+    } else if (pl) pulse.current = null;
     // 초당 생산량: 자동 장치 칸 아래쪽 테두리에 꼬리표. 칸 크기와 상관없이 같은 픽셀 크기. 내보내지 못하면 빨간 "멈춤"
     gr.cells.forEach((c, i) => {
       if (!c) return;

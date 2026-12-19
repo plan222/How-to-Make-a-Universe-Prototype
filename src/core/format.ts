@@ -5,13 +5,13 @@ const UNITS: [number, string][] = [
 ];
 const sig3 = (x: number) => (x >= 100 ? Math.round(x).toLocaleString('en-US') : String(Number(x.toPrecision(3))));
 
-/** 10^6 미만은 쉼표 숫자, 이상은 고른 표기 (UI 12.3) */
+/** 10^10 미만은 쉼표 숫자, 이상은 고른 표기 (UI 12.3 · ROADMAP B120) */
 export function fmt(x: number, n: Notation = 'sci'): string {
   if (!Number.isFinite(x)) return '∞';
   if (x < 0) return `-${fmt(-x, n)}`;
   if (x < 1e-3) return '0';
   if (x < 100) return String(Number(x.toFixed(x < 10 ? 2 : 1)));
-  if (Math.floor(x) < 1e6) return Math.floor(x).toLocaleString('en-US');
+  if (Math.floor(x) < 1e10) return Math.floor(x).toLocaleString('en-US');
   if (n === 'kor') {
     for (const [e, u] of UNITS) {
       // 반올림으로 10000만 이 되는 것을 막으려고 경계를 조금 낮춘다

@@ -114,6 +114,8 @@ export class Store {
   toasts: Toast[] = [];
   /** 첫 발견 카드 줄. 맨 앞이 지금 보이는 카드 (UI 8.1) */
   found: Made[] = [];
+  /** 초반 · 구역 안내를 숨기나. 시나리오에서는 모두 마친 것으로 보고 숨긴다. `&guide=1` 을 붙이면 띄운다 (ROADMAP B118) */
+  noGuide = testing && params.get('guide') !== '1';
   /** 지금 카드가 뜬 시각(performance.now) */
   foundAt = 0;
   /** 연출을 건너뛰었거나 도감에서 다시 보는 중이면 완성된 모습으로 */

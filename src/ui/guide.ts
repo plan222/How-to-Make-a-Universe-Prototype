@@ -14,6 +14,7 @@ export interface Guide {
 const cellsOf = (g: Game, ...kinds: string[]) => g.main.cells.flatMap((c, i) => (c && kinds.includes(c.kind) ? [i] : []));
 
 export function guide(s: Store): Guide | null {
+  if (s.noGuide) return null;
   const g = s.game, has = (id: string) => levelOf(g.levels, id) > 0;
   if (g.stage >= 2) return zoneGuide(s);
   if (s.view.length) return null;

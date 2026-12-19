@@ -313,7 +313,7 @@ test('구간 3: 자동 수소 줄을 복제하지 않고 손으로 깐다', asyn
 });
 
 test('구간 4: 공간 확장 2 → 판 전체 복사 → 구역 안에서 결과로 잇기 → 구역 복사 · 비우기', async ({ page }) => {
-  await open(page, 'expand2');
+  await open(page, 'expand2&guide=1');
   const popup = page.getByTestId('popup'), guide = page.getByTestId('guide');
   await page.keyboard.press('t'); await page.locator('[data-node=expand_2]').click();
   await expanded(page);

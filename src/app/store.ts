@@ -325,6 +325,13 @@ export class Store {
     const x = (i % n) + dx, y = Math.floor(i / n) + dy;
     return x >= 0 && y >= 0 && x < n && y < (parent.h ?? n) && parent.cells[y * n + x]?.kind !== 'celestial';
   }
+  /** 같은 단의 다른 구역으로 바로 (구역 지도). 연출은 그쪽 방향으로 민다 */
+  jump(k: number) {
+    if (!this.view.length) return;
+    const parent = E.gridAt(this.game, this.place, this.view.length - 1), n = parent.size, i = this.view[this.view.length - 1];
+    if (k === i || k < 0 || k >= parent.cells.length || parent.cells[k]?.kind === 'celestial') return;
+    this.go([...this.view.slice(0, -1), k], { kind: 'side', x: Math.sign((k % n) - (i % n)), y: Math.sign(Math.floor(k / n) - Math.floor(i / n)), n: 0 });
+  }
   /** 같은 단의 옆 구역으로 (W A S D) */
   side(dx: number, dy: number) {
     if (!this.canSide(dx, dy)) return;

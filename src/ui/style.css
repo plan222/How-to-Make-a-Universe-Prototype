@@ -303,12 +303,6 @@ small { color: var(--dim); }
 .path button:not(:disabled):hover { background: rgba(120, 170, 255, .22); }
 .path .back { font-size: 16px; margin-right: 4px; }
 .path em { font-style: normal; color: var(--dim); margin-left: 6px; font-variant-numeric: tabular-nums; }
-.zone-bar { position: absolute; z-index: 12; display: grid; align-content: center; gap: 2px; font-size: 13px; }
-.zone-bar .sum { border-top: 0; padding: 2px 12px; }
-.zone-bar .sum b { display: inline-flex; align-items: baseline; gap: 6px; margin-right: 6px; }
-.zone-bar .sum b small { color: var(--dim); font-weight: 500; font-size: 12px; }
-.zone-bar .sum button { padding: 2px 10px; font-size: 12.5px; }
-.zone-bar .warns { height: 20px; padding: 0 12px; }
 .picker { position: absolute; z-index: 30; transform: translate(-50%, -50%); width: 320px; padding: 12px; display: grid; gap: 8px; }
 .zone-note { color: var(--dim); font-size: 12px; line-height: 1.5; }
 .popup h4 .name { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; cursor: text; }
@@ -320,8 +314,6 @@ small { color: var(--dim); }
 @keyframes zoom-in { from { transform: scale(.34); opacity: .35; } }
 @keyframes zoom-out { from { transform: scale(2.4); opacity: .35; } }
 @keyframes zoom-side { from { transform: translate(var(--dx), var(--dy)); opacity: .3; } }
-.side-nav { position: absolute; z-index: 11; width: 32px; height: 32px; padding: 0; border-radius: 50%; font-size: 16px; line-height: 1; background: rgba(12, 22, 48, .9); border: 1px solid var(--line); }
-.side-nav:disabled { opacity: .25; }
 @media (prefers-reduced-motion: reduce) { .field.zoom-in, .field.zoom-out, .field.zoom-side { animation: none; } }
 
 /* ── 천체 (UI 11장). 천체 카드 색은 은청색 — 금색은 발견 전용 ── */
@@ -473,3 +465,24 @@ main.sky-view > :not(.backdrop):not(.sky-layer):not(.toasts) { opacity: 0; point
 .energy-panel .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
 .energy-panel .grid button { padding: 4px 0; font-size: 12.5px; }
 .energy-panel .fill { font-size: 12.5px; }
+
+/* 구역 안: 왼쪽 요약 · 오른쪽 지도 (ROADMAP B116) */
+.zone-bar, .zone-map { position: absolute; z-index: 12; padding: 10px 12px; display: grid; gap: 8px; font-size: 13px; }
+.zone-bar h4, .zone-map h4 { font-size: 14.5px; display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.zone-bar h4 small, .zone-map h4 small { color: var(--dim); font-weight: 500; font-size: 12px; }
+.zone-bar dl { display: grid; grid-template-columns: auto 1fr; gap: 5px 10px; align-items: center; }
+.zone-bar dt { color: var(--dim); font-size: 12px; }
+.zone-bar dd { display: flex; flex-wrap: wrap; gap: 4px 8px; }
+.zone-bar dd span { display: inline-flex; align-items: center; gap: 3px; }
+.zone-bar button { padding: 4px 10px; font-size: 12.5px; }
+.zone-bar .warns { display: grid; gap: 3px; height: auto; padding: 0; color: var(--bad); font-size: 12px; }
+.zone-bar .special { justify-self: start; margin: 0; }
+.zone-map svg { width: 100%; height: auto; display: block; }
+.zone-map g { cursor: pointer; }
+.zone-map polygon { fill: rgba(30, 50, 96, .35); stroke: #4a6aa8; stroke-width: .03; }
+.zone-map g.empty polygon { stroke-dasharray: .08 .06; }
+.zone-map g:hover polygon { stroke: #cfe3ff; stroke-width: .05; }
+.zone-map g.here polygon { stroke: #ffffff; stroke-width: .07; }
+.zone-map g.cel { cursor: default; } .zone-map g.cel polygon { stroke: var(--cel); }
+.zone-map text { font-size: .3px; fill: #cfe0ff; text-anchor: middle; pointer-events: none; font-weight: 600; }
+.zone-map g.here text { fill: #fff; }

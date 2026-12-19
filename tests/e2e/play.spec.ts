@@ -696,3 +696,21 @@ test('에너지 조절 패널: 시나리오에서 ` 키 · 설정으로 열고, 
   await page.keyboard.press('Escape');
   await expect(panel).toBeVisible();
 });
+
+test('구역 안: 판은 판 전체와 같은 크기, 요약은 왼쪽 · 지도는 오른쪽. 지도를 누르면 그 구역으로 간다', async ({ page }) => {
+  // 같은 16 × 12 판을 판 전체로 볼 때와 크기가 같다
+  await open(page, 'auto');
+  const whole = await page.getByTestId('board').boundingBox();
+  await open(page, 'zone2');
+  await click(page, 1.5, 1.5); await moved(page);
+  const inside = await page.getByTestId('board').boundingBox(), bar = await page.getByTestId('zone-bar').boundingBox(), map = await page.getByTestId('zone-map').boundingBox();
+  expect(Math.abs(inside!.height - whole!.height)).toBeLessThan(2);
+  expect(Math.abs(inside!.width - whole!.width)).toBeLessThan(2);
+  expect(bar!.x + bar!.width).toBeLessThanOrEqual(inside!.x + 1);
+  expect(map!.x).toBeGreaterThanOrEqual(inside!.x + inside!.width - 1);
+  await expect(page.locator('.side-nav')).toHaveCount(0);
+  expect(await view(page)).toBe('4');
+  await page.locator('[data-testid=zone-map] [data-zone="0"]').click(); await moved(page);
+  expect(await view(page)).toBe('0');
+  await expect(page.locator('[data-testid=zone-map] g.here')).toHaveAttribute('data-zone', '0');
+});

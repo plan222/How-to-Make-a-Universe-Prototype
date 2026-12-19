@@ -4,10 +4,10 @@ import { dimOf } from '../core/design';
 import { store, testing, useStore } from '../app/store';
 import { BoardView } from './BoardView';
 import { GuideBar, Palette, Toolbar, TopBar, firstCard, pressCard } from './hud';
-import { useLayout, type Layout } from './layout';
+import { useLayout } from './layout';
 import { Popup } from './Popup';
 import { TreeScreen } from './TreeScreen';
-import { ZoneBar } from './ZoneBar';
+import { ZoneBar, ZoneMap } from './ZoneBar';
 import { DialogBox, ElementsScreen, Ending, SettingsModal, SlotScreen, SunModal, Toasts } from './screens';
 import { Backdrop, CelCard, CelestialScreen, SkyLayer } from './Celestial';
 import { px } from './px';
@@ -86,15 +86,8 @@ function zoomStyle(z: ReturnType<typeof useStore>['zoom']): Record<string, strin
   return { transformOrigin: `${z.x * 100}% ${z.y * 100}%` };
 }
 
-/** 옆 구역 화살표 자리: 판 둘레 여백 안, 테두리 포트 화살표 옆 (위 · 아래는 왼쪽으로, 왼쪽 · 오른쪽은 아래로 비킨다) */
-function sideAt(l: Layout, dx: number, dy: number) {
-  const cx = l.x + l.span / 2, cy = l.y + l.spanH / 2, edge = 6;
-  if (dy) return { left: cx - 64 - 16, top: dy < 0 ? l.y + edge : l.y + l.spanH - 32 - edge };
-  return { left: dx < 0 ? l.x + edge : l.x + l.span - 32 - edge, top: cy + 56 - 16 };
-}
-
 export function App() {
-  const s = useStore(), zone = s.view.length > 0, grid = E.gridAt(s.game, s.place), size = `${grid.size}x${grid.h ?? grid.size}`, l = useLayout(dimOf(grid), zone);
+  const s = useStore(), zone = s.view.length > 0, grid = E.gridAt(s.game, s.place), size = `${grid.size}x${grid.h ?? grid.size}`, l = useLayout(dimOf(grid));
   const [port, setPort] = useState<number | null>(null);
   const key = s.view.join('.');
   useEffect(() => setPort(null), [key]);
@@ -107,11 +100,9 @@ export function App() {
     <main class={s.sky ? 'sky-view' : ''}>
       <Backdrop />
       <div key={`z${s.zoom?.n ?? 0}`} class={`field ${s.zoom ? `zoom-${s.zoom.kind}` : ''}`} style={{ ...px({ left: l.x, top: l.y, width: l.span, height: l.spanH }), ...zoomStyle(s.zoom) }}><BoardView key={`${key}|${size}|${l.cell}`} cell={l.cell} margin={l.margin} onSupply={setPort} /></div>
-      {zone && ([[-1, 0, '←', 'A'], [1, 0, '→', 'D'], [0, -1, '↑', 'W'], [0, 1, '↓', 'S']] as const).map(([dx, dy, t, k]) => (
-        <button key={k} class="side-nav" data-side={k} disabled={!s.canSide(dx, dy)} title={`옆 구역으로 (${k})`} aria-label={`옆 구역으로 ${t}`} onClick={() => s.side(dx, dy)}
-          style={px(sideAt(l, dx, dy))}>{t}</button>))}
       {!s.screen && port === null && <Popup x={l.x + l.margin * l.cell} y={l.y + l.margin * l.cell} cell={l.cell} />}
       {zone && <ZoneBar l={l} port={port} setPort={setPort} />}
+      {zone && <ZoneMap l={l} />}
       <TopBar />
       <GuideBar />
       <Palette />

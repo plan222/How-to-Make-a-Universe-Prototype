@@ -52,14 +52,14 @@ export const neighbor = (n: Dim, i: number, s: number) => fromCube(n, cubeAdd(to
 /** 칸 i 에서 변 s 쪽으로 k 칸 (판 밖이면 -1) */
 export const walk = (n: Dim, i: number, s: number, k: number) => fromCube(n, { q: toCube(n, i).q + CUBE_DIR[s].q * k, r: toCube(n, i).r + CUBE_DIR[s].r * k });
 
-/** 클릭 범위: 칸 i 를 낀 k × k 칸 (열 · 줄 번호로). 1 은 그 칸, 3 은 둘레 한 겹,
- *  2 는 그 칸에서 (sx, sy) 쪽(±1)으로 한 열 · 한 줄씩 — 칸 안에서 마우스가 있는 쪽. 판 밖 칸은 뺀다 */
-export function clickBlock(n: Dim, i: number, k: number, sx = 1, sy = 1): number[] {
-  const w = dimW(n), h = dimH(n), x = i % w, y = Math.floor(i / w);
-  const span = (v: number, s: number) => (k >= 3 ? [v - 1, v, v + 1] : k === 2 ? [v, v + s] : [v]);
-  const out: number[] = [];
-  for (const yy of span(y, sy)) for (const xx of span(x, sx)) if (xx >= 0 && yy >= 0 && xx < w && yy < h) out.push(yy * w + xx);
-  return out;
+/** 클릭 범위: 칸 i 에서 육각 거리 r 안의 칸들 (r = 0 이면 그 칸, 1 이면 둘레 6칸까지 7칸, 2 면 19칸). 판 밖 칸은 뺀다 */
+export function clickDisk(n: Dim, i: number, r: number): number[] {
+  const c = toCube(n, i), out: number[] = [];
+  for (let dq = -r; dq <= r; dq++) for (let dr = Math.max(-r, -dq - r); dr <= Math.min(r, -dq + r); dr++) {
+    const k = fromCube(n, { q: c.q + dq, r: c.r + dr });
+    if (k >= 0) out.push(k);
+  }
+  return out.sort((a, b) => a - b);
 }
 
 /** 점이 놓인 칸. 판 밖이면 -1 */

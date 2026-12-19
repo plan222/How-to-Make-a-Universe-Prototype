@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { dimOf, outSide, outSides, portPoint, portSideOf, wireRoute, type Grid } from '../../src/core/design';
-import { clickBlock, cornerDir, dim, flowerR, toView, viewCenter } from '../../src/core/hex';
+import { clickDisk, cornerDir, dim, flowerR, toView, viewCenter } from '../../src/core/hex';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const errors: string[] = [];
@@ -475,7 +475,7 @@ test('작은 창에서도 판이 한 화면에 들어온다', async ({ page }) =
   expect(b.x + b.width).toBeLessThanOrEqual(1280); expect(b.y + b.height).toBeLessThanOrEqual(670);
 });
 
-test('클릭 범위 강화: 장치를 누르면 둘레 3 × 3 의 자동 장치가 함께 가속된다', async ({ page }) => {
+test('클릭 범위 강화: 장치를 누르면 둘레 두 겹(19칸)의 자동 장치가 함께 가속된다', async ({ page }) => {
   await open(page, 'gallery');
   expect(await game(page, (g) => [g.levels.click_boost_auto, g.levels.click_range, g.stats.click_range])).toEqual([undefined, 1, 2]);
   await page.keyboard.press('t');
@@ -486,7 +486,7 @@ test('클릭 범위 강화: 장치를 누르면 둘레 3 × 3 의 자동 장치�
   // 자동 장치 하나를 누르면 범위 안 자동 장치가 모두 가속된다
   const { w, h, kinds } = await game(page, (g) => ({ w: g.main.size, h: g.main.h, kinds: g.main.cells.map((c: any) => c?.kind ?? null) as (string | null)[] }));
   const auto = (i: number) => ['gen_up', 'gen_down', 'gen_electron', 'assembler', 'void_out'].includes(kinds[i] ?? '');
-  const inBlock = (i: number) => clickBlock({ w, h }, i, 3).filter(auto).sort((a, b) => a - b);
+  const inBlock = (i: number) => clickDisk({ w, h }, i, 2).filter(auto);
   // 범위 안 자동 장치가 가장 많은 장치를 누른다
   const gen = kinds.map((_, i) => i).filter(auto).sort((a, b) => inBlock(b).length - inBlock(a).length)[0];
   const want = inBlock(gen);
@@ -505,7 +505,7 @@ test('클릭 범위 강화: 빈 칸을 눌러도 둘레 장치가 눌린다', as
   await page.keyboard.press('t');
   await page.locator('[data-node=click_range]').click();
   await page.keyboard.press('Escape');
-  // 자동 장치가 한 칸씩 띄워 놓인 판: 사이 빈 칸 (1, 1) 의 3 × 3 에 (0, 0) · (2, 0) · (0, 2) · (2, 2) 가 든다
+  // 자동 장치가 한 칸씩 띄워 놓인 판: 사이 빈 칸 (1, 1) 의 두 겹 안에 (0, 0) · (2, 0) · (0, 2) · (2, 2) 가 든다
   const { w, kinds } = await game(page, (g) => ({ w: g.main.size, kinds: g.main.cells.map((c: any) => c?.kind ?? null) }));
   expect(kinds[w + 1]).toBeNull();
   const p = await at(page, 1.5, 1.5);

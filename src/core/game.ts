@@ -445,7 +445,7 @@ export function boost(g: Game, cell: number): boolean {
   g.clickWait = CLICK_INTERVAL;
   return true;
 }
-/** 클릭 범위 강화: 누른 칸과 둘레 칸들(1 × 1 → 2 × 2 → 3 × 3)을 한 번에 누른다.
+/** 클릭 범위 강화: 누른 칸과 둘레 칸들(1칸 → 7칸 → 19칸)을 한 번에 누른다.
  *  칸마다 강화 · 가속이 걸리고(간격 제한은 한 번만 센다), 수동 생성기는 만들기까지 한다. 만들기를 시작한 칸들을 돌려준다 */
 export function pressCells(g: Game, cells: readonly number[]): Set<number> {
   const made = new Set<number>(), wait = g.clickWait > 1e-9;

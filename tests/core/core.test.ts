@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { analyze, evaluate, type Env } from '../../src/core/analysis';
 import { BASE_STATS, ELEMENTS, MADE, chainEnergy, energyOf, isManualGen, type Kind, type Res, type Stats } from '../../src/core/data';
-import { HEX_R, boardH, clickBlock, boardW, cellAt, center, flower, fromCube, hexRoute, neighbor, sideMid, toCube } from '../../src/core/hex';
+import { HEX_R, boardH, clickDisk, boardW, cellAt, center, flower, fromCube, hexRoute, neighbor, sideMid, toCube } from '../../src/core/hex';
 import { DISCOVERIES, discoveryLines, recipeLine } from '../../src/core/discoveries';
 import { RESULT, inPorts, ioOf, links, midIndex, outPorts, outSide, portPoint, portSide, price, resultId, supplyId, wireLength, wireRoute, type Design, type Device } from '../../src/core/design';
 import { CELESTIALS, celNeed } from '../../src/core/celestial';
@@ -464,14 +464,16 @@ describe('초반 시나리오 (PRD 10.1)', () => {
     close(energy([...AUTO.u, AUTO.d]), 6); // 전자가 그대로라 수소는 늘지 않는다
     close(energy([AUTO.p, AUTO.h]), 6);
   });
-  it('클릭 범위 강화: 누른 칸 둘레 k × k 의 장치가 함께 눌린다', () => {
+  it('클릭 범위 강화: 누른 칸 둘레 육각 범위의 장치가 함께 눌린다', () => {
     expect(NODE.click_boost_auto).toBeUndefined(); // 클릭 강화 자동화는 없앴다
     expect([NODE.click_range.maxLevel, computeStats({}).click_range, computeStats({ click_range: 2 }).click_range]).toEqual([2, 1, 3]);
-    expect(clickBlock(8, 9, 1)).toEqual([9]);
-    expect(clickBlock(8, 9, 2)).toEqual([9, 10, 17, 18]);
-    expect(clickBlock(8, 9, 2, -1, -1).sort((a, b) => a - b)).toEqual([0, 1, 8, 9]); // 마우스가 있는 쪽으로
-    expect(clickBlock(8, 9, 3)).toEqual([0, 1, 2, 8, 9, 10, 16, 17, 18]);
-    expect(clickBlock(8, 0, 3)).toEqual([0, 1, 8, 9]); // 판 밖은 뺀다
+    expect(clickDisk(8, 18, 0)).toEqual([18]);
+    // 한 겹: 그 칸과 둘레 6칸 (육각 이웃)
+    const one = clickDisk(8, 18, 1);
+    expect(one).toEqual([18, ...[0, 1, 2, 3, 4, 5].map((s) => neighbor(8, 18, s))].sort((a, b) => a - b));
+    expect(one).toHaveLength(7);
+    expect(clickDisk(8, 27, 2)).toHaveLength(19); // 두 겹
+    expect(clickDisk(8, 0, 1)).toEqual([0, 1, 8]); // 판 밖은 뺀다
     const g = makeGame({ ...SCENARIOS.generators.make(), levels: levelsFor('click_boost:1', 'click_range:2'), energy: 0 });
     g.main = { ...g.main, wires: [] };
     const gens = g.main.cells.flatMap((c, i) => (c && isManualGen(c.kind) ? [i] : []));

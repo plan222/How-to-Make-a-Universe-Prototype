@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'preact/hooks';
 import { BASIC_STORAGE_CAP, GEN_RES, stageDim, RES_NAME, SYMBOL, isManual, isManualGen, type Res } from '../core/data';
 import { RESULT, anchorOf, dimOf, midCell, hasCel, hasOutput, inPorts, isResult, links, outPorts, portSideOf, outSide, portSide, resultId, supplyId, supplyPort, type Design, type Grid, type Wire } from '../core/design';
-import { HEX_R, clickBlock, boardH, boardW, cubeAdd, cubeSub, dimH, flowerR, fromCube, toCube, toView, fromView, viewCell, viewCenter } from '../core/hex';
+import { HEX_R, clickDisk, boardH, boardW, cubeAdd, cubeSub, dimH, flowerR, fromCube, toCube, toView, fromView, viewCell, viewCenter } from '../core/hex';
 import { mainProduct } from '../core/analysis';
 import { CELESTIALS, celNeed } from '../core/celestial';
 import { drawCel } from './celIcons';
@@ -117,11 +117,8 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
   const isGen = (i: number) => store.isManualGen(i);
   /** 핵자 조립기는 끌어도 옮겨진다 */
   const isAsm = (i: number) => main && i >= 0 && grid().cells[i]?.kind === 'manual_assembler';
-  /** 클릭 범위(클릭 범위 강화): 본판에서 누르면 함께 눌리는 칸들. 2 × 2 는 칸 안에서 마우스가 있는 쪽으로 */
-  const areaCells = (i: number): number[] => {
-    const k = main ? store.game.stats.click_range : 1, m = mouse.current, c = vc(i);
-    return clickBlock(dm, i, k, m && m.x < c.x ? -1 : 1, m && m.y < c.y ? -1 : 1);
-  };
+  /** 클릭 범위(클릭 범위 강화): 본판에서 누르면 함께 눌리는 칸들. 1 칸 → 둘레 6칸까지 7칸 → 두 겹 19칸 */
+  const areaCells = (i: number): number[] => clickDisk(dm, i, main ? store.game.stats.click_range - 1 : 0);
   /** 장치 · 빈 칸 좌클릭: 고르지 않고 범위 안 장치에 빨리 만들기 · 클릭 가속만 한다 (빈 칸이면 둘레만). 메뉴는 우클릭 */
   const press = (i: number) => { store.sel = []; if (grid().cells[i]?.kind === 'celestial') { store.openCel(); return; } if (main) pressCells(store.game, areaCells(i)); };
   const make = (i: number) => {

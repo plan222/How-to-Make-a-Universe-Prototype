@@ -221,10 +221,12 @@ void main() {
   float dash = ringA * step(0.5, fract(atan(p.y, p.x) * 2.865 + 0.25)) * old;
   col = mix(col, vec3(0.72, 0.8, 0.95), dash); alpha = max(alpha, dash);
   col = mix(col, vec3(1.25), ringA * selected); alpha = max(alpha, ringA * selected);
-  // 클릭 가속: 선택 테두리와 같은 선이 12시에서 시계 방향으로 줄어든다
+  // 클릭 가속: 노란 테두리가 12시에서 시계 방향으로 줄어든다 (고른 장치여도 보인다)
   float sg = v5.x, ea = fract(atan(p.x, p.y) / 6.2831853 + 1.0);
-  float arc = ringA * step(1.0 - sg, ea) * step(0.001, sg) * (1.0 - selected);
-  col = mix(col, vec3(1.25), arc); alpha = max(alpha, arc);
+  float ringS = 1.0 - smoothstep(0.034, 0.034 + fwidth(dEdge) * 1.5, dEdge);
+  float arc = ringS * step(1.0 - sg, ea) * step(0.001, sg);
+  float glowS = exp(-dEdge * 30.0) * step(1.0 - sg, ea) * step(0.001, sg) * 0.5;
+  col = mix(col, vec3(1.0, 0.78, 0.38) * 1.5, max(arc, glowS)); alpha = max(alpha, max(arc, glowS));
   outColor = vec4(col, alpha) * v4.w;
 }`;
 

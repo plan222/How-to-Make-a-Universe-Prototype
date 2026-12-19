@@ -83,12 +83,12 @@ export function longPace(opt: { start: number; startIncome: number }) {
     // 생산량: 쿼크 · 전자를 한 레벨씩 같이 (둘 다 올라야 수소가 는다)
     const q = levelOf(lv, 'quark_production');
     if (q < NODE.quark_production.maxLevel) {
-      let cost = energyCost(lv, 'quark_production') + energyCost(lv, 'electron_production') + chainCost(lv, 'recipe_helium');
+      let cost = energyCost(lv, 'quark_production') + energyCost(lv, 'electron_production');
       const rec = recipeFor(lv, 'quark_production');
       if (rec) cost += chainCost(lv, rec);
       out.push({
         what: `생산량 Lv.${q + 1}`, cost, gain: income() * 9,
-        apply: () => { if (rec) lv = buyChain(lv, rec); lv = buyChain(lv, 'recipe_helium'); lv = buyChain(buyChain(lv, 'quark_production'), 'electron_production'); },
+        apply: () => { if (rec) lv = buyChain(lv, rec); lv = buyChain(buyChain(lv, 'quark_production'), 'electron_production'); },
       });
     }
     for (const id of ENERGY_NODES) {

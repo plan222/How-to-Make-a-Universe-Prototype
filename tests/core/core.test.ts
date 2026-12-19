@@ -661,8 +661,9 @@ describe('판과 공허주머니', () => {
   it('원소 비용은 공허주머니와 모든 보관함에서 빠진다', () => {
     const b = new Builder(10);
     b.add({ kind: 'storage' }, 0); b.add({ kind: 'storage' }, 5);
-    const need = NODE.quark_production.cost.find((c) => c.resource === 'helium')!.values[0];
-    const g = makeGame({ main: b.grid(), levels: levelsFor('recipe_helium'), energy: 2e8, void: { helium: need * 0.3 } });
+    // Lv.1 은 에너지만 들고 헬륨은 Lv.2 부터 (B117)
+    const need = NODE.quark_production.cost.find((c) => c.resource === 'helium')!.values[1];
+    const g = makeGame({ main: b.grid(), levels: levelsFor('recipe_helium', 'quark_production:1'), energy: 2e8, void: { helium: need * 0.3 } });
     g.rt[0]!.store.helium = need * 0.3;
     expect(nodeState(g, 'quark_production')).toBe('poor');
     g.rt[5]!.store.helium = need * 0.6;

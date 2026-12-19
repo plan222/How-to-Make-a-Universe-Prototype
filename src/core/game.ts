@@ -2,7 +2,7 @@ import {
   ASSEMBLER_STOCK, BASIC_STORAGE_CAP, CELL_TIME, CLICK_INTERVAL, START_DIM, stageDim, energyOf, WAVES, MANUAL_TIME, RECIPES, RECIPE_IDS, GEN_RES, PRICE_STEP, isManual, isManualGen, isQuark,
   type Amounts, type CostRes, type Kind, type Res, type Stats,
 } from './data';
-import { addAmounts, analyze, evaluate, type Env, type GridResult } from './analysis';
+import { addAmounts, analyze, evaluate, type Env, type GridResult, type Override } from './analysis';
 import { boardH, boardW, cellAt, center, COL_STEP, dimCount, dimH, dimW, type Dim } from './hex';
 import { anchorOf, coverOf, dimFields, dimOf, emptyGrid, midCell, wireLength, hasCel, hasStorage, intern, isStore, outPick, type Design, type Device, type Grid, type Link } from './design';
 import { CEL_COUNT, SUN, celNeed, celWants } from './celestial';
@@ -95,6 +95,8 @@ export interface Game {
   priceLock?: Partial<Record<Kind, number>>;
   /** 한 번 겪은 일. 확장 직후 안내를 한 번만 띄운다 */
   seen: string[];
+  /** 구역 안 클릭 가속 (B121): 판에서부터 들어간 구역 칸들(path)의 격자 안 칸(cell)이 남은 초(t). 판 칸은 rt.surge 를 쓴다. 저장하지 않는다 */
+  zoneSurge: ZoneSurge[];
   registered: Res[];
   /** 한 번이라도 판에 놓아 본 장치 종류. 초반 안내가 철거 뒤에 다시 놓으라고 하지 않게 */
   built: string[];
@@ -155,7 +157,7 @@ export function makeGame(p: Partial<Game>): Game {
   const g: Game = {
     energy: 0, levels: {}, main, rt: main.cells.map((c) => (c ? newRuntime() : null)), flights: [], loose: [], wave: WAVES.length, void: {},
     seen: [], registered: [], pinned: null, time: 0, endedAt: null, cel: { k: 0, got: {} }, celAt: [], sky: newSky(), drawer: [],
-    voidFull: false, last: null as unknown as GridResult, handIncome: 0, celIn: {}, celHand: {}, celW: 0, clickWait: 0, events: [], ...p,
+    voidFull: false, last: null as unknown as GridResult, handIncome: 0, celIn: {}, celHand: {}, celW: 0, clickWait: 0, events: [], zoneSurge: [], ...p,
     built: [...new Set([...(p.built ?? []), ...main.cells.flatMap((c) => (c ? [c.kind] : []))])],
     stage,
     // 다른 게임을 펼쳐 넣어도 수치는 늘 레벨과 천체에서 나온다
@@ -483,6 +485,62 @@ export function autoTap(g: Game, cell: number, cells: readonly number[] = [cell]
   if (hit) g.clickWait = CLICK_INTERVAL;
   return hit;
 }
+/** 구역 안 클릭 가속 한 칸 (B121) */
+export interface ZoneSurge { path: number[]; cell: number; t: number }
+const samePath = (a: readonly number[], b: readonly number[]) => a.length === b.length && a.every((x, k) => x === b[k]);
+/** 경로(판에서부터 들어간 구역 칸들)가 가리키는 격자. 구역이 아니게 되었으면 null */
+export function gridAtPath(g: Game, path: readonly number[]): Grid | null {
+  let gr: Grid = g.main;
+  for (const i of path) { const d = gr.cells[i]; if (d?.kind !== 'zone' || !d.design) return null; gr = d.design; }
+  return gr;
+}
+/** 경로 안 칸의 클릭 가속 남은 초 (판이면 rt.surge) */
+export function surgeLeft(g: Game, path: readonly number[], cell: number): number {
+  if (!path.length) return g.rt[cell]?.surge ?? 0;
+  return g.zoneSurge.find((e) => e.cell === cell && samePath(e.path, path))?.t ?? 0;
+}
+/** 경로 안 칸의 클릭 가속 배율 (혜성 가속 중이면 1 — 한 번만 곱한다) */
+export const surgeMultAt = (g: Game, path: readonly number[], cell: number) => (surgeLeft(g, path, cell) > 0 && g.sky.boost <= 0 ? g.stats.auto_click_mult : 1);
+/** 클릭 가속을 건다: 판 칸은 rt, 구역 안 칸은 zoneSurge. 자동화로 이어 누를 때는 새로 걸릴 때만 알린다 */
+function setSurge(g: Game, path: readonly number[], cell: number, auto = false) {
+  const k = g.stats.auto_click;
+  if (!auto || surgeLeft(g, path, cell) <= 0) g.events.push({ type: 'surge', cell, seconds: k, mult: g.stats.auto_click_mult });
+  if (!path.length) { g.rt[cell]!.surge = k; return; }
+  const e = g.zoneSurge.find((x) => x.cell === cell && samePath(x.path, path));
+  if (e) e.t = k; else g.zoneSurge.push({ path: [...path], cell, t: k });
+}
+/** 구역 안에서 누르기 (B121): 그 구역 한 벌의 범위 안 자동 장치에 클릭 가속. 같은 설계를 쓰는 다른 구역은 그대로 */
+export function pressZone(g: Game, path: readonly number[], cells: readonly number[]): boolean {
+  const gr = path.length ? gridAtPath(g, path) : null;
+  if (!gr || g.clickWait > 1e-9 || g.stats.auto_click <= 0) return false;
+  let hit = false;
+  for (const c of cells) { const d = gr.cells[c]; if (d && SURGE_KINDS.has(d.kind)) { setSurge(g, path, c); hit = true; } }
+  if (hit) { g.clickWait = CLICK_INTERVAL; refresh(g); }
+  return hit;
+}
+/** 칸 전체 가속 (B121): 구역 칸을 3초 꾹 누르면 그 구역 전체(안의 모든 장치 · 에너지)가 배율만큼 */
+export function surgeWhole(g: Game, path: readonly number[], cell: number): boolean {
+  const gr = gridAtPath(g, path);
+  if (!gr || g.stats.zone_surge <= 0 || g.stats.auto_click <= 0 || gr.cells[cell]?.kind !== 'zone') return false;
+  setSurge(g, path, cell);
+  refresh(g);
+  return true;
+}
+/** 구역 안 가속을 분석에 넘길 모양. 혜성 가속 중이면 없다 */
+export function surgeTree(g: Game, from: readonly number[] = []): Override | undefined {
+  if (!g.zoneSurge.length || g.sky.boost > 0) return undefined;
+  const root: Override = { surge: new Map(), inner: new Map() }, k = g.stats.auto_click_mult;
+  let any = false;
+  for (const e of g.zoneSurge) {
+    if (e.path.length < from.length || !samePath(e.path.slice(0, from.length), from)) continue;
+    let o = root;
+    for (const i of e.path.slice(from.length)) { let n = o.inner.get(i); if (!n) o.inner.set(i, (n = { surge: new Map(), inner: new Map() })); o = n; }
+    o.surge.set(e.cell, k); any = true;
+  }
+  return any ? root : undefined;
+}
+/** 구역 화면에 보일 분석: 그 구역 한 벌에 걸린 가속까지 */
+export const analysisAt = (g: Game, path: readonly number[], d: Design) => analyze(d, envOf(g), 0, surgeTree(g, path));
 /** 가속 중인 칸의 생산 배율 */
 export const surgeOf = (g: Game, cell: number) => ((g.rt[cell]?.surge ?? 0) > 0 && g.sky.boost <= 0 ? g.stats.auto_click_mult : 1);
 /** 쌓인 낱개를 손으로 옮긴다 */
@@ -651,7 +709,7 @@ export function refresh(g: Game, dt = 0.05) {
       }
       return w;
     },
-  });
+  }, 0, surgeTree(g));
   // 여러 종류를 내는 장치의 선도 맡은 종류가 정해지면 그 색을 띤다. 이어진 선이 없어진 입력은 풀린다
   g.main.cells.forEach((d, i) => {
     const lock = g.rt[i]?.lock;
@@ -671,6 +729,7 @@ export function tick(g: Game, dt: number) {
   tickSky(g, dt);
   if (boosted !== g.sky.boost > 0) refresh(g);
   for (const rt of g.rt) if (rt && rt.surge > 0) rt.surge = Math.max(0, rt.surge - dt);
+  if (g.zoneSurge.length) g.zoneSurge = g.zoneSurge.filter((e) => (e.t -= dt) > 0);
   tickLoose(g, dt);
   const hand = tickManual(g, dt);
   refresh(g, dt);

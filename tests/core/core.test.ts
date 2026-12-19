@@ -8,7 +8,7 @@ import { DISCOVERIES, discoveryLines, recipeLine } from '../../src/core/discover
 import { RESULT, inPorts, ioOf, links, midIndex, outPorts, outSide, portPoint, portSide, price, resultId, supplyId, wireLength, wireRoute, type Design, type Device } from '../../src/core/design';
 import { CELESTIALS, celNeed } from '../../src/core/celestial';
 import { fmt, parseEnergy } from '../../src/core/format';
-import { START_CELL, JAM_MAX, applyLevels, setEnergy, acceptsItem, autoTap, celBlock, celEta, celGauges, celJam, celSplit, celSplitLinks, handPickHint, boost, buyNode, canRecipe, catchSky, findCel, giveItem, have, nextGoal, makeTime, pending, dropLoose, emptyStore, makeGame, newGame, nodeState, pressCells, refresh, startMaking, statsOf, storeTotal, surgeOf, tick, type Game } from '../../src/core/game';
+import { START_CELL, JAM_MAX, applyLevels, setEnergy, acceptsItem, autoTap, celBlock, celEta, celGauges, celJam, celSplit, celSplitLinks, handPickHint, boost, buyNode, canRecipe, catchSky, findCel, giveItem, have, nextGoal, makeTime, pending, dropLoose, emptyStore, gridAtPath, makeGame, newGame, nodeState, pressCells, pressZone, refresh, surgeMultAt, surgeWhole, startMaking, statsOf, storeTotal, surgeOf, tick, type Game } from '../../src/core/game';
 import * as E from '../../src/core/edit';
 import { deserialize, serialize } from '../../src/core/save';
 import { share } from '../../src/core/solver';
@@ -37,7 +37,7 @@ describe('구조', () => {
     expect(chainEnergy('helium')).toBe(44);
   });
   it('트리 데이터 검증이 잘못을 잡는다', () => {
-    expect(NODES).toHaveLength(53);
+    expect(NODES).toHaveLength(55);
     const bad = structuredClone({ nodes: NODES, resources: [], stats: [] }) as TreeData;
     bad.nodes[1].requires.all[0].node = 'nope';
     bad.nodes[2].cost[0].values.push(1);
@@ -488,6 +488,42 @@ describe('초반 시나리오 (PRD 10.1)', () => {
     expect(g.clickWait).toBeGreaterThan(0);
     pressCells(g, gens);
     expect(g.events.filter((e) => e.type === 'boost')).toHaveLength(gens.length);
+  });
+  it('구역 안 클릭 가속: 누른 구역 한 벌만 빨라지고, 같은 설계의 다른 구역은 그대로다 (B121)', () => {
+    const g = SCENARIOS.zone3.make();
+    g.levels = { ...g.levels, auto_click: 12, auto_click_time: 4, zone_surge: 1, click_range: 2 };
+    applyLevels(g); refresh(g);
+    expect([g.stats.auto_click, g.stats.zone_surge]).toEqual([300, 1]);
+    const base = g.last.fx.energy, copies = 16 * 9;
+    expect(base).toBeGreaterThan(0);
+    // 맨 위 구역 0 안의 구역 4 에 들어가 장치를 모두 누른다 (설계 하나를 144 벌이 나눠 쓴다)
+    const inner = gridAtPath(g, [0, 4])!;
+    const all = inner.cells.flatMap((c, i) => (c ? [i] : []));
+    expect(pressZone(g, [0, 4], all)).toBe(true);
+    close(g.last.fx.energy, base * (1 + (g.stats.auto_click_mult - 1) / copies));
+    expect(surgeMultAt(g, [0, 4], all[0])).toBe(g.stats.auto_click_mult);
+    expect(surgeMultAt(g, [0, 5], all[0])).toBe(1); // 옆 구역은 그대로
+    expect(pressZone(g, [0, 4], all)).toBe(false); // 0.1초 간격
+    // 시간이 다 되면 풀린다
+    for (let t = 0; t < 301; t += 1) tick(g, 1);
+    expect(g.zoneSurge).toEqual([]);
+    close(g.last.fx.energy, base);
+    // 칸 전체 가속: 맨 위 구역 3 (안에 구역 9벌) 전체
+    expect(surgeWhole(g, [], 3)).toBe(true);
+    close(g.last.fx.energy, base * (1 + (g.stats.auto_click_mult - 1) * 9 / copies));
+    // 한 단 안에서도: 구역 7 안의 구역 2 전체
+    expect(surgeWhole(g, [7], 2)).toBe(true);
+    close(g.last.fx.energy, base * (1 + (g.stats.auto_click_mult - 1) * 10 / copies));
+    expect(surgeWhole(g, [7, 2], 0)).toBe(false); // 구역이 아닌 칸은 아니다
+    // 노드가 없으면 칸 전체 가속은 안 된다
+    const h = SCENARIOS.zone3.make();
+    expect(surgeWhole(h, [], 3)).toBe(false);
+  });
+  it('클릭 가속 시간 II · 칸 전체 가속 노드', () => {
+    expect(computeStats({ auto_click: 12 }).auto_click).toBe(60);
+    expect([1, 2, 3, 4].map((l) => computeStats({ auto_click: 12, auto_click_time: l }).auto_click)).toEqual([120, 180, 240, 300]);
+    expect(NODE.auto_click_time.requires.all).toEqual([{ node: 'auto_click', minLevel: 12 }]);
+    expect(NODE.zone_surge.requires.all.map((r) => r.node)).toEqual(['auto_click_time', 'expand_2']);
   });
   it('자동 장치 클릭 가속 자동화: 올려 둔 자동 장치를 0.1초마다 저절로 누른다', () => {
     // 수동 장치는 저절로 누르지 않는다

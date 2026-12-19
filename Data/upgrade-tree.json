@@ -312,6 +312,11 @@
       "note": "기본 2. 가속 중 생산량에 곱한다"
     },
     {
+      "id": "zone_surge",
+      "name": "칸 전체 가속",
+      "note": "기본 0. 1이면 구역 칸을 3초 꾹 눌러 그 구역 전체를 클릭 가속한다"
+    },
+    {
       "id": "click_range",
       "name": "클릭 범위",
       "note": "기본 1. 누르면 육각 거리 (값 − 1) 안의 칸 장치가 함께 눌린다: 1칸 · 7칸 · 19칸"
@@ -1004,6 +1009,87 @@
       "designNote": "B23",
       "tags": [
         "초반"
+      ],
+      "pos": null
+    },
+    {
+      "id": "auto_click_time",
+      "name": "클릭 가속 시간 II",
+      "status": "idea",
+      "maxLevel": 4,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            1200000.0,
+            2400000.0,
+            4800000.0,
+            9600000.0
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "auto_click",
+            "minLevel": 12
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "add",
+          "target": "auto_click",
+          "value": 60,
+          "perLevel": true
+        }
+      ],
+      "description": "클릭 가속 시간 +{value1}초. 60초에서 120 · 180 · 240 · 300초까지",
+      "designNote": "자동 장치 클릭 가속 12레벨(60초) 뒤에 연다. 비용은 클릭 가속의 ×2 를 이은 임시값 (2026-12-20 사용자 요청, ROADMAP B121)",
+      "tags": [
+        "클릭"
+      ],
+      "pos": null
+    },
+    {
+      "id": "zone_surge",
+      "name": "칸 전체 가속",
+      "status": "idea",
+      "maxLevel": 1,
+      "cost": [
+        {
+          "resource": "energy",
+          "values": [
+            20000000.0
+          ]
+        }
+      ],
+      "requires": {
+        "all": [
+          {
+            "node": "auto_click_time",
+            "minLevel": 4
+          },
+          {
+            "node": "expand_2",
+            "minLevel": 1
+          }
+        ],
+        "any": []
+      },
+      "effects": [
+        {
+          "type": "add",
+          "target": "zone_surge",
+          "value": 1,
+          "perLevel": false
+        }
+      ],
+      "description": "구역 화면에서 구역을 3초 꾹 누르면 그 구역 전체가 클릭 가속된다 (들어가지 않는다)",
+      "designNote": "클릭 가속 시간 II 를 다 올린 뒤에 연다. 비용은 임시값 (2026-12-20 사용자 요청, ROADMAP B121)",
+      "tags": [
+        "클릭"
       ],
       "pos": null
     },

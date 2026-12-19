@@ -516,6 +516,26 @@ test('클릭 범위 강화: 빈 칸을 눌러도 둘레 장치가 눌린다', as
   expect(await page.evaluate(() => (window as any).store.sel)).toEqual([]);
 });
 
+test('구역 클릭 가속: 구역 안에서 누르면 그 구역 한 벌만, 구역을 3초 꾹 누르면 그 구역 전체 (들어가지 않는다)', async ({ page }) => {
+  await open(page, 'zone3');
+  await page.evaluate(() => { const s = (window as any).store; Object.assign(s.game.stats, { auto_click: 300, zone_surge: 1, click_range: 3 }); });
+  // 구역 화면: 맨 위 구역 5 를 3초 꾹 누른다
+  const p = await at(page, 1.5, 1.5);
+  await page.mouse.move(p.x, p.y);
+  await page.mouse.down();
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: 'test-results/zone-hold.png' });
+  expect(await game(page, (g) => g.rt[5].surge)).toBe(0);
+  await page.waitForTimeout(1800);
+  await page.mouse.up();
+  expect(await game(page, (g) => g.rt[5].surge)).toBeGreaterThan(290);
+  expect(await page.evaluate(() => (window as any).store.view)).toEqual([]); // 들어가지 않았다
+  await page.screenshot({ path: 'test-results/zone-whole.png' });
+  // 짧게 누르면 지금처럼 들어간다
+  await page.mouse.click(p.x, p.y);
+  await expect.poll(() => page.evaluate(() => (window as any).store.view)).toEqual([5]);
+});
+
 test('첫 발견 카드: 줄을 서서 하나씩, 도감에서 보기와 다시 보기', async ({ page }) => {
   await open(page, 'discovery&guide=1');
   const card = page.getByTestId('discovery');

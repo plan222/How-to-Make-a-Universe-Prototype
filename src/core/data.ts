@@ -130,7 +130,7 @@ export const MADE = ['proton', 'neutron', ...ELEMENTS] as const;
 export type Made = (typeof MADE)[number];
 const ENERGY_STATS = Object.fromEntries(MADE.map((r) => [`energy_${r}`, 1])) as Record<`energy_${Made}`, number>;
 export const BASE_STATS = {
-  quark_production: 1, electron_production: 1, assembly_ratio: 1, carry_rate: 1, output_queue: 20, click_boost: 0, make_queue: 1, manual_quark_time: 1, auto_click: 0, auto_click_mult: 2, click_range: 1, auto_click_auto: 0,
+  quark_production: 1, electron_production: 1, assembly_ratio: 1, carry_rate: 1, output_queue: 20, click_boost: 0, make_queue: 1, manual_quark_time: 1, auto_click: 0, auto_click_mult: 2, click_range: 1, zone_surge: 0, auto_click_auto: 0,
   void_io_speed: 2, void_capacity: 1000, device_limit: 12, ...ENERGY_STATS,
   // 천체 보상 (PRD 11.7). 트리 노드가 아니라 만든 천체 수에서 나온다
   /** 종류마다 무료로 놓는 업 · 다운쿼크 수동 생성기 수 */

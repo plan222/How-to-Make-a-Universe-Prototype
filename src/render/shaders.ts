@@ -167,6 +167,10 @@ void main() {
     float dEdge = abs(sdRHex(p, 0.86, 0.1));
     float ringA = 1.0 - smoothstep(0.018, 0.018 + fwidth(dEdge) * 1.5, dEdge);
     z.rgb = mix(z.rgb, vec3(1.25), ringA * selected); z.a = max(z.a, ringA * selected);
+    // 칸 전체 가속: 장치처럼 노란 테두리가 12시에서 시계 방향으로 줄어든다 (B121)
+    float zsg = v5.x, zea = fract(atan(p.x, p.y) / 6.2831853 + 1.0);
+    float zarc = (1.0 - smoothstep(0.034, 0.034 + fwidth(dEdge) * 1.5, dEdge)) * step(1.0 - zsg, zea) * step(0.001, zsg);
+    z.rgb = mix(z.rgb, vec3(1.0, 0.78, 0.38) * 1.5, zarc); z.a = max(z.a, zarc);
     // 막힌 장치를 품은 구역은 모서리에 빨간 점
     float dot_ = fillAA(length(p - vec2(0.45, 0.5)) - 0.075) * blocked * (0.55 + 0.45 * sin(uTime * 2.6));
     z.rgb = mix(z.rgb, vec3(1.7, 0.16, 0.2), dot_); z.a = max(z.a, dot_);

@@ -72,11 +72,31 @@ export interface MainInput {
 const SUPPLY_MAX = 1e75;
 const UNBOUNDED = 1e70;
 
+const envKey = (env: Env) => `${env.quark_production},${env.electron_production},${env.assembly_ratio},${env.void_io_speed},${env.voidFull},${env.special_zone},${env.celWants.join()},${MADE.map((r) => env[`energy_${r}`]).join()}`;
+/** 구역 한 벌에만 걸린 클릭 가속 (ROADMAP B121). 설계는 여러 구역이 나눠 쓰므로, 가속이 걸린 구역만 따로 다시 구한다.
+ *  surge: 이 격자의 칸 → 배율, inner: 이 격자의 구역 칸 → 그 안쪽 */
+export interface Override { surge: Map<number, number>; inner: Map<number, Override> }
+const overKey = (o: Override): string =>
+  `${[...o.surge].sort((a, b) => a[0] - b[0]).map(([c, k]) => `${c}*${k}`).join(',')}[${[...o.inner].sort((a, b) => a[0] - b[0]).map(([c, x]) => `${c}:${overKey(x)}`).join(';')}]`;
+let overCache = new Map<string, WeakMap<Design, Analysis>>();
+
 let caches = new Map<string, WeakMap<Design, Analysis>>();
 /** closed: 막힌 결과구 (비트 0 · 1 · 2, true 면 모두). 바깥에서 이어 받지 않은 결과구로는 아무것도 나가지 못한다. 그리로만 가던 장치만 멈추고 나머지는 돈다 */
-export function analyze(d: Design, env: Env, closed: boolean | number = 0): Analysis {
+export function analyze(d: Design, env: Env, closed: boolean | number = 0, over?: Override): Analysis {
   closed = closed === true ? 7 : closed === false ? 0 : closed;
-  const key = `${closed},${env.quark_production},${env.electron_production},${env.assembly_ratio},${env.void_io_speed},${env.voidFull},${env.special_zone},${env.celWants.join()},${MADE.map((r) => env[`energy_${r}`]).join()}`;
+  if (over && (over.surge.size || over.inner.size)) {
+    // 가속이 걸린 구역 한 벌: 가속 모양마다 따로 기억한다 (가속은 몇 초 · 몇 벌뿐이다)
+    const key = `${closed},${envKey(env)}|${overKey(over)}`;
+    let cache = overCache.get(key);
+    if (!cache) {
+      if (overCache.size > 64) overCache = new Map();
+      overCache.set(key, (cache = new WeakMap()));
+    }
+    let hit = cache.get(d);
+    if (!hit) cache.set(d, (hit = compute(d, env, closed, over)));
+    return hit;
+  }
+  const key = `${closed},${envKey(env)}`;
   let cache = caches.get(key);
   if (!cache) {
     if (caches.size > 8) caches = new Map();
@@ -87,9 +107,9 @@ export function analyze(d: Design, env: Env, closed: boolean | number = 0): Anal
   return hit;
 }
 
-function compute(d: Design, env: Env, closed: number): Analysis {
+function compute(d: Design, env: Env, closed: number, over?: Override): Analysis {
   const all = d.supply.map((r) => (r ? SUPPLY_MAX : 0));
-  const full = evaluate(d, env, all, undefined, closed);
+  const full = evaluate(d, env, all, undefined, closed, over);
   // 항성 · 보관함으로 곧장 흘러가는 공급은 끝없이 먹는다. 나머지 장치의 가동률과 엮지 않고 따로 흐르게 한다
   const open = [0, 1, 2].filter((p) => full.supply[p] > UNBOUNDED);
   const outRes = full.out?.res ?? null, outsRes = full.outs.map((o) => o?.res ?? null);
@@ -99,10 +119,10 @@ function compute(d: Design, env: Env, closed: number): Analysis {
     out: rates(g).reduce((a, b) => a + b, 0), outs: rates(g), fx: g.fx,
   });
   if (!open.length) return { outRes, outsRes, modes: [toMode(full, [0, 1, 2])], grid: full };
-  const base = evaluate(d, env, all.map((x, p) => (open.includes(p) ? 0 : x)), undefined, closed);
+  const base = evaluate(d, env, all.map((x, p) => (open.includes(p) ? 0 : x)), undefined, closed, over);
   const modes = [toMode(base, [0, 1, 2])];
   for (const p of open) {
-    const g = evaluate(d, env, all.map((x, q) => (open.includes(q) && q !== p ? 0 : x)), undefined, closed);
+    const g = evaluate(d, env, all.map((x, q) => (open.includes(q) && q !== p ? 0 : x)), undefined, closed, over);
     const fx = noEffects();
     addEffects(fx, g.fx, 1);
     addEffects(fx, base.fx, -1);
@@ -129,7 +149,7 @@ export function outResAt(g: Grid, i: number, env: Env, store?: (c: number) => Am
 }
 
 /** 격자 하나의 흐름을 구한다. supply 는 공급구마다 들어올 수 있는 초당 양 */
-export function evaluate(g: Grid, env: Env, supply: number[] = [0, 0, 0], main?: MainInput, closed = 0): GridResult {
+export function evaluate(g: Grid, env: Env, supply: number[] = [0, 0, 0], main?: MainInput, closed = 0, over?: Override): GridResult {
   const units: Unit[] = [];
   const meta: { cell: number; fx?: Effects; needs?: { port: number; res: Res }[]; buf?: string }[] = [];
   const edges: Edge[] = [];
@@ -137,11 +157,13 @@ export function evaluate(g: Grid, env: Env, supply: number[] = [0, 0, 0], main?:
   const unitsOf: number[][] = g.cells.map(() => []);
   // 조립기는 가속된 장치에서 재료를 받으면 그 배율만큼 처리량 상한이 풀린다 (보관함을 거쳐도). 재료가 늘지 않으면 더 만들지 않는다
   const into = new Map<number, number[]>();
-  if (main?.surge) for (const l of links(g)) if (l.from >= 0 && l.to >= 0) into.set(l.to, [...(into.get(l.to) ?? []), l.from]);
+  // 칸의 클릭 가속 배율: 판은 장치마다(main), 구역 한 벌은 over 로 받는다
+  const surgeK = (c: number) => Math.max(main?.surge?.(c) ?? 1, over?.surge.get(c) ?? 1);
+  if (main?.surge || over?.surge.size) for (const l of links(g)) if (l.from >= 0 && l.to >= 0) into.set(l.to, [...(into.get(l.to) ?? []), l.from]);
   const eff = new Map<number, number>();
   const surgeAt = (i: number, seen = new Set<number>()): number => {
     if (eff.has(i)) return eff.get(i)!;
-    let k = main?.surge?.(i) ?? 1;
+    let k = surgeK(i);
     const kind = g.cells[i]?.kind;
     if ((kind === 'assembler' || kind === 'storage') && !seen.has(i)) { seen.add(i); for (const f of into.get(i) ?? []) k = Math.max(k, surgeAt(f, seen)); }
     eff.set(i, k);
@@ -149,7 +171,7 @@ export function evaluate(g: Grid, env: Env, supply: number[] = [0, 0, 0], main?:
   };
   const add = (cell: number, u: Unit, m: Omit<(typeof meta)[number], 'cell'> = {}) => {
     // 클릭 가속 중인 칸은 받는 양 · 내는 양 · 일으키는 일이 모두 배율만큼
-    const k = cell >= 0 && m.buf === undefined ? (g.cells[cell]?.kind === 'assembler' ? surgeAt(cell) : main?.surge?.(cell) ?? 1) : 1;
+    const k = cell >= 0 && m.buf === undefined ? (g.cells[cell]?.kind === 'assembler' ? surgeAt(cell) : surgeK(cell)) : 1;
     if (k !== 1) {
       u = { ...u, needs: u.needs.map((x) => x * k), out: u.out * k };
       if (m.fx) { const fx = noEffects(); addEffects(fx, m.fx, k); m = { ...m, fx }; }
@@ -174,7 +196,7 @@ export function evaluate(g: Grid, env: Env, supply: number[] = [0, 0, 0], main?:
   };
   // 결과를 이어 받는 곳이 없는 결과구는 막은 채로 본다
   const sends = new Set(links(g).filter((l) => !isResult(l.to) || !(closed & (1 << resultPort(l.to)))).map((l) => `${l.from},${l.out ?? 0}`));
-  const zoneOf = (i: number) => analyze(g.cells[i]!.design!, env, [0, 1, 2].reduce((m, p) => (sends.has(`${i},${p}`) ? m : m | (1 << p)), 0));
+  const zoneOf = (i: number) => analyze(g.cells[i]!.design!, env, [0, 1, 2].reduce((m, p) => (sends.has(`${i},${p}`) ? m : m | (1 << p)), 0), over?.inner.get(i));
   /** 구역의 결과구마다 내보내는 유닛 */
   const zoneOut = new Map<string, number[]>();
 

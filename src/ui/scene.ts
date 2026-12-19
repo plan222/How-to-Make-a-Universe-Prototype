@@ -3,7 +3,7 @@ import { analyze, type Analysis, type GridResult, type LinkStatus } from '../cor
 import { BASIC_STORAGE_CAP, isManual, type Res } from '../core/data';
 import { deviceCount, dimOf, isEmptyZone, limitedDevices, links, outSide, portPoint, portSide, portSideOf, wireRoute, zoneCells, type Design, type Grid, type Wire } from '../core/design';
 import { HEX_R, cornerDir, flowerR, flowerReach, toView, viewCenter, type Dim } from '../core/hex';
-import { envOf, makeTime, storeTotal, type Game, type Loose } from '../core/game';
+import { surgeLeft, envOf, makeTime, storeTotal, type Game, type Loose } from '../core/game';
 import { RES_COLOR, deviceLook, resIcon, rgb } from '../render/colors';
 import { portsOf } from '../render/icons';
 import type { Seg, Tile } from '../render/renderer';
@@ -50,7 +50,9 @@ export function isBlocked(g: Game, r: GridResult, grid: Grid, i: number, main: b
   return !!s && ['noOutput', 'noRecipe', 'noRes', 'blocked', 'voidFull', 'empty'].includes(s.reason) || (s?.reason === 'short' && s.act < 1e-6);
 }
 
-export function buildTiles(g: Game, grid: Grid, r: GridResult, main: boolean, margin: number, sel: Set<number>): Tile[] {
+export function buildTiles(g: Game, grid: Grid, r: GridResult, main: boolean, margin: number, sel: Set<number>, path: readonly number[] = []): Tile[] {
+  // 클릭 가속 남은 비율 (판 칸 · 구역 한 벌 안 칸 · 구역 칸 전체)
+  const surge = (i: number) => (g.stats.auto_click > 0 ? Math.min(1, surgeLeft(g, path, i) / g.stats.auto_click) : 0);
   const tiles: Tile[] = [];
   grid.cells.forEach((d, i) => {
     if (!d || isEmptyZone(d)) return;
@@ -60,7 +62,7 @@ export function buildTiles(g: Game, grid: Grid, r: GridResult, main: boolean, ma
       tiles.push({
         x: viewCenter(dimOf(grid), i).x + margin, y: viewCenter(dimOf(grid), i).y + margin, scale: 1, icon: look.icon, color: rgb(look.color), kind: 3, fill: fillLevel(d.design!, g.stats.device_limit),
         act: Math.min(1, Math.max(0.5, (s?.act ?? 0) ** 0.5)), selected: sel.has(i) ? 1 : 0, phase: (i * 1.7) % 6.28, ports: portsOf(d),
-        blocked: innerBlocked(d.design!, g) || (s && BLOCKED.includes(s.reason)) ? 1 : 0,
+        blocked: innerBlocked(d.design!, g) || (s && BLOCKED.includes(s.reason)) ? 1 : 0, surge: surge(i),
       });
       return;
     }
@@ -74,7 +76,7 @@ export function buildTiles(g: Game, grid: Grid, r: GridResult, main: boolean, ma
       act: manual ? (making ? 1 : 0.25) : Math.min(1, Math.max(s?.reason === 'ok' ? 0.5 : 0, (s?.act ?? 0) ** 0.5)),
       selected: sel.has(i) ? 1 : 0, kind: manual ? 1 : 0, phase: (i * 1.7) % 6.28, ports: portsOf(d),
       progress: making ? Math.min(1, rt.making / makeTime(g, d.kind)) : 0,
-      surge: rt && rt.surge > 0 && g.stats.auto_click > 0 ? Math.min(1, rt.surge / g.stats.auto_click) : 0,
+      surge: surge(i),
       blocked: isBlocked(g, r, grid, i, main) && !sel.has(i) ? 1 : 0, dim: s?.reason === 'short' ? 1 : 0,
     });
   });

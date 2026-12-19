@@ -6,7 +6,7 @@ import { mainProduct } from '../core/analysis';
 import { CELESTIALS, celNeed } from '../core/celestial';
 import { drawCel } from './celIcons';
 import * as E from '../core/edit';
-import { acceptsItem, analysisOf, growOffset, celSplitLinks, autoTap, cometMult, pressCells, dragItem, dropLoose, envOf, pending, storeTotal, surgeOf, type Loose } from '../core/game';
+import { acceptsItem, analysisOf, growOffset, celSplitLinks, analysisAt, autoTap, cometMult, pressCells, pressZone, surgeMultAt, surgeWhole, dragItem, dropLoose, envOf, pending, storeTotal, type Loose } from '../core/game';
 import { fmt, fmtPct } from '../core/format';
 import { EXPAND_SHOW, store } from '../app/store';
 import { RES_COLOR, chipText, deviceLook } from '../render/colors';
@@ -31,7 +31,13 @@ interface Drag {
   group?: number[];
   /** 떠 있는 쿼크가 있는 동안은 영역 선택을 하지 않는다. 놓친 끌기가 조립기를 고르지 않게 */
   noArea?: boolean;
+  /** 누르기 시작한 때 (ms). 구역을 3초 꾹 누르면 칸 전체 가속 */
+  t0?: number;
+  /** 꾹 누르기로 칸 전체 가속을 걸었다: 놓아도 구역에 들어가지 않는다 */
+  held?: boolean;
 }
+/** 칸 전체 가속: 구역을 이만큼 꾹 누른다 (ms) */
+const HOLD_MS = 3000;
 /** 판이 드러나는 시간 (ms) */
 const REVEAL_MS = 1500;
 /** 포트 원의 반지름: 마우스를 올린 장치 · 선을 끄는 동안 (UI U5.2) */
@@ -118,15 +124,17 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
   /** 핵자 조립기는 끌어도 옮겨진다 */
   const isAsm = (i: number) => main && i >= 0 && grid().cells[i]?.kind === 'manual_assembler';
   /** 클릭 범위(클릭 범위 강화): 본판에서 누르면 함께 눌리는 칸들. 1 칸 → 둘레 6칸까지 7칸 → 두 겹 19칸 */
-  const areaCells = (i: number): number[] => clickDisk(dm, i, main ? store.game.stats.click_range - 1 : 0);
+  const areaCells = (i: number): number[] => clickDisk(dm, i, store.zoneLevel ? 0 : store.game.stats.click_range - 1);
   /** 손으로 누른 범위: 범위가 1칸보다 크면 누른 순간 잠깐 보인다 */
   const hit = (i: number) => {
     const cells = areaCells(i);
     if (cells.length > 1) pulse.current = { cells, at: performance.now() };
+    // 구역 안에서는 그 구역 한 벌의 자동 장치에 클릭 가속 (B121)
+    if (!main) { pressZone(store.game, store.view, cells); return new Set<number>(); }
     return pressCells(store.game, cells);
   };
   /** 장치 · 빈 칸 좌클릭: 고르지 않고 범위 안 장치에 빨리 만들기 · 클릭 가속만 한다 (빈 칸이면 둘레만). 메뉴는 우클릭 */
-  const press = (i: number) => { store.sel = []; if (grid().cells[i]?.kind === 'celestial') { store.openCel(); return; } if (main) hit(i); };
+  const press = (i: number) => { store.sel = []; if (grid().cells[i]?.kind === 'celestial') { store.openCel(); return; } hit(i); };
   const make = (i: number) => {
     const g = store.game;
     if (!hit(i).has(i) && g.rt[i]!.queue.length >= g.stats.output_queue) {
@@ -248,7 +256,7 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
     const p = pos(e), i = cellAt(p);
     mouse.current = p;
     glRef.current!.setPointerCapture(e.pointerId);
-    const base: Drag = { kind: 'area', from: p, now: p, moved: false, cell: i, index: -1, done: new Set(), warned: false };
+    const base: Drag = { kind: 'area', from: p, now: p, moved: false, cell: i, index: -1, done: new Set(), warned: false, t0: performance.now() };
     // 마우스를 올린 장치(또는 판 테두리)의 포트를 잡으면 선을 끈다 (UI U5.2)
     const hold = store.tool === 'select' && !store.pasting && !looseAt(p) && !itemAt(p) ? portHit(p, [...openPorts(), ...(main ? [] : BORDER)], PORT_R * 1.5) : null;
     if (store.pasting && store.clip) {
@@ -319,8 +327,8 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
       else {
         if (!region && store.tool === 'select' && store.zoneLevel) {
           // 구역을 누르면 한 단 아래로. 항성 조립기는 상세를 연다
-          if (i >= 0 && grid().cells[i]?.kind === 'celestial') store.openCel(); else if (i >= 0) store.enter(i);
-        } else if (!region && store.tool === 'select') { if (i >= 0 && grid().cells[i]?.kind === 'celestial') { store.sel = []; store.openCel(); } else if (i >= 0 && (grid().cells[i] ? !isGen(i) : main)) press(i); else store.sel = []; }
+          if (d.held) { /* 꾹 눌러 칸 전체 가속을 걸었으면 들어가지 않는다 */ } else if (i >= 0 && grid().cells[i]?.kind === 'celestial') store.openCel(); else if (i >= 0) store.enter(i);
+        } else if (!region && store.tool === 'select') { if (i >= 0 && grid().cells[i]?.kind === 'celestial') { store.sel = []; store.openCel(); } else if (i >= 0 && (grid().cells[i] ? !isGen(i) : true)) press(i); else store.sel = []; }
         else store.sel = list.length === 1 && isGen(list[0]) ? [] : list.filter((c) => grid().cells[c]);
       }
     }
@@ -361,14 +369,14 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
     if (gr.size !== size || dimH(dimOf(gr)) !== high) return;
     const dpr = Math.min(devicePixelRatio || 1, 2), W = Math.round(span * dpr);
     r.resize(W, Math.round(spanH * dpr));
-    const res = main ? g.last : analysisOf(g, gr as Design).grid;
+    const res = main ? g.last : analysisAt(g, store.view, gr as Design).grid;
     const m = mouse.current, hover = on && m ? cellAt(m) : -1, d = drag.current;
     const hb = hover >= 0 ? box(hover) : { x: 0, y: 0 }, hx = hb.x, hy = hb.y;
     // 클릭 자동화: 끌고 있지 않을 때 올려 둔 칸을 저절로 누른다 (간격 제한은 코어가 지킨다)
     if (main && hover >= 0 && !d && store.tool === 'select') autoTap(g, hover, areaCells(hover));
     if (store.hoverCell !== hover) store.hoverCell = hover;
     const sel = new Set(store.sel);
-    const tiles = buildTiles(g, gr, res, main, margin, sel);
+    const tiles = buildTiles(g, gr, res, main, margin, sel, store.view);
     const focus = new Set(sel);
     if (hover >= 0 && gr.cells[hover]) focus.add(hover);
     // 선은 늘 보인다. 칸 사이 틈을 따라 장치 밑에 그린다 (PRD 5.4). 몸체 밖에서 마우스를 올린 선은 밝힌다
@@ -535,6 +543,16 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
       ctx.strokeStyle = `rgba(255,200,97,${0.85 * (1 - pk2)})`; ctx.lineWidth = 0.035;
       for (const i of pl.cells) { hexPath(ctx, vc(i).x, vc(i).y, 0.47); ctx.stroke(); }
     } else if (pl) pulse.current = null;
+    // 칸 전체 가속 (B121): 구역 화면에서 구역을 꾹 누르는 동안 노란 호가 차오르고, 3초가 되면 그 구역 전체가 가속된다
+    if (d && d.kind === 'area' && !d.moved && !d.held && d.t0 !== undefined && store.zoneLevel && store.tool === 'select' && d.cell >= 0 && gr.cells[d.cell]?.kind === 'zone' && g.stats.zone_surge > 0) {
+      const f = (now - d.t0) / HOLD_MS;
+      if (f >= 1) d.held = surgeWhole(g, store.view, d.cell);
+      else if (f > 0.08) {
+        const c = vc(d.cell);
+        ctx.strokeStyle = 'rgba(255,200,97,.9)'; ctx.lineWidth = 0.06; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.arc(c.x, c.y, 0.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * f); ctx.stroke(); ctx.lineCap = 'butt';
+      }
+    }
     // 초당 생산량: 자동 장치 칸 아래쪽 테두리에 꼬리표. 칸 크기와 상관없이 같은 픽셀 크기. 내보내지 못하면 빨간 "멈춤"
     gr.cells.forEach((c, i) => {
       if (!c) return;
@@ -547,7 +565,7 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
       if (!want || isManual(c.kind)) return;
       // 순수 생성기는 내보내지 못해도 만드는 속도를 그대로 쓴다. 조립기 등은 실제로 내보내는 양
       // 혜성 가속 중이면 판 전체가 가속된다: 꼬리표 앞에 ×배율, 테두리 금색 (UI 11.8)
-      const comet = cometMult(g), k = main ? surgeOf(g, i) : 1, gen = c.kind.startsWith('gen_');
+      const comet = cometMult(g), k = surgeMultAt(g, store.view, i), gen = c.kind.startsWith('gen_');
       const rate = gen ? (c.kind === 'gen_electron' ? g.stats.electron_production : g.stats.quark_production) * k * comet : made ? res.cellFx[i]?.made[made] ?? 0 : st?.out?.rate ?? 0;
       if (made && !(rate > 1e-12)) return;
       const stop = !(rate > 1e-12);

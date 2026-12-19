@@ -189,7 +189,8 @@ const ELEMENT_ENERGY: Record<number, Res[]> = {
 export function statsOf(lv: Levels, done: number): Stats {
   const s = computeStats(lv), at = (n: number) => done >= n;
   if (at(1)) s.manual_free += 1;
-  if (at(2)) s.auto_click_auto = 1;
+  // 첫 빛: 클릭 범위 +1. 클릭 범위 강화 노드와 둘 다 있어야 두 겹(19칸)이 된다 (B122)
+  if (at(2)) s.click_range += 1;
   if (at(3)) s.assembly_ratio *= 2;
   if (at(4)) s.drawer = 1;
   if (at(5)) s.special_zone = 1;
@@ -472,18 +473,6 @@ function surge(g: Game, cell: number, auto = false): boolean {
   if (!auto || rt.surge <= 0) g.events.push({ type: 'surge', cell, seconds: k, mult: g.stats.auto_click_mult });
   rt.surge = k;
   return true;
-}
-/** 자동 장치 클릭 가속 자동화(첫 빛 보상): 마우스를 올려 둔 자동 장치를 누른 것처럼 가속을 이어 간다.
- *  0.1초 간격 제한이 그대로라 초당 10번이다. 클릭 범위 안의 자동 장치도 함께. 수동 장치는 누르지 않는다 */
-export function autoTap(g: Game, cell: number, cells: readonly number[] = [cell]): boolean {
-  if (g.clickWait > 1e-9 || g.stats.auto_click_auto <= 0) return false;
-  let hit = false;
-  for (const c of cells) {
-    const d = g.main.cells[c];
-    if (d && g.rt[c] && !isManual(d.kind) && surge(g, c, true)) hit = true;
-  }
-  if (hit) g.clickWait = CLICK_INTERVAL;
-  return hit;
 }
 /** 구역 안 클릭 가속 한 칸 (B121) */
 export interface ZoneSurge { path: number[]; cell: number; t: number }

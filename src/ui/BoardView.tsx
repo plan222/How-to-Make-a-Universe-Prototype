@@ -6,7 +6,7 @@ import { mainProduct } from '../core/analysis';
 import { CELESTIALS, celNeed } from '../core/celestial';
 import { drawCel } from './celIcons';
 import * as E from '../core/edit';
-import { acceptsItem, analysisOf, growOffset, celSplitLinks, analysisAt, autoTap, cometMult, pressCells, pressZone, surgeMultAt, surgeWhole, dragItem, dropLoose, envOf, pending, storeTotal, type Loose } from '../core/game';
+import { acceptsItem, analysisOf, growOffset, celSplitLinks, analysisAt, cometMult, pressCells, pressZone, surgeMultAt, surgeWhole, dragItem, dropLoose, envOf, pending, storeTotal, type Loose } from '../core/game';
 import { fmt, fmtPct } from '../core/format';
 import { EXPAND_SHOW, store } from '../app/store';
 import { RES_COLOR, chipText, deviceLook } from '../render/colors';
@@ -372,8 +372,6 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
     const res = main ? g.last : analysisAt(g, store.view, gr as Design).grid;
     const m = mouse.current, hover = on && m ? cellAt(m) : -1, d = drag.current;
     const hb = hover >= 0 ? box(hover) : { x: 0, y: 0 }, hx = hb.x, hy = hb.y;
-    // 클릭 자동화: 끌고 있지 않을 때 올려 둔 칸을 저절로 누른다 (간격 제한은 코어가 지킨다)
-    if (main && hover >= 0 && !d && store.tool === 'select') autoTap(g, hover, areaCells(hover));
     if (store.hoverCell !== hover) store.hoverCell = hover;
     const sel = new Set(store.sel);
     const tiles = buildTiles(g, gr, res, main, margin, sel, store.view);

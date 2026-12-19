@@ -8,7 +8,7 @@ import { DISCOVERIES, discoveryLines, recipeLine } from '../../src/core/discover
 import { RESULT, inPorts, ioOf, links, midIndex, outPorts, outSide, portPoint, portSide, price, resultId, supplyId, wireLength, wireRoute, type Design, type Device } from '../../src/core/design';
 import { CELESTIALS, celNeed } from '../../src/core/celestial';
 import { fmt, parseEnergy } from '../../src/core/format';
-import { START_CELL, JAM_MAX, applyLevels, setEnergy, acceptsItem, autoTap, celBlock, celEta, celGauges, celJam, celSplit, celSplitLinks, handPickHint, boost, buyNode, canRecipe, catchSky, findCel, giveItem, have, nextGoal, makeTime, pending, dropLoose, emptyStore, gridAtPath, makeGame, newGame, nodeState, pressCells, pressZone, refresh, surgeMultAt, surgeWhole, startMaking, statsOf, storeTotal, surgeOf, tick, type Game } from '../../src/core/game';
+import { START_CELL, JAM_MAX, applyLevels, setEnergy, acceptsItem, celBlock, celEta, celGauges, celJam, celSplit, celSplitLinks, handPickHint, boost, buyNode, canRecipe, catchSky, findCel, giveItem, have, nextGoal, makeTime, pending, dropLoose, emptyStore, gridAtPath, makeGame, newGame, nodeState, pressCells, pressZone, refresh, surgeMultAt, surgeWhole, startMaking, statsOf, storeTotal, surgeOf, tick, type Game } from '../../src/core/game';
 import * as E from '../../src/core/edit';
 import { deserialize, serialize } from '../../src/core/save';
 import { share } from '../../src/core/solver';
@@ -467,7 +467,9 @@ describe('초반 시나리오 (PRD 10.1)', () => {
   });
   it('클릭 범위 강화: 누른 칸 둘레 육각 범위의 장치가 함께 눌린다', () => {
     expect(NODE.click_boost_auto).toBeUndefined(); // 클릭 강화 자동화는 없앴다
-    expect([NODE.click_range.maxLevel, computeStats({}).click_range, computeStats({ click_range: 2 }).click_range]).toEqual([2, 1, 3]);
+    expect([NODE.click_range.maxLevel, computeStats({}).click_range, computeStats({ click_range: 1 }).click_range]).toEqual([1, 1, 2]);
+    // 첫 빛 보상 +1: 노드와 둘 다 있어야 두 겹
+    expect([statsOf({}, 2).click_range, statsOf({ click_range: 1 }, 1).click_range, statsOf({ click_range: 1 }, 2).click_range]).toEqual([2, 2, 3]);
     expect(clickDisk(8, 18, 0)).toEqual([18]);
     // 한 겹: 그 칸과 둘레 6칸 (육각 이웃)
     const one = clickDisk(8, 18, 1);
@@ -475,7 +477,7 @@ describe('초반 시나리오 (PRD 10.1)', () => {
     expect(one).toHaveLength(7);
     expect(clickDisk(8, 27, 2)).toHaveLength(19); // 두 겹
     expect(clickDisk(8, 0, 1)).toEqual([0, 1, 8]); // 판 밖은 뺀다
-    const g = makeGame({ ...SCENARIOS.generators.make(), levels: levelsFor('click_boost:1', 'click_range:2'), energy: 0 });
+    const g = makeGame({ ...SCENARIOS.generators.make(), levels: levelsFor('click_boost:1', 'click_range'), energy: 0, cel: { k: 2, got: {} } });
     g.main = { ...g.main, wires: [] };
     const gens = g.main.cells.flatMap((c, i) => (c && isManualGen(c.kind) ? [i] : []));
     expect(gens.length).toBeGreaterThan(1);
@@ -491,7 +493,7 @@ describe('초반 시나리오 (PRD 10.1)', () => {
   });
   it('구역 안 클릭 가속: 누른 구역 한 벌만 빨라지고, 같은 설계의 다른 구역은 그대로다 (B121)', () => {
     const g = SCENARIOS.zone3.make();
-    g.levels = { ...g.levels, auto_click: 12, auto_click_time: 4, zone_surge: 1, click_range: 2 };
+    g.levels = { ...g.levels, auto_click: 12, auto_click_time: 4, zone_surge: 1, click_range: 1 };
     applyLevels(g); refresh(g);
     expect([g.stats.auto_click, g.stats.zone_surge]).toEqual([300, 1]);
     const base = g.last.fx.energy, copies = 16 * 9;
@@ -524,23 +526,6 @@ describe('초반 시나리오 (PRD 10.1)', () => {
     expect([1, 2, 3, 4].map((l) => computeStats({ auto_click: 12, auto_click_time: l }).auto_click)).toEqual([120, 180, 240, 300]);
     expect(NODE.auto_click_time.requires.all).toEqual([{ node: 'auto_click', minLevel: 12 }]);
     expect(NODE.zone_surge.requires.all.map((r) => r.node)).toEqual(['auto_click_time', 'expand_2']);
-  });
-  it('자동 장치 클릭 가속 자동화: 올려 둔 자동 장치를 0.1초마다 저절로 누른다', () => {
-    // 수동 장치는 저절로 누르지 않는다
-    const h = makeGame({ ...SCENARIOS.generators.make(), levels: levelsFor('click_boost:1'), cel: { k: 2, got: {} } });
-    expect(autoTap(h, 10)).toBe(false);
-    // 자동 장치는 첫 빛 보상이 있어야 한다
-    const a = makeGame({ ...SCENARIOS.auto.make(), levels: levelsFor('assembler', 'auto_click') });
-    const gen = a.main.cells.findIndex((c) => c?.kind === 'gen_up');
-    expect(autoTap(a, gen)).toBe(false);
-    // 자동 장치 클릭 가속 자동화는 첫 빛(두 번째 천체)의 보상이다
-    const b = makeGame({ ...SCENARIOS.auto.make(), levels: levelsFor('assembler', 'auto_click'), cel: { k: 2, got: {} } });
-    expect(autoTap(b, gen)).toBe(true);
-    expect(b.events.filter((e) => e.type === 'surge')).toHaveLength(1);
-    tick(b, 0.1); b.events.length = 0;
-    expect(autoTap(b, gen)).toBe(true);
-    expect(b.events.filter((e) => e.type === 'surge')).toHaveLength(0); // 이어 누르면 알림은 처음 한 번
-    expect(b.rt[gen]!.surge).toBe(b.stats.auto_click);
   });
   it('양성자 · 중성자 에너지 노드는 하나다', () => {
     expect(NODE.energy_nucleon.cost[0].values).toEqual([10, 50, 200, 800]);
@@ -1094,8 +1079,8 @@ describe('천체 (PRD 11장)', () => {
   const inside = (...path: number[]): E.Place => ({ path });
   it('보상은 만든 천체 수에서 나온다: 조립 비율 · 원소 에너지 · 공허 상한 해제 · 클릭 가속 시간', () => {
     const lv = levelsFor('auto_click:2');
-    expect(statsOf(lv, 0)).toMatchObject({ manual_free: 1, auto_click_auto: 0, assembly_ratio: 1, energy_carbon: 1 });
-    expect(statsOf(lv, 4)).toMatchObject({ manual_free: 2, auto_click_auto: 1, assembly_ratio: 2, drawer: 1, energy_carbon: 5, energy_oxygen: 1 });
+    expect(statsOf(lv, 0)).toMatchObject({ manual_free: 1, click_range: 1, assembly_ratio: 1, energy_carbon: 1 });
+    expect(statsOf(lv, 4)).toMatchObject({ manual_free: 2, click_range: 2, assembly_ratio: 2, drawer: 1, energy_carbon: 5, energy_oxygen: 1 });
     expect(statsOf(lv, 7)).toMatchObject({ assembly_ratio: 4, special_zone: 1, starfall: 1, energy_argon: 5, void_free: 0 });
     expect(statsOf(lv, 8).void_free).toBe(1);
     expect(statsOf(lv, 11).auto_click).toBe(statsOf(lv, 10).auto_click * 2);

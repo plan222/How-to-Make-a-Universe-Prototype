@@ -478,11 +478,8 @@ test('작은 창에서도 판이 한 화면에 들어온다', async ({ page }) =
 test('클릭 범위 강화: 장치를 누르면 둘레 두 겹(19칸)의 자동 장치가 함께 가속된다', async ({ page }) => {
   await open(page, 'gallery');
   expect(await game(page, (g) => [g.levels.click_boost_auto, g.levels.click_range, g.stats.click_range])).toEqual([undefined, 1, 2]);
-  await page.keyboard.press('t');
-  await page.locator('[data-node=click_range]').click();
-  await expect(page.locator('[data-node=click_range]')).toHaveClass(/done/);
-  await page.keyboard.press('Escape');
-  expect(await game(page, (g) => g.stats.click_range)).toBe(3);
+  // 두 겹은 노드 + 첫 빛 보상 둘 다 있어야 한다: 첫 빛 보상을 받은 것처럼
+  await page.evaluate(() => { (window as any).store.game.stats.click_range = 3; });
   // 자동 장치 하나를 누르면 범위 안 자동 장치가 모두 가속된다
   const { w, h, kinds } = await game(page, (g) => ({ w: g.main.size, h: g.main.h, kinds: g.main.cells.map((c: any) => c?.kind ?? null) as (string | null)[] }));
   const auto = (i: number) => ['gen_up', 'gen_down', 'gen_electron', 'assembler', 'void_out'].includes(kinds[i] ?? '');
@@ -501,18 +498,16 @@ test('클릭 범위 강화: 장치를 누르면 둘레 두 겹(19칸)의 자동 
 
 test('클릭 범위 강화: 빈 칸을 눌러도 둘레 장치가 눌린다', async ({ page }) => {
   await open(page, 'auto');
-  await game(page, (g) => { g.energy = 5000; });
-  await page.keyboard.press('t');
-  await page.locator('[data-node=click_range]').click();
-  await page.keyboard.press('Escape');
-  // 자동 장치가 한 칸씩 띄워 놓인 판: 사이 빈 칸 (1, 1) 의 두 겹 안에 (0, 0) · (2, 0) · (0, 2) · (2, 2) 가 든다
+  // 공허주머니가 클릭 범위 강화 뒤라 이미 한 겹(7칸)이다
+  expect(await game(page, (g) => g.stats.click_range)).toBe(2);
+  // 자동 장치가 한 칸씩 띄워 놓인 판: 사이 빈 칸 (1, 1) 의 한 겹 안에 (0, 2) · (2, 2) 가 든다
   const { w, kinds } = await game(page, (g) => ({ w: g.main.size, kinds: g.main.cells.map((c: any) => c?.kind ?? null) }));
   expect(kinds[w + 1]).toBeNull();
   const p = await at(page, 1.5, 1.5);
   await page.mouse.move(p.x, p.y);
   await page.screenshot({ path: 'test-results/click-range-empty.png' });
   await page.mouse.down(); await page.mouse.up();
-  expect(await game(page, (g) => g.rt.flatMap((r: any, i: number) => (r?.surge > 0 ? [i] : [])))).toEqual([0, 2, 2 * w, 2 * w + 2]);
+  expect(await game(page, (g) => g.rt.flatMap((r: any, i: number) => (r?.surge > 0 ? [i] : [])))).toEqual([2 * w, 2 * w + 2]);
   expect(await page.evaluate(() => (window as any).store.sel)).toEqual([]);
 });
 

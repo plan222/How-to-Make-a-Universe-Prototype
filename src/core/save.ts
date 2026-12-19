@@ -66,7 +66,8 @@ export function deserialize(text: string): Game & { view: number[] } {
   const g = makeGame({
     main, stage: s.stage, rt: main.cells.map((c, i) => (c ? { ...newRuntime(), ...s.rt[i] } : null)), flights: s.flights ?? [], loose: s.loose ?? [], wave: s.wave ?? WAVES.length, energy: s.energy,
     // 클릭 강화 자동화는 클릭 범위 강화 Lv.1 로 바꾼다 (B119)
-    levels: Object.fromEntries(Object.entries(s.levels.click_boost_auto && !s.levels.click_range ? { ...s.levels, click_range: 1 } : s.levels).filter(([id]) => NODE[id])), void: s.void,
+    // 레벨은 노드 최대까지 (클릭 범위 강화는 2레벨에서 1레벨이 되었다, B122)
+    levels: Object.fromEntries(Object.entries(s.levels.click_boost_auto && !s.levels.click_range ? { ...s.levels, click_range: 1 } : s.levels).filter(([id]) => NODE[id]).map(([id, v]) => [id, Math.min(v, NODE[id].maxLevel)])), void: s.void,
     registered: s.registered.filter((r) => known.has(r)), built: s.built ?? [], seen: s.seen ?? [], ...(s.priceLock ? { priceLock: s.priceLock } : {}), pinned: s.pinned && NODE[s.pinned] ? s.pinned : null, time: s.time, endedAt: s.endedAt,
     cel: { k: s.cel?.k ?? 0, got: s.cel?.got ?? {} }, celAt: s.celAt ?? [], sky: { ...newSky(), ...s.sky },
     drawer: (s.drawer ?? []).filter((x) => made[x.design]).map((x) => ({ name: x.name, design: made[x.design] })),

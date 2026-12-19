@@ -12,7 +12,7 @@ import { EXPAND_SHOW, store } from '../app/store';
 import { RES_COLOR, chipText, deviceLook } from '../render/colors';
 import { portsOf, resImage } from '../render/icons';
 import { Renderer, type Seg, type Tile } from '../render/renderer';
-import { borderPort, buildItems, buildTiles, buildWires, fillLevel, ghostTile, ghostWire, item, SHOWN, queuePos, stockKinds, stockPos, outPoint, route, sidePoint, viewRoute, wireKey, type Pt } from './scene';
+import { borderPort, buildItems, flowItems, buildTiles, buildWires, fillLevel, ghostTile, ghostWire, item, SHOWN, queuePos, stockKinds, stockPos, outPoint, route, sidePoint, viewRoute, wireKey, type Pt } from './scene';
 import { guide } from './guide';
 import { px } from './px';
 
@@ -373,7 +373,10 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
     if (main) for (const f of g.flights) flying.set(wireKey(f), f.res);
     const split = main ? new Set(celSplitLinks(g).map(wireKey)) : new Set<string>();
     const wires: Seg[] = buildWires(gr, res.links, margin, store.showWires || d?.kind === 'wire', focus, hotPipe, { flying, warn: (l) => split.has(wireKey(l)), pulse: 0.5 + 0.5 * Math.sin(now / 220) });
-    const items = main ? buildItems(g, margin, d?.kind === 'item' && d.moved ? { cell: d.cell, index: d.index } : null) : [];
+    const items = [
+      ...flowItems(gr, res.links, margin, now / 1000, store.showWires || d?.kind === 'wire', focus),
+      ...(main ? buildItems(g, margin, d?.kind === 'item' && d.moved ? { cell: d.cell, index: d.index } : null) : []),
+    ];
     const extra: Tile[] = [];
     const labels: { x: number; y: number; text: string; warn?: boolean }[] = [];
     if (hotPipe && m && !d) {

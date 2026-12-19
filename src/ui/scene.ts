@@ -108,6 +108,30 @@ export function buildItems(g: Game, margin: number, hide: { cell: number; index:
   return out;
 }
 
+/** 자동 장치의 선을 타는 낱개 (ROADMAP B115). 코어 상태가 아니라 흐름(초당)에서 그리는 연출: 흐름이 클수록 많고 빠르며, FLOW_CAP 부터는 같다 */
+export const FLOW_CAP = 6;
+/** flowItems 가 낱개를 그리는 선: 한 종류가 흐르고, 수동 장치에서 나오지 않는다 (수동 장치의 낱개는 코어가 하나씩 옮긴다, flights) */
+const carries = (grid: Grid, l: LinkStatus) => { const src = l.from >= 0 ? grid.cells[l.from] : null; return !!l.res && l.flow > 0 && !l.bad && !(src && isManual(src.kind)); };
+export function flowItems(grid: Grid, ls: LinkStatus[], margin: number, time: number, all: boolean, focus: Set<number>): { tile: Tile; res: Res }[] {
+  const out: { tile: Tile; res: Res }[] = [];
+  for (const l of ls) {
+    if (!carries(grid, l)) continue;
+    if (!all && !focus.has(l.from) && !focus.has(l.to)) continue;
+    const path = route(grid, l), len = path.slice(1).reduce((s, p, i) => s + Math.hypot(p.x - path[i].x, p.y - path[i].y), 0);
+    if (len <= 0) continue;
+    const k = Math.min(1, l.flow / FLOW_CAP), rate = Math.min(l.flow, FLOW_CAP);
+    // 초당 칸: 느린 흐름 2.5 → FLOW_CAP 에서 6. 낱개 사이는 속도 / 흐름, 너무 붙지 않게 0.3 칸 이상
+    const v = 2.5 + 3.5 * k, gap = Math.max(0.3, v / rate);
+    // 선마다 시작점을 엇갈려 모든 선이 같은 박자로 움직이지 않게
+    const start = ((time * v + (l.from * 7.3 + l.to * 3.1 + l.port) * 0.37) % gap + gap) % gap;
+    for (let d = start; d < len; d += gap) {
+      const p = along(path, d / len);
+      out.push({ res: l.res!, tile: item(l.res!, p.x + margin, p.y + margin, 0.26) });
+    }
+  }
+  return out;
+}
+
 /** 칸 가운데 (화면 좌표) */
 export const cellCenter = (g: Grid, i: number): Pt => viewCenter(dimOf(g), i);
 /** 장치 변 side 쪽으로 가운데에서 r 만큼 (화면 좌표). 큰 장치는 꽃모양 바깥 변까지 */
@@ -229,7 +253,9 @@ export function buildWires(grid: Grid, ls: LinkStatus[], margin: number, all: bo
     // 칸을 차지하지 않던 시절의 선과 같은 질감: 가는 자원 색 선 하나 + 은은한 번짐 + 흐르는 점. 마우스를 올리면 조금 굵게
     if (lit) under.push(...segments(path, '#ffffff', margin, { width: 0.03, alpha: 0.35 }));
     if (warn) under.push(...segments(path, WARN_COLOR, margin, { width: 0.07, alpha: 0.2 + 0.45 * (look.pulse ?? 1) }));
-    out.push(...segments(path, color, margin, { width: lit || warn ? 0.024 : 0.018, flow: l.flow > 0 || ride ? 1 : 0, alpha, dashed: l.bad ? 1 : 0 }));
+    // 낱개가 타고 가는 선(flowItems)에는 흐르는 점을 겹치지 않는다
+    const dots = (l.flow > 0 && !carries(grid, l)) || ride;
+    out.push(...segments(path, color, margin, { width: lit || warn ? 0.024 : 0.018, flow: dots ? 1 : 0, alpha, dashed: l.bad ? 1 : 0 }));
   }
   return [...under, ...out];
 }

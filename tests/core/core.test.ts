@@ -13,7 +13,7 @@ import * as E from '../../src/core/edit';
 import { deserialize, serialize } from '../../src/core/save';
 import { share } from '../../src/core/solver';
 import { NODE, NODES, computeStats, nextCost, validateTree, type TreeData } from '../../src/core/tree';
-import { fillLevel } from '../../src/ui/scene';
+import { fillLevel, flowItems, FLOW_CAP } from '../../src/ui/scene';
 import { guide } from '../../src/ui/guide';
 import type { Store } from '../../src/app/store';
 import { AUTO, BIG_CEL, Builder, HAND_DOWN, HAND_UP, SCENARIOS, hydrogenZone, levelsFor, stack, zone } from '../../src/app/scenarios';
@@ -326,6 +326,16 @@ describe('초반 시나리오 (PRD 10.1)', () => {
     expect(pay(at[3], 'manual_electron')).toBe(40); expect(pay(e5, 'manual_electron')).toBe(40);
     expect(E.placeCost(g, p, { kind: 'gen_up', rot: 0 })).toBe(80);
     expect(deserialize(serialize(g)).priceLock).toEqual(g.priceLock);
+  });
+  it('자동 장치의 선에는 흐름만큼 낱개가 타고 가고, FLOW_CAP 부터는 같다 · 수동 장치의 선은 그리지 않는다', () => {
+    const g = SCENARIOS.auto.make(), auto = g.last.links.filter((l) => l.res && l.flow > 0);
+    expect(auto.length).toBeGreaterThan(0);
+    const count = (k: number) => flowItems(g.main, g.last.links.map((l) => ({ ...l, flow: l.flow * k })), 0, 0, true, new Set()).length;
+    expect(count(1)).toBeGreaterThan(0);
+    expect(count(4)).toBeGreaterThan(count(1));
+    expect(count(FLOW_CAP * 100)).toBe(count(FLOW_CAP * 1e30));
+    const hand = SCENARIOS.generators.make();
+    expect(flowItems(hand.main, hand.last.links.map((l) => ({ ...l, flow: 5, res: 'up_quark' as const })), 0, 0, true, new Set())).toHaveLength(0);
   });
   it('조립기가 꽉 차면 쿼크는 선을 타고 가 입구 앞에 줄을 서고, 자리가 나면 먼저 온 것부터 들어간다', () => {
     const g = column();

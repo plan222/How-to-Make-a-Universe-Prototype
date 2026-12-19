@@ -114,7 +114,7 @@ export class Store {
   toasts: Toast[] = [];
   /** 첫 발견 카드 줄. 맨 앞이 지금 보이는 카드 (UI 8.1) */
   found: Made[] = [];
-  /** 초반 · 구역 안내를 숨기나. 시나리오에서는 모두 마친 것으로 보고 숨긴다. `&guide=1` 을 붙이면 띄운다 (ROADMAP B118) */
+  /** 초반 · 구역 안내와 첫 발견 카드를 숨기나. 시나리오에서는 모두 마친 것으로 보고 숨긴다. `&guide=1` 을 붙이면 띄운다 (ROADMAP B118) */
   noGuide = testing && params.get('guide') !== '1';
   /** 지금 카드가 뜬 시각(performance.now) */
   foundAt = 0;
@@ -245,6 +245,8 @@ export class Store {
 
   /** 첫 발견 카드를 줄에 세운다. replay 면 도감에서 다시 보는 것이라 연출 없이 맨 앞에 */
   showFound(r: Made, replay = false) {
+    // 시나리오에서는 처음 만들어도 카드를 띄우지 않는다. 도감에서 다시 보기는 그대로 (B118)
+    if (!replay && this.noGuide) return;
     if (replay) { this.found = [r, ...this.found.filter((x) => x !== r)]; this.foundAt = performance.now(); this.foundSkip = true; }
     else if (!this.found.includes(r)) {
       if (!this.found.length) { this.foundAt = performance.now(); this.foundSkip = false; }

@@ -493,7 +493,7 @@ test('클릭 강화 자동화: 마우스를 올려 둔 수동 생성기가 저�
 });
 
 test('첫 발견 카드: 줄을 서서 하나씩, 도감에서 보기와 다시 보기', async ({ page }) => {
-  await open(page, 'discovery');
+  await open(page, 'discovery&guide=1');
   const card = page.getByTestId('discovery');
   await expect(card).toContainText('탄소');
   await expect(card).toContainText('발견 8 / 19');

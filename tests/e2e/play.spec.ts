@@ -499,6 +499,23 @@ test('클릭 범위 강화: 장치를 누르면 둘레 3 × 3 의 자동 장치�
   expect(await page.evaluate(() => (window as any).store.sel)).toEqual([]); // 누른 것처럼 해도 고르지는 않는다
 });
 
+test('클릭 범위 강화: 빈 칸을 눌러도 둘레 장치가 눌린다', async ({ page }) => {
+  await open(page, 'auto');
+  await game(page, (g) => { g.energy = 5000; });
+  await page.keyboard.press('t');
+  await page.locator('[data-node=click_range]').click();
+  await page.keyboard.press('Escape');
+  // 자동 장치가 한 칸씩 띄워 놓인 판: 사이 빈 칸 (1, 1) 의 3 × 3 에 (0, 0) · (2, 0) · (0, 2) · (2, 2) 가 든다
+  const { w, kinds } = await game(page, (g) => ({ w: g.main.size, kinds: g.main.cells.map((c: any) => c?.kind ?? null) }));
+  expect(kinds[w + 1]).toBeNull();
+  const p = await at(page, 1.5, 1.5);
+  await page.mouse.move(p.x, p.y);
+  await page.screenshot({ path: 'test-results/click-range-empty.png' });
+  await page.mouse.down(); await page.mouse.up();
+  expect(await game(page, (g) => g.rt.flatMap((r: any, i: number) => (r?.surge > 0 ? [i] : [])))).toEqual([0, 2, 2 * w, 2 * w + 2]);
+  expect(await page.evaluate(() => (window as any).store.sel)).toEqual([]);
+});
+
 test('첫 발견 카드: 줄을 서서 하나씩, 도감에서 보기와 다시 보기', async ({ page }) => {
   await open(page, 'discovery&guide=1');
   const card = page.getByTestId('discovery');

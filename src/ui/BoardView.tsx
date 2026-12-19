@@ -117,12 +117,12 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
   const isGen = (i: number) => store.isManualGen(i);
   /** 핵자 조립기는 끌어도 옮겨진다 */
   const isAsm = (i: number) => main && i >= 0 && grid().cells[i]?.kind === 'manual_assembler';
-  /** 장치 좌클릭: 고르지 않고 빨리 만들기 · 클릭 가속만 한다. 메뉴는 우클릭 */
   /** 클릭 범위(클릭 범위 강화): 본판에서 누르면 함께 눌리는 칸들. 2 × 2 는 칸 안에서 마우스가 있는 쪽으로 */
   const areaCells = (i: number): number[] => {
     const k = main ? store.game.stats.click_range : 1, m = mouse.current, c = vc(i);
     return clickBlock(dm, i, k, m && m.x < c.x ? -1 : 1, m && m.y < c.y ? -1 : 1);
   };
+  /** 장치 · 빈 칸 좌클릭: 고르지 않고 범위 안 장치에 빨리 만들기 · 클릭 가속만 한다 (빈 칸이면 둘레만). 메뉴는 우클릭 */
   const press = (i: number) => { store.sel = []; if (grid().cells[i]?.kind === 'celestial') { store.openCel(); return; } if (main) pressCells(store.game, areaCells(i)); };
   const make = (i: number) => {
     const g = store.game;
@@ -317,7 +317,7 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
         if (!region && store.tool === 'select' && store.zoneLevel) {
           // 구역을 누르면 한 단 아래로. 항성 조립기는 상세를 연다
           if (i >= 0 && grid().cells[i]?.kind === 'celestial') store.openCel(); else if (i >= 0) store.enter(i);
-        } else if (!region && store.tool === 'select') { if (i >= 0 && grid().cells[i]?.kind === 'celestial') { store.sel = []; store.openCel(); } else if (i >= 0 && grid().cells[i] && !isGen(i)) press(i); else store.sel = []; }
+        } else if (!region && store.tool === 'select') { if (i >= 0 && grid().cells[i]?.kind === 'celestial') { store.sel = []; store.openCel(); } else if (i >= 0 && (grid().cells[i] ? !isGen(i) : main)) press(i); else store.sel = []; }
         else store.sel = list.length === 1 && isGen(list[0]) ? [] : list.filter((c) => grid().cells[c]);
       }
     }
@@ -526,10 +526,11 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
       ctx.strokeStyle = `rgba(190,220,255,${(1 - k) * 0.95})`; ctx.lineWidth = 0.035;
       hexPath(ctx, vc(i).x, vc(i).y, 0.46 + o); ctx.stroke();
     }
-    // 클릭 범위: 장치에 마우스를 올리면 함께 눌릴 칸을 옅은 노란 테두리로 (범위가 1 × 1 보다 클 때만)
-    if (main && on && hover >= 0 && gr.cells[hover] && !d && store.tool === 'select' && !store.mode && !store.pasting && g.stats.click_range > 1) {
+    // 클릭 범위: 마우스를 올린 칸(빈 칸이어도)에서 함께 눌릴 칸을 옅은 노란 테두리로. 범위가 1 × 1 보다 크고 그 안에 장치가 있을 때만
+    const reach = main && on && hover >= 0 && !d && store.tool === 'select' && !store.mode && !store.pasting && g.stats.click_range > 1 ? areaCells(hover) : [];
+    if (reach.some((i) => gr.cells[i])) {
       ctx.strokeStyle = 'rgba(255,200,97,.7)'; ctx.lineWidth = 0.03;
-      for (const i of areaCells(hover)) { hexPath(ctx, vc(i).x, vc(i).y, 0.47); ctx.stroke(); }
+      for (const i of reach) { hexPath(ctx, vc(i).x, vc(i).y, 0.47); ctx.stroke(); }
     }
     // 초당 생산량: 자동 장치 칸 아래쪽 테두리에 꼬리표. 칸 크기와 상관없이 같은 픽셀 크기. 내보내지 못하면 빨간 "멈춤"
     gr.cells.forEach((c, i) => {

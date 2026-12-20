@@ -276,18 +276,21 @@ in vec2 vUv; uniform vec2 uView, uSize; uniform float uMargin, uTime, uZone, uFa
 const float R = 0.577350269;
 float sdRoundBox(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
 float sdHex(vec2 p, float r) { const vec3 k = vec3(-0.866025404, 0.5, 0.577350269); p = abs(p); p -= 2.0 * min(dot(k.xy, p), 0.0) * k.xy; p -= vec2(clamp(p.x, -k.z * r, k.z * r), r); return length(p) * sign(p.y); }
+/** 칸 (열 cx, 줄 cy) 가 판 안인가 (hex.ts inBoard 와 같다). bw · bh 는 판 크기 */
+bool onCell(float cx, float cy, float bw, float bh) {
+  if (cx < 0.0 || cy < 0.0 || cx >= uSize.x || cy >= uSize.y) return false;
+  float odd = mod(cx, 2.0);
+  if (uFlat >= 0.0) { vec2 c = vec2(R + cx * 1.5 * R, 0.5 + cy + odd * 0.5); float fx = abs(c.x - bw * 0.5) * 1.7320508, fy = abs(c.y - bh * 0.5); return fy <= uFlat * 1.5 + 0.01 && fx + fy <= uFlat * 3.0 + 0.01; }
+  if (uHex >= 0.0) { float d0 = cx - uHex, d1 = cy - (cx - odd) * 0.5 - (uHex - floor(uHex * 0.5)); return (abs(d0) + abs(d1) + abs(d0 + d1)) * 0.5 <= uHex + 0.5; }
+  return true;
+}
+const vec2 DIRS[7] = vec2[7](vec2(0.0), vec2(0.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 0.0), vec2(0.0, 1.0), vec2(-1.0, 1.0), vec2(-1.0, 0.0));
 void main() {
   vec2 v = vec2(vUv.x, 1.0 - vUv.y) * uView - uMargin;
   float w = fwidth(v.x);
   // 육각 판은 반지름이 짝수면 가운데 열이 짝수라 상자에 꼭 맞고(반 칸 없음), 홀수면 반 칸 아래로 내려간다 (hex.ts boardH 와 같다)
   float bw = 2.0 * R + (uSize.x - 1.0) * 1.5 * R, bh = uSize.y + (uFlat >= 0.0 ? 0.0 : uHex >= 0.0 ? mod(uHex, 2.0) * 0.5 : uSize.x > 1.0 ? 0.5 : 0.0);
   vec2 o = vec2((uSize.x - bw) * 0.5, (uSize.y - bh) * 0.5), p = v - o;
-  // 육각 판(uHex = 반지름)은 테두리도 육각: 판의 여섯 변이 0 · 60 · 120 … 도를 바라본다 (뾰족한 쪽이 위아래)
-  vec2 bc = v - uSize * 0.5;
-  // 위아래가 평평한 육각 판(uFlat = k)은 칸과 같은 방향 육각 테두리: 위아래 변은 1.5k + 반 칸 밖
-  float box = uFlat >= 0.0 ? sdHex(bc, uFlat * 1.5 + 0.5 + 0.13) : uHex >= 0.0 ? sdHex(vec2(bc.y, bc.x), uHex * 1.5 * R + R + 0.13) : sdRoundBox(bc, vec2(bw, bh) * 0.5 + 0.13, 0.2);
-  float inside = 1.0 - smoothstep(-w, w, box);
-  vec3 col = vec3(0.012, 0.02, 0.05) * inside; float a = 0.9 * inside;
   // 가장 가까운 칸 (축 좌표 반올림)
   vec2 h = p - vec2(R, 0.5);
   float q = h.x / (1.5 * R), r = -h.x / (3.0 * R) + h.y / (3.0 * R) * 1.7320508;
@@ -296,10 +299,19 @@ void main() {
   if (dq > dr && dq > ds) rq = -rr - rs; else if (dr > ds) rr = -rq - rs;
   float cx = rq, odd = mod(cx, 2.0), cy = rr + (cx - odd) * 0.5;
   vec2 c = vec2(R + cx * 1.5 * R, 0.5 + cy + odd * 0.5), lp = p - c;
-  bool on = cx >= 0.0 && cy >= 0.0 && cx < uSize.x && cy < uSize.y;
-  // 육각 판: 가운데 칸(uHex, uHex)에서 육각 거리 uHex 안만 판이다
-  if (uFlat >= 0.0) { float fx = abs(c.x - bw * 0.5) * 1.7320508, fy = abs(c.y - bh * 0.5); on = on && fy <= uFlat * 1.5 + 0.01 && fx + fy <= uFlat * 3.0 + 0.01; }
-  if (uHex >= 0.0) { float mq = uHex, mr = uHex - floor(uHex * 0.5); float d0 = rq - mq, d1 = rr - mr; on = on && (abs(d0) + abs(d1) + abs(d0 + d1)) * 0.5 <= uHex + 0.5; }
+  bool on = onCell(cx, cy, bw, bh);
+  // 판 테두리: 직사각 판은 둥근 사각형. 육각 판은 판 안 칸들의 바깥 둘레를 0.13 칸 밖에서 그대로 따라간다
+  // (가장 가까운 칸과 그 둘레 6칸 가운데 판 안인 칸의 육각을 합친 거리)
+  float box = sdRoundBox(v - uSize * 0.5, vec2(bw, bh) * 0.5 + 0.13, 0.2);
+  if (uHex >= 0.0 || uFlat >= 0.0) {
+    box = 1e3;
+    for (int k = 0; k < 7; k++) {
+      float nq = rq + DIRS[k].x, nr = rr + DIRS[k].y, nodd = mod(nq, 2.0), ny = nr + (nq - nodd) * 0.5;
+      if (onCell(nq, ny, bw, bh)) box = min(box, sdHex(p - vec2(R + nq * 1.5 * R, 0.5 + ny + nodd * 0.5), 0.5 + 0.13));
+    }
+  }
+  float inside = 1.0 - smoothstep(-w, w, box);
+  vec3 col = vec3(0.012, 0.02, 0.05) * inside; float a = 0.9 * inside;
   float d = sdHex(lp, uZone > 0.5 ? 0.41 : 0.47);
   float plate = (1.0 - smoothstep(-w, w, d)) * (on ? 1.0 : 0.0);
   float hot = uHover.z > 0.5 && vec2(cx, cy) == uHover.xy ? 1.0 : 0.0;

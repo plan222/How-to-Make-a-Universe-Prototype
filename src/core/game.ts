@@ -920,7 +920,7 @@ function grow(g: Game, n: Dim) {
   for (const l of g.loose) { l.x += ox * COL_STEP; l.y += oy; }
 }
 /** 공간 확장 한 번 (PRD 6.3). 지금까지의 판 전체가 새 판의 가운데 칸이 된다. 짝수면 조금 왼쪽 위.
- *  1 은 시작 판(육각 한 변 5 · 7)을 한 변 9 육각의 가운데에 그대로 펼친다. 2 부터는 판이 구역(벽 · 포트가 있는 설계)이 된다 */
+ *  1 은 시작 판(육각 한 변 5 · 7)을 위아래가 평평한 157칸 판의 가운데에 그대로 펼친다. 2 부터는 판이 구역(벽 · 포트가 있는 설계)이 된다 */
 export function expand(g: Game) {
   const s = g.stage + 1, old = g.main, n = stageDim(s);
   if (s === 1) grow(g, n);

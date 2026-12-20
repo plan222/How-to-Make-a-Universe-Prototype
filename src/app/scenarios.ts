@@ -4,7 +4,7 @@ import { RESULT, dimFields, intern, midCell, isStore, type Design, type Device, 
 import { CELESTIALS, SUN, celNeed } from '../core/celestial';
 import { madeRate, makeGame, newGame, newRuntime, refresh as refreshGame, START_CELL, statsOf, type Game } from '../core/game';
 import { NODE, NODES, type Levels } from '../core/tree';
-import { cubeAdd, dimCount, dimW, fromCube, inBoard, toCube, type Dim } from '../core/hex';
+import { cubeAdd, dimCount, dimH, dimW, fromCube, inBoard, toCube, type Dim } from '../core/hex';
 
 /** 칸을 차례로 채우고 조립기 재료를 알아서 잇는 작은 설계 도구. 선은 칸을 차지하지 않아 빈 칸부터 채운다 */
 export class Builder {
@@ -46,10 +46,10 @@ export class Builder {
 const xy = (n: number, x: number, y: number) => y * n + x;
 /** 칸 i 에서 세 축 좌표로 (dq, dr) 만큼 옮긴 칸 */
 const rel = (n: Dim, i: number, dq: number, dr: number) => fromCube(n, cubeAdd(toCube(n, i), { q: dq, r: dr }));
-/** 1단 구역(한 변 9 육각) 안의 수소 한 줄 블록 자리 (x0, y). 가운데 열부터 채운다 — 상자 귀퉁이는 판 밖이다 */
-/** 1단 구역의 맨 아래 꼭짓점 칸 */
-const LAST_CELL = (ZONE1_W - 1) * ZONE1_W + (ZONE1_W - 1) / 2;
-export const LINE_SPOTS: readonly (readonly [number, number])[] = [[6, 1], [6, 4], [6, 7], [6, 10], [0, 4], [12, 4], [0, 7], [12, 7], [0, 10], [12, 10], [6, 13]];
+/** 1단 구역(위아래가 평평한 육각, 17 × 13 상자)의 맨 아래 줄 가운데 칸 */
+const LAST_CELL = (dimH(ZONE1_DIM) - 1) * ZONE1_W + (ZONE1_W - 1) / 2;
+/** 1단 구역(위아래가 평평한 육각) 안의 수소 한 줄 블록 자리 (x0, y). 한 줄은 y · y + 2 줄만 써서 y · y + 1 두 줄을 맞물려 쌓는다. 왼쪽 묶음(4 ~ 8열) 6줄 · 오른쪽 묶음(10 ~ 14열) 3줄 */
+export const LINE_SPOTS: readonly (readonly [number, number])[] = [[4, 0], [4, 1], [4, 4], [4, 5], [4, 8], [4, 9], [10, 3], [10, 4], [10, 7]];
 export const zone = (design: Design, name?: string): Device => ({ kind: 'zone', rot: 0, design, ...(name ? { name } : {}) });
 
 /** 수소 한 줄 블록 (가로 6 · 세로 3):
@@ -106,7 +106,7 @@ export function levelsFor(...ids: string[]): Levels {
 const GUIDE_DONE = ['quark_queue:1', 'manual_quark_expand', 'hand_assembler_expand'];
 const BASE = ['void_io_speed', 'void_capacity', 'storage', ...GUIDE_DONE];
 
-/** 원소 사다리 하나를 처음부터 끝까지 1단 구역 판(한 변 9 육각)에서 만든다 (생성기 · 조립기 26대).
+/** 원소 사다리 하나를 처음부터 끝까지 1단 구역 판(위아래가 평평한 육각)에서 만든다 (생성기 · 조립기 26대).
  *  선이 많아 관으로 엮지 않고 공허주머니를 허브로 쓴다: 조립기마다 입력에 출구를, 출력에 입구를 맞붙인다 (관 칸 없이 이어진다).
  *  공허주머니에는 처음부터 재료를 조금씩 넣어 두어 사다리 전체가 바로 돈다 */
 function elementBoard(): Game {
@@ -116,12 +116,12 @@ function elementBoard(): Game {
   const list: Res[] = ['proton', 'neutron', 'helium', ...ELEMENTS];
   const spots = [[0, -1], [-1, 0], [-1, 1]] as const;
   const fits = (x: number, y: number) => [[0, 0], [1, 0], ...spots].every(([dx, dy]) => b.free(at(x + dx, y + dy)));
-  // 3칸 간격 격자를 어긋나게 놓아 보아 육각 판에 가장 많이 들어가는 것을 쓴다 (짝수 열에서 시작해 모양이 같다)
-  let room: [number, number][] = [];
-  for (let ox = 0; ox < 6; ox += 2) for (let oy = 0; oy < 3; oy++) {
-    const got: [number, number][] = [];
-    for (let y = oy + 1; y < n; y += 3) for (let x = ox + 1; x < n; x += 3) if (fits(x, y)) got.push([x, y]);
-    if (got.length > room.length) room = got;
+  // 위에서부터 차례로, 자리(조립기 · 입구 · 출구 셋)가 비어 있는 곳마다 깐다. 자리끼리는 맞붙어도 된다
+  const room: [number, number][] = [];
+  const taken = new Set<number>();
+  for (let y = 0; y < dimH(ZONE1_DIM) && room.length < list.length; y++) for (let x = 0; x < n && room.length < list.length; x++) {
+    const at5 = [[0, 0], [1, 0], ...spots].map(([dx, dy]) => at(x + dx, y + dy));
+    if (fits(x, y) && at5.every((i) => !taken.has(i))) { room.push([x, y]); at5.forEach((i) => taken.add(i)); }
   }
   if (room.length < list.length) throw new Error('원소 사다리 자리가 모자란다');
   list.forEach((r, k) => {

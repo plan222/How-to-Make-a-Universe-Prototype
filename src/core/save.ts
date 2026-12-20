@@ -3,7 +3,7 @@ import { intern, type Design, type Device, type Grid, type Wire } from './design
 import { applyLevels, makeGame, newRuntime, newSky, type CelState, type Flight, type Game, type Loose, type Runtime, type Sky } from './game';
 import { NODE } from './tree';
 
-/** 8: 직사각 판 (8 × 6 → 12 × 9 → 16 × 12), hex-board 브랜치는 같은 버전에 육각 판(Grid.hex)을 더한다 (B123). 그 전 저장은 읽지 않고 새로 시작한다 (ROADMAP 결정 11 · 13 · 14 · 15 · B109) */
+/** 8: 직사각 판 (8 × 6 → 12 × 9 → 16 × 12), hex-board 브랜치는 같은 버전에 육각 판(Grid.hex · Grid.flat)을 더한다 (B123 · B125). 그 전 저장은 읽지 않고 새로 시작한다 (ROADMAP 결정 11 · 13 · 14 · 15 · B109) */
 export const SAVE_VERSION = 8;
 type SavedDevice = Omit<Device, 'design'> & { design?: number };
 interface SavedGrid { size: number; h?: number; cells: (SavedDevice | null)[]; wires: readonly Wire[]; tier?: number; supply?: readonly (Res | null)[] }

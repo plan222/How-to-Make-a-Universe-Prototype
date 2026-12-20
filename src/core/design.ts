@@ -1,5 +1,5 @@
 import { PRICE, isLimited, zoneDim, type Kind, type Res } from './data';
-import { COL_STEP, HEX_R, cellCount, boardH, boardW, center, cornerDir, dim, dimCount, dimH, dimHex, dimW, hexDim, flower, flowerR, hexRoute, pathLength, portCorner, type Dim, type XY } from './hex';
+import { COL_STEP, HEX_R, cellCount, boardH, boardW, center, cornerDir, dim, dimCount, dimFlat, dimH, dimHex, dimW, flatDim, hexDim, flower, flowerR, hexRoute, pathLength, portCorner, type Dim, type XY } from './hex';
 
 /** 포트가 놓이는 육각의 꼭짓점: 0 오른쪽 · 1 오른아래 · 2 왼아래 · 3 왼쪽 · 4 왼위 · 5 오른위 */
 export type Side = 0 | 1 | 2 | 3 | 4 | 5;
@@ -32,6 +32,8 @@ export interface Grid {
   readonly h?: number;
   /** 육각 판의 반지름. 없으면 직사각 판 */
   readonly hex?: number;
+  /** 위아래가 평평한 육각 판의 크기 k (B125) */
+  readonly flat?: number;
   readonly cells: readonly (Device | null)[];
   readonly wires: readonly Wire[];
   readonly tier?: number;
@@ -84,11 +86,11 @@ export const designId = (d: Design) => ids.get(d)!;
 
 export function intern(d: Design): Design {
   if (ids.has(d)) return d;
-  const key = JSON.stringify([d.tier, d.size, d.h, d.hex ?? -1, d.supply, d.wires.map((w) => [w.from, w.to, w.port]),
+  const key = JSON.stringify([d.tier, d.size, d.h, d.hex ?? -1, d.flat ?? -1, d.supply, d.wires.map((w) => [w.from, w.to, w.port]),
     d.wires.map((w) => w.out ?? -9), d.cells.map((c) => c && [c.kind, c.rot, c.recipe ?? 0, c.res ?? 0, c.name ?? 0, c.span ?? 0, c.io ?? 0, c.outs ?? 0, c.design ? designId(intern(c.design)) : 0])]);
   const hit = pool.get(key);
   if (hit) return hit;
-  const made: Design = { tier: d.tier, size: d.size, ...(d.h !== undefined && d.h !== d.size ? { h: d.h } : {}), ...(d.hex !== undefined ? { hex: d.hex } : {}), supply: d.supply, wires: d.wires, cells: d.cells.map((c) => (c?.design ? { ...c, design: intern(c.design) } : c)) };
+  const made: Design = { tier: d.tier, size: d.size, ...(d.h !== undefined && d.h !== d.size ? { h: d.h } : {}), ...(d.hex !== undefined ? { hex: d.hex } : {}), ...(d.flat !== undefined ? { flat: d.flat } : {}), supply: d.supply, wires: d.wires, cells: d.cells.map((c) => (c?.design ? { ...c, design: intern(c.design) } : c)) };
   ids.set(made, nextId++);
   pool.set(key, made);
   return made;
@@ -102,10 +104,11 @@ export const emptyZone = (tier: number): Device => ({ kind: 'zone', rot: 0, desi
 export const isEmptyZone = (d: Device | null | undefined) => !d || (d.kind === 'zone' && !d.design!.cells.some((c) => c));
 export const emptyGrid = (n: Dim): Grid => ({ ...dimFields(n), cells: Array(dimCount(n)).fill(null), wires: [] });
 /** 판 크기 (hex 함수에 넘긴다) */
-export const dimOf = (g: { readonly size: number; readonly h?: number; readonly hex?: number }): Dim => (g.hex !== undefined ? hexDim(g.hex + 1) : dim(g.size, g.h ?? g.size));
+export const dimOf = (g: { readonly size: number; readonly h?: number; readonly hex?: number; readonly flat?: number }): Dim =>
+  (g.flat !== undefined ? flatDim(g.flat) : g.hex !== undefined ? hexDim(g.hex + 1) : dim(g.size, g.h ?? g.size));
 /** Grid 에 적는 크기: size(가로)와, 정사각이 아니면 h */
-export const dimFields = (n: Dim): { size: number; h?: number; hex?: number } =>
-  dimHex(n) !== undefined ? { size: dimW(n), hex: dimHex(n) } : dimW(n) === dimH(n) ? { size: dimW(n) } : { size: dimW(n), h: dimH(n) };
+export const dimFields = (n: Dim): { size: number; h?: number; hex?: number; flat?: number } =>
+  dimFlat(n) !== undefined ? { size: dimW(n), h: dimH(n), flat: dimFlat(n) } : dimHex(n) !== undefined ? { size: dimW(n), hex: dimHex(n) } : dimW(n) === dimH(n) ? { size: dimW(n) } : { size: dimW(n), h: dimH(n) };
 
 /** 설계마다 한 번만 계산하는 함수 */
 export function memoDesign<T>(fn: (d: Design) => T): (d: Design) => T {
@@ -182,6 +185,9 @@ export function portPoint(size: Dim, id: number): { x: number; y: number } {
   const W = boardW(size), H = boardH(size), R = dimHex(size);
   // 육각 판: 판의 여섯 변이 꼭짓점 0 ~ 5 방향을 바라본다. 그 변의 가운데
   if (R !== undefined) { const d = cornerDir(portSideOf(id)), k = R * COL_STEP + HEX_R; return { x: W / 2 + d.x * k, y: H / 2 + d.y * k }; }
+  // 위아래가 평평한 육각 판: 판의 꼭짓점이 0 ~ 5 방향이다. 칸의 포트처럼 그 꼭짓점 바깥
+  const F = dimFlat(size);
+  if (F !== undefined) { const d = cornerDir(portSideOf(id)), k = 2 * F * COL_STEP + HEX_R; return { x: W / 2 + d.x * k, y: H / 2 + d.y * k }; }
   // 꼭짓점 0 ~ 5 쪽의 테두리 자리
   const at = [{ x: W, y: H / 2 }, { x: W, y: H * 0.82 }, { x: 0, y: H * 0.82 }, { x: 0, y: H / 2 }, { x: 0, y: H * 0.18 }, { x: W, y: H * 0.18 }];
   return at[portSideOf(id)];

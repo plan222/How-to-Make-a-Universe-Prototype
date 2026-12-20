@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { dimOf, outSide, outSides, portPoint, portSideOf, wireRoute, type Grid } from '../../src/core/design';
-import { clickDisk, cornerDir, dim, flowerR, hexDim, toView, viewCenter } from '../../src/core/hex';
+import { clickDisk, cornerDir, dim, flatDim, flowerR, hexDim, toView, viewCenter } from '../../src/core/hex';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const errors: string[] = [];
@@ -19,8 +19,8 @@ const open = async (page: Page, scenario?: string) => {
 const boardOf = async (page: Page) => {
   const board = page.getByTestId('board'), b = (await board.boundingBox())!;
   const size = Number(await board.getAttribute('data-size')), high = Number(await board.getAttribute('data-high')), m = Number(await board.getAttribute('data-margin')), c = b.width / (size + m * 2);
-  const hex = Number(await board.getAttribute('data-hex'));
-  return { b, size, high, dm: hex >= 0 ? hexDim(hex + 1) : dim(size, high), m, c };
+  const hex = Number(await board.getAttribute('data-hex')), flat = Number(await board.getAttribute('data-flat'));
+  return { b, size, high, dm: flat >= 0 ? flatDim(flat) : hex >= 0 ? hexDim(hex + 1) : dim(size, high), m, c };
 };
 /** 화면 좌표(판 왼쪽 위가 0, 칸 크기 1) → 화면 픽셀 */
 async function atView(page: Page, x: number, y: number) { const { b, m, c } = await boardOf(page); return { x: b.x + (x + m) * c, y: b.y + (y + m) * c }; }
@@ -299,30 +299,30 @@ test('구간 3: 자동 수소 줄을 복제하지 않고 손으로 깐다', asyn
   const before = await game(page, (g) => g.last.fx.energy);
   // 그냥 끌면 하나만 놓고 배치가 끝난다
   await page.locator('[data-kind=gen_up]').click();
-  await drag(page, [0.5, 5.5], [1.5, 5.5]);
-  expect(await game(page, (g) => [g.main.cells[138]?.kind, g.main.cells[139]])).toEqual(['gen_up', null]);
+  await drag(page, [2.5, 5.5], [3.5, 5.5]);
+  expect(await game(page, (g) => [g.main.cells[140]?.kind, g.main.cells[141]])).toEqual(['gen_up', null]);
   expect(await page.evaluate(() => (window as any).store.tool)).toBe('select');
   // 스페이스를 누른 채면 이어서 놓는다
   await page.locator('[data-kind=gen_up]').click();
-  await fillDrag(page, [2.5, 5.5], [3.5, 5.5]);
+  await fillDrag(page, [4.5, 5.5], [5.5, 5.5]);
   expect(await page.evaluate(() => (window as any).store.tool)).toBe('place');
-  await page.keyboard.press('x'); await click(page, 3.5, 5.5);
-  // (옛 좌표) 업 둘(0, 5 · 2, 5) → 조립기(2, 7) 위 입력, 다운(0, 7) → 왼쪽 입력, 조립기 → 오른쪽 옆 공허주머니 입구
-  await page.locator('[data-kind=gen_down]').click(); await click(page, 0.5, 7.5);
-  await page.locator('[data-kind=assembler]').click(); await click(page, 2.5, 7.5);
-  await page.locator('[data-kind=void_in]').click(); await click(page, 4.5, 7.5);
-  await page.keyboard.press('v'); await menu(page, 2.5, 7.5);
+  await page.keyboard.press('x'); await click(page, 5.5, 5.5);
+  // (옛 좌표) 업 둘(2, 5 · 4, 5) → 조립기(4, 7) 위 입력, 다운(0, 7) → 왼쪽 입력, 조립기 → 오른쪽 옆 공허주머니 입구
+  await page.locator('[data-kind=gen_down]').click(); await click(page, 2.5, 7.5);
+  await page.locator('[data-kind=assembler]').click(); await click(page, 4.5, 7.5);
+  await page.locator('[data-kind=void_in]').click(); await click(page, 6.5, 7.5);
+  await page.keyboard.press('v'); await menu(page, 4.5, 7.5);
   await page.locator('[data-recipe=proton]').click(); await page.keyboard.press('Escape');
-  for (const [x, y] of [[0.5, 5.5], [2.5, 5.5], [0.5, 7.5]] as const) await link(page, [x, y], [2.5, 7.5]);
-  await link(page, [2.5, 7.5], [4.5, 7.5]);
+  for (const [x, y] of [[2.5, 5.5], [4.5, 5.5], [2.5, 7.5]] as const) await link(page, [x, y], [4.5, 7.5]);
+  await link(page, [4.5, 7.5], [6.5, 7.5]);
   await expect.poll(() => game(page, (g) => g.last.fx.energy)).toBeCloseTo(before + 1, 3);
   // 선은 칸을 차지하지 않는다. 선을 우클릭하면 끊긴다
   expect(await game(page, (g) => g.main.wires.every((w: any) => !('path' in w)))).toBe(true);
   const wires = await game(page, (g) => g.main.wires.length);
-  { const q = await wireMid(page, (w) => w.from === 138); await page.mouse.click(q.x, q.y, { button: 'right' }); }
+  { const q = await wireMid(page, (w) => w.from === 140); await page.mouse.click(q.x, q.y, { button: 'right' }); }
   expect(await game(page, (g) => g.main.wires.length)).toBe(wires - 1);
-  await page.keyboard.press('x'); await click(page, 4.5, 7.5);
-  expect(await game(page, (g) => g.main.cells[176])).toBeNull();
+  await page.keyboard.press('x'); await click(page, 6.5, 7.5);
+  expect(await game(page, (g) => g.main.cells[178])).toBeNull();
 });
 
 test('구간 4: 공간 확장 2 → 판 전체 복사 → 구역 안에서 결과로 잇기 → 구역 복사 · 비우기', async ({ page }) => {
@@ -594,13 +594,13 @@ test('끌어서 여럿을 고르고, 한꺼번에 옮기고 · 복사하고 · �
   await page.getByTestId('popup').getByRole('button', { name: '옮기기' }).click();
   await click(page, 12.5, 2.5);
   expect(await game(page, (g) => g.main.cells[123]?.kind)).toBe(kinds[0]);
-  await click(page, 0.5, 8.5);
-  expect(await kindsAt(0, 8)).toEqual(kinds);
+  await click(page, 4.5, 7.5);
+  expect(await kindsAt(4, 7)).toEqual(kinds);
   // 복사 · 붙여넣기도 처음부터 된다
   await page.keyboard.press('ControlOrMeta+c'); await page.keyboard.press('ControlOrMeta+v');
-  await click(page, 0.5, 4.5); await page.keyboard.press('Escape');
-  expect(await kindsAt(0, 4)).toEqual(kinds);
-  await drag(page, [9.5, 10.5], [0.2, 8.2]);
+  await click(page, 0.5, 3.5); await page.keyboard.press('Escape');
+  expect(await kindsAt(0, 3)).toEqual(kinds);
+  await drag(page, [11.5, 9.5], [3.2, 6.2]);
   const energy = await game(page, (g) => g.energy);
   await page.keyboard.press('Delete');
   expect(await game(page, (g) => g.main.cells.filter(Boolean).length)).toBe(7);
@@ -630,13 +630,13 @@ test('장치 한도: 팔레트에 장치 n / 한도, 다 차면 카드가 흐려
 
 test('선: 포트는 평소 숨고 우클릭하면 보인다. 입력 포트에서 거꾸로 끌어도 잇고, 철거 도구 · 우클릭으로 끊는다', async ({ page }) => {
   await open(page, 'expand2');
-  await page.locator('[data-kind=gen_up]').click(); await click(page, 9.5, 9.5);
-  await page.locator('[data-kind=storage]').click(); await click(page, 13.5, 9.5); await page.keyboard.press('Escape');
-  const linked = () => game(page, (g) => g.main.wires.filter((w: any) => w.from === 215 && w.to === 219).length);
+  await page.locator('[data-kind=gen_up]').click(); await click(page, 6.5, 5.5);
+  await page.locator('[data-kind=storage]').click(); await click(page, 10.5, 5.5); await page.keyboard.press('Escape');
+  const linked = () => game(page, (g) => g.main.wires.filter((w: any) => w.from === 144 && w.to === 148).length);
   // 보관함 입력 포트(왼쪽 꼭짓점)에서 생성기로 끌어도 이어진다
-  const g = await gridOf(page), c = viewCenter(hexDim(9), 219), d = cornerDir(3);
-  const s0 = await atView(page, c.x, c.y), s1 = await atView(page, c.x + d.x * 0.36, c.y + d.y * 0.36), t = await at(page, 9.5, 9.5);
-  expect(g.cells[219]?.kind).toBe('storage');
+  const g = await gridOf(page), c = viewCenter(flatDim(4), 148), d = cornerDir(3);
+  const s0 = await atView(page, c.x, c.y), s1 = await atView(page, c.x + d.x * 0.36, c.y + d.y * 0.36), t = await at(page, 6.5, 5.5);
+  expect(g.cells[148]?.kind).toBe('storage');
   // 마우스만 올려서는 포트가 열리지 않는다
   await page.mouse.move(s0.x, s0.y); await page.mouse.move(s1.x, s1.y, { steps: 3 }); await page.mouse.down();
   await page.mouse.move(t.x, t.y, { steps: 8 }); await page.mouse.up();
@@ -645,14 +645,14 @@ test('선: 포트는 평소 숨고 우클릭하면 보인다. 입력 포트에�
   await page.mouse.click(s0.x, s0.y, { button: 'right' }); await page.mouse.move(s1.x, s1.y, { steps: 3 }); await page.mouse.down();
   await page.mouse.move(t.x, t.y, { steps: 8 }); await page.mouse.up();
   expect(await linked()).toBe(1);
-  await expect.poll(() => game(page, (g) => g.rt[219].store.up_quark ?? 0)).toBeGreaterThan(0);
+  await expect.poll(() => game(page, (g) => g.rt[148].store.up_quark ?? 0)).toBeGreaterThan(0);
   // 철거 도구로 선을 누르면 끊긴다
   await page.keyboard.press('x');
-  { const q = await wireMid(page, (w) => w.from === 215); await page.mouse.click(q.x, q.y); }
+  { const q = await wireMid(page, (w) => w.from === 144); await page.mouse.click(q.x, q.y); }
   expect(await linked()).toBe(0);
-  expect(await game(page, (g) => [g.main.cells[215]?.kind, g.main.cells[219]?.kind])).toEqual(['gen_up', 'storage']);
+  expect(await game(page, (g) => [g.main.cells[144]?.kind, g.main.cells[148]?.kind])).toEqual(['gen_up', 'storage']);
   await page.keyboard.press('Escape');
-  await link(page, [9.5, 9.5], [13.5, 9.5]);
+  await link(page, [6.5, 5.5], [10.5, 5.5]);
   expect(await linked()).toBe(1);
 });
 

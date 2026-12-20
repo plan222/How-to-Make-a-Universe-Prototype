@@ -272,7 +272,7 @@ void main() { vUv = corner * 0.5 + 0.5; gl_Position = vec4(corner, 0.0, 1.0); }`
 // 구역 화면(uZone)에서는 빈 구역이 점선 테두리만 보이고 경계가 굵다 (UI U5.3 · U5.6)
 export const GRID_FS = `#version 300 es
 precision highp float;
-in vec2 vUv; uniform vec2 uView, uSize; uniform float uMargin, uTime, uZone, uFade, uHex; uniform vec4 uHover; out vec4 outColor;
+in vec2 vUv; uniform vec2 uView, uSize; uniform float uMargin, uTime, uZone, uFade, uHex, uFlat; uniform vec4 uHover; out vec4 outColor;
 const float R = 0.577350269;
 float sdRoundBox(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
 float sdHex(vec2 p, float r) { const vec3 k = vec3(-0.866025404, 0.5, 0.577350269); p = abs(p); p -= 2.0 * min(dot(k.xy, p), 0.0) * k.xy; p -= vec2(clamp(p.x, -k.z * r, k.z * r), r); return length(p) * sign(p.y); }
@@ -280,11 +280,12 @@ void main() {
   vec2 v = vec2(vUv.x, 1.0 - vUv.y) * uView - uMargin;
   float w = fwidth(v.x);
   // 육각 판은 반지름이 짝수면 가운데 열이 짝수라 상자에 꼭 맞고(반 칸 없음), 홀수면 반 칸 아래로 내려간다 (hex.ts boardH 와 같다)
-  float bw = 2.0 * R + (uSize.x - 1.0) * 1.5 * R, bh = uSize.y + (uHex >= 0.0 ? mod(uHex, 2.0) * 0.5 : uSize.x > 1.0 ? 0.5 : 0.0);
+  float bw = 2.0 * R + (uSize.x - 1.0) * 1.5 * R, bh = uSize.y + (uFlat >= 0.0 ? 0.0 : uHex >= 0.0 ? mod(uHex, 2.0) * 0.5 : uSize.x > 1.0 ? 0.5 : 0.0);
   vec2 o = vec2((uSize.x - bw) * 0.5, (uSize.y - bh) * 0.5), p = v - o;
   // 육각 판(uHex = 반지름)은 테두리도 육각: 판의 여섯 변이 0 · 60 · 120 … 도를 바라본다 (뾰족한 쪽이 위아래)
   vec2 bc = v - uSize * 0.5;
-  float box = uHex >= 0.0 ? sdHex(vec2(bc.y, bc.x), uHex * 1.5 * R + R + 0.13) : sdRoundBox(bc, vec2(bw, bh) * 0.5 + 0.13, 0.2);
+  // 위아래가 평평한 육각 판(uFlat = k)은 칸과 같은 방향 육각 테두리: 위아래 변은 1.5k + 반 칸 밖
+  float box = uFlat >= 0.0 ? sdHex(bc, uFlat * 1.5 + 0.5 + 0.13) : uHex >= 0.0 ? sdHex(vec2(bc.y, bc.x), uHex * 1.5 * R + R + 0.13) : sdRoundBox(bc, vec2(bw, bh) * 0.5 + 0.13, 0.2);
   float inside = 1.0 - smoothstep(-w, w, box);
   vec3 col = vec3(0.012, 0.02, 0.05) * inside; float a = 0.9 * inside;
   // 가장 가까운 칸 (축 좌표 반올림)
@@ -297,6 +298,7 @@ void main() {
   vec2 c = vec2(R + cx * 1.5 * R, 0.5 + cy + odd * 0.5), lp = p - c;
   bool on = cx >= 0.0 && cy >= 0.0 && cx < uSize.x && cy < uSize.y;
   // 육각 판: 가운데 칸(uHex, uHex)에서 육각 거리 uHex 안만 판이다
+  if (uFlat >= 0.0) { float fx = abs(c.x - bw * 0.5) * 1.7320508, fy = abs(c.y - bh * 0.5); on = on && fy <= uFlat * 1.5 + 0.01 && fx + fy <= uFlat * 3.0 + 0.01; }
   if (uHex >= 0.0) { float mq = uHex, mr = uHex - floor(uHex * 0.5); float d0 = rq - mq, d1 = rr - mr; on = on && (abs(d0) + abs(d1) + abs(d0 + d1)) * 0.5 <= uHex + 0.5; }
   float d = sdHex(lp, uZone > 0.5 ? 0.41 : 0.47);
   float plate = (1.0 - smoothstep(-w, w, d)) * (on ? 1.0 : 0.0);

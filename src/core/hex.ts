@@ -19,13 +19,13 @@ export const dimHex = (n: Dim) => (typeof n === 'number' ? undefined : n.hex);
 export const dimCount = (n: Dim) => dimW(n) * dimH(n);
 /** 가로 w · 세로 h 의 판 크기. 같으면 수 하나 */
 export const dim = (w: number, h: number): Dim => (w === h ? w : { w, h });
-/** 한 변이 side 칸인 육각 판. 반지름은 side − 1 이고 짝수여야 가운데 칸이 짝수 열이라 상자에 꼭 맞는다 */
+/** 한 변이 side 칸인 육각 판. 반지름 R = side − 1, 상자는 (2R + 1)². R 이 홀수면 가운데 칸이 홀수 열이라 판이 반 칸 아래로 내려간다 */
 export const hexDim = (side: number): Dim => { const R = side - 1, w = 2 * R + 1; return { w, h: w, hex: R }; };
 const dimKey = (n: Dim) => `${dimW(n)}x${dimH(n)}${dimHex(n) !== undefined ? `h${dimHex(n)}` : ''}`;
 
 /** 판의 가로 · 세로 크기 (육각 판은 가운데 열 높이 = 상자 높이) */
 export const boardW = (n: Dim) => 2 * HEX_R + (dimW(n) - 1) * COL_STEP;
-export const boardH = (n: Dim) => dimH(n) + (dimW(n) > 1 && dimHex(n) === undefined ? 0.5 : 0);
+export const boardH = (n: Dim) => dimH(n) + (dimHex(n) !== undefined ? (dimHex(n)! & 1) * 0.5 : dimW(n) > 1 ? 0.5 : 0);
 
 /** 칸 가운데 */
 export function center(n: Dim, i: number): XY {

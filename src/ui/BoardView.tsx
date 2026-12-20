@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'preact/hooks';
 import { BASIC_STORAGE_CAP, GEN_RES, stageDim, RES_NAME, SYMBOL, isManual, isManualGen, type Res } from '../core/data';
 import { RESULT, anchorOf, dimOf, midCell, hasCel, hasOutput, inPorts, isResult, links, outPorts, portSideOf, outSide, portSide, resultId, supplyId, supplyPort, type Design, type Grid, type Wire } from '../core/design';
-import { HEX_R, clickDisk, dimHex, inBoard, boardH, boardW, cubeAdd, cubeSub, dimH, flowerR, fromCube, toCube, toView, fromView, viewCell, viewCenter } from '../core/hex';
+import { HEX_R, clickDisk, cornerDir, dimHex, inBoard, boardH, boardW, cubeAdd, cubeSub, dimH, flowerR, fromCube, toCube, toView, fromView, viewCell, viewCenter } from '../core/hex';
 import { mainProduct } from '../core/analysis';
 import { CELESTIALS, celNeed } from '../core/celestial';
 import { drawCel } from './celIcons';
@@ -703,13 +703,17 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
     box.style.transform = `translate(${offX}px, ${offY}px) scale(${k})`;
     if (grows) return;
     // 테두리 (0 ~ 0.4초) → 포트 (0.4 ~ 0.8초)
-    const a = Math.min(1, t / 400), b = Math.min(1, Math.max(0, (t - 400) / 400)), x0 = r.x, y0 = r.y, w = r.w;
+    // 옛 판 자리(가운데 칸)를 칸과 같은 육각 테두리로 감싸고, 포트는 구역처럼 여섯 꼭짓점에 돋는다
+    const a = Math.min(1, t / 400), b = Math.min(1, Math.max(0, (t - 400) / 400)), R = HEX_R + 0.04;
     ctx.strokeStyle = `rgba(150,200,255,${0.9 * a})`; ctx.lineWidth = 0.03 / k * size / 3;
-    ctx.beginPath(); ctx.roundRect(x0 - 0.04, y0 - 0.04, w + 0.08, w + 0.08, 0.08); ctx.stroke();
+    ctx.beginPath();
+    for (let j = 0; j < 6; j++) { const d = cornerDir(j); ctx[j ? 'lineTo' : 'moveTo'](a0.x + d.x * R, a0.y + d.y * R); }
+    ctx.closePath(); ctx.stroke();
     if (b > 0) {
       ctx.fillStyle = `rgba(150,200,255,${b})`;
+      // 공급구(왼쪽 셋)는 안쪽, 결과구(오른쪽 셋)는 바깥쪽을 가리킨다
       const tri = (cx: number, cy: number, dx: number, dy: number) => { const z = 0.08 * b; ctx.beginPath(); ctx.moveTo(cx + dx * z * 1.4, cy + dy * z * 1.4); ctx.lineTo(cx - dy * z, cy + dx * z); ctx.lineTo(cx + dy * z, cy - dx * z); ctx.closePath(); ctx.fill(); };
-      tri(x0 + w / 2, y0 - 0.05, 0, 1); tri(x0 + w / 2, y0 + w + 0.05, 0, -1); tri(x0 - 0.05, y0 + w / 2, 1, 0); tri(x0 + w + 0.05, y0 + w / 2, 1, 0);
+      for (let j = 0; j < 6; j++) { const d = cornerDir(j), s = j === 2 || j === 3 || j === 4 ? -1 : 1; tri(a0.x + d.x * (R + 0.05), a0.y + d.y * (R + 0.05), d.x * s, d.y * s); }
     }
   }
 

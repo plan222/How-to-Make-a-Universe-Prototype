@@ -105,8 +105,8 @@ export const ZONE1_W = dimW(ZONE1_DIM), ZONE1_H = dimH(ZONE1_DIM);
 export const isLimited = (k: Kind) => GEN_RES[k] !== undefined || k === 'assembler' || k === 'manual_assembler';
 /** 마지막 판 단계 (공간 확장 9) */
 export const MAX_STAGE = 9;
-/** N단 구역의 크기: 1단은 한 변 9 육각, 그 위는 (N−1)단 구역을 (N+1) × (N+1) (PRD 6.1) */
-export const zoneDim = (tier: number): Dim => (tier <= 1 ? ZONE1_DIM : tier + 1);
+/** N단 구역의 크기: 1단은 한 변 9 육각, 그 위는 (N−1)단 구역을 한 변 N 육각으로 (2단 7 · 3단 19 · … · 9단 217, ROADMAP B124) */
+export const zoneDim = (tier: number): Dim => (tier <= 1 ? ZONE1_DIM : hexDim(tier));
 /** 판 단계 s 의 판 크기. 0 은 시작 판 (한 변 5 육각, 판 넓히기 뒤 한 변 7) */
 export const stageDim = (s: number, wide = false): Dim => (s === 0 ? (wide ? WIDE_DIM : START_DIM) : zoneDim(s));
 export const STAR_GOAL = 1e57;

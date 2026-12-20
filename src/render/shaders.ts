@@ -279,7 +279,8 @@ float sdHex(vec2 p, float r) { const vec3 k = vec3(-0.866025404, 0.5, 0.57735026
 void main() {
   vec2 v = vec2(vUv.x, 1.0 - vUv.y) * uView - uMargin;
   float w = fwidth(v.x);
-  float bw = 2.0 * R + (uSize.x - 1.0) * 1.5 * R, bh = uSize.y + (uSize.x > 1.0 ? 0.5 : 0.0);
+  // 육각 판은 반지름이 짝수면 가운데 열이 짝수라 상자에 꼭 맞고(반 칸 없음), 홀수면 반 칸 아래로 내려간다 (hex.ts boardH 와 같다)
+  float bw = 2.0 * R + (uSize.x - 1.0) * 1.5 * R, bh = uSize.y + (uHex >= 0.0 ? mod(uHex, 2.0) * 0.5 : uSize.x > 1.0 ? 0.5 : 0.0);
   vec2 o = vec2((uSize.x - bw) * 0.5, (uSize.y - bh) * 0.5), p = v - o;
   // 육각 판(uHex = 반지름)은 테두리도 육각: 판의 여섯 변이 0 · 60 · 120 … 도를 바라본다 (뾰족한 쪽이 위아래)
   vec2 bc = v - uSize * 0.5;

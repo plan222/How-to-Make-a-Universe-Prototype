@@ -1399,7 +1399,7 @@
       "effects": [
         {
           "type": "unlock",
-          "target": "판 1단 구역 3 × 3 (2단 구역)",
+          "target": "판 1단 구역 한 변 2 육각 7칸 (2단 구역)",
           "value": 1,
           "perLevel": false
         },
@@ -1410,7 +1410,7 @@
           "perLevel": false
         }
       ],
-      "description": "지금의 판이 가운데 구역이 되고 둘레에 같은 구역 8개가 생긴다. 구역 복사 · 판 전체 복사가 열린다",
+      "description": "지금의 판이 가운데 구역이 되고 둘레에 빈 구역 6개가 생긴다 (한 변 2 육각). 구역 복사 · 판 전체 복사가 열린다",
       "designNote": "옛 공간 왜곡 1단계 자리 (1,000 E, 약 13분). 여기서부터 벽 · 포트가 생긴다 (PRD 6.2). 비용 재조정 필요",
       "tags": [
         "공간 확장"
@@ -1442,12 +1442,12 @@
       "effects": [
         {
           "type": "unlock",
-          "target": "판 2단 구역 4 × 4 (3단 구역)",
+          "target": "판 2단 구역 한 변 3 육각 19칸 (3단 구역)",
           "value": 1,
           "perLevel": false
         }
       ],
-      "description": "지금의 판이 새 판 4 × 4 의 한 칸이 된다",
+      "description": "지금의 판이 새 판(한 변 3 육각, 19칸)의 가운데 칸이 된다",
       "designNote": "칸 수 ×16. 옛 공간 왜곡 2단계 값을 옮긴 임시값 — 재조정 필요 (NUMBERS 6.1)",
       "tags": [
         "공간 확장"
@@ -1479,12 +1479,12 @@
       "effects": [
         {
           "type": "unlock",
-          "target": "판 3단 구역 5 × 5 (4단 구역)",
+          "target": "판 3단 구역 한 변 4 육각 37칸 (4단 구역)",
           "value": 1,
           "perLevel": false
         }
       ],
-      "description": "지금의 판이 새 판 5 × 5 의 한 칸이 된다",
+      "description": "지금의 판이 새 판(한 변 4 육각, 37칸)의 가운데 칸이 된다",
       "designNote": "칸 수 ×25. 옛 공간 왜곡 3단계 값을 옮긴 임시값 — 재조정 필요 (NUMBERS 6.1)",
       "tags": [
         "공간 확장"
@@ -1516,12 +1516,12 @@
       "effects": [
         {
           "type": "unlock",
-          "target": "판 4단 구역 6 × 6 (5단 구역)",
+          "target": "판 4단 구역 한 변 5 육각 61칸 (5단 구역)",
           "value": 1,
           "perLevel": false
         }
       ],
-      "description": "지금의 판이 새 판 6 × 6 의 한 칸이 된다",
+      "description": "지금의 판이 새 판(한 변 5 육각, 61칸)의 가운데 칸이 된다",
       "designNote": "칸 수 ×36. 옛 공간 왜곡 4단계 값을 옮긴 임시값 — 재조정 필요 (NUMBERS 6.1)",
       "tags": [
         "공간 확장"
@@ -1553,12 +1553,12 @@
       "effects": [
         {
           "type": "unlock",
-          "target": "판 5단 구역 7 × 7 (6단 구역)",
+          "target": "판 5단 구역 한 변 6 육각 91칸 (6단 구역)",
           "value": 1,
           "perLevel": false
         }
       ],
-      "description": "지금의 판이 새 판 7 × 7 의 한 칸이 된다",
+      "description": "지금의 판이 새 판(한 변 6 육각, 91칸)의 가운데 칸이 된다",
       "designNote": "칸 수 ×49. 옛 공간 왜곡 5단계 값을 옮긴 임시값 — 재조정 필요 (NUMBERS 6.1)",
       "tags": [
         "공간 확장"
@@ -1590,12 +1590,12 @@
       "effects": [
         {
           "type": "unlock",
-          "target": "판 6단 구역 8 × 8 (7단 구역)",
+          "target": "판 6단 구역 한 변 7 육각 127칸 (7단 구역)",
           "value": 1,
           "perLevel": false
         }
       ],
-      "description": "지금의 판이 새 판 8 × 8 의 한 칸이 된다",
+      "description": "지금의 판이 새 판(한 변 7 육각, 127칸)의 가운데 칸이 된다",
       "designNote": "칸 수 ×64. 옛 공간 왜곡 6단계 값을 옮긴 임시값 — 재조정 필요 (NUMBERS 6.1)",
       "tags": [
         "공간 확장"
@@ -1627,12 +1627,12 @@
       "effects": [
         {
           "type": "unlock",
-          "target": "판 7단 구역 9 × 9 (8단 구역)",
+          "target": "판 7단 구역 한 변 8 육각 169칸 (8단 구역)",
           "value": 1,
           "perLevel": false
         }
       ],
-      "description": "지금의 판이 새 판 9 × 9 의 한 칸이 된다",
+      "description": "지금의 판이 새 판(한 변 8 육각, 169칸)의 가운데 칸이 된다",
       "designNote": "칸 수 ×81. 옛 공간 왜곡 7단계 값을 옮긴 임시값 — 재조정 필요 (NUMBERS 6.1)",
       "tags": [
         "공간 확장"
@@ -1664,12 +1664,12 @@
       "effects": [
         {
           "type": "unlock",
-          "target": "판 8단 구역 10 × 10 (9단 구역)",
+          "target": "판 8단 구역 한 변 9 육각 217칸 (9단 구역)",
           "value": 1,
           "perLevel": false
         }
       ],
-      "description": "지금의 판이 새 판 10 × 10 의 한 칸이 된다",
+      "description": "지금의 판이 새 판(한 변 9 육각, 217칸)의 가운데 칸이 된다",
       "designNote": "칸 수 ×100. 옛 공간 왜곡 8단계 값을 옮긴 임시값 — 재조정 필요 (NUMBERS 6.1)",
       "tags": [
         "공간 확장"

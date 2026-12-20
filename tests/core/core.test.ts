@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { analyze, evaluate, type Env } from '../../src/core/analysis';
-import { BASE_STATS, START_DIM, stageDim, ELEMENTS, MADE, chainEnergy, energyOf, isManualGen, type Kind, type Res, type Stats } from '../../src/core/data';
+import { BASE_STATS, START_DIM, stageDim, zoneDim, ELEMENTS, MADE, chainEnergy, energyOf, isManualGen, type Kind, type Res, type Stats } from '../../src/core/data';
 import { HEX_R, cellCount, cubeDist, dimCount, dimW, inBoard, boardH, clickDisk, boardW, cellAt, center, flower, fromCube, hexRoute, neighbor, sideMid, toCube } from '../../src/core/hex';
 import { DISCOVERIES, discoveryLines, recipeLine } from '../../src/core/discoveries';
 import { RESULT, dimOf, midCell, inPorts, ioOf, links, midIndex, outPorts, outSide, portPoint, portSide, price, resultId, supplyId, wireLength, wireRoute, type Design, type Device } from '../../src/core/design';
@@ -18,6 +18,8 @@ import { guide } from '../../src/ui/guide';
 import type { Store } from '../../src/app/store';
 import { AUTO, BIG_CEL, Builder, HAND_DOWN, HAND_UP, SCENARIOS, hydrogenZone, levelsFor, stack, zone } from '../../src/app/scenarios';
 
+/** 2단 ~ 9단 구역 판의 구역 수를 모두 곱한 것 (한 변 t 육각: 7 · 19 · 37 · … · 217, B124) */
+const PROD = [2, 3, 4, 5, 6, 7, 8, 9].reduce((k, t) => k * cellCount(zoneDim(t)), 1);
 const env = (s: Partial<Stats> = {}): Env => ({ ...BASE_STATS, voidFull: false, celWants: [], ...s });
 const run = (g: Game, sec: number, dt = 0.05) => { for (let t = 0; t < sec - 1e-9; t += dt) tick(g, dt); };
 const close = (a: number, b: number) => expect(a / b).toBeCloseTo(1, 6);
@@ -119,11 +121,12 @@ describe('흐름', () => {
     close((r.cellFx[s1]!.stored.up_quark ?? 0) + r.cellFx[s2]!.stored.up_quark!, 1); // 조립기는 다운쿼크가 없어 돌지 않는다
     close(r.cellFx[s1]!.stored.down_quark!, 1);
   });
-  it('9단: 1단 산출 × 하위 구역 수의 곱 (3² · 4² · … · 10²), 비용도 겹침마다 재귀로', () => {
+  it('9단: 1단 산출 × 하위 구역 수의 곱 (7 · 19 · 37 · … · 217), 비용도 겹침마다 재귀로', () => {
     let d = hydrogenZone(5);
     for (let t = 2; t <= 9; t++) d = stack(d);
     expect(d.tier).toBe(9);
-    const k = (3 * 4 * 5 * 6 * 7 * 8 * 9 * 10) ** 2, t = performance.now();
+    expect([2, 3, 9].map((t) => cellCount(zoneDim(t)))).toEqual([7, 19, 217]);
+    const k = PROD, t = performance.now();
     const a = analyze(d, env({ assembly_ratio: 4 }));
     close(a.modes[0].out, 5 * k);
     close(a.modes[0].fx.energy, 30 * k);
@@ -496,27 +499,27 @@ describe('초반 시나리오 (PRD 10.1)', () => {
     g.levels = { ...g.levels, auto_click: 12, auto_click_time: 4, zone_surge: 1, click_range: 1 };
     applyLevels(g); refresh(g);
     expect([g.stats.auto_click, g.stats.zone_surge]).toEqual([300, 1]);
-    const base = g.last.fx.energy, copies = 16 * 9;
+    const base = g.last.fx.energy, copies = 19 * 7;
     expect(base).toBeGreaterThan(0);
-    // 맨 위 구역 0 안의 구역 4 에 들어가 장치를 모두 누른다 (설계 하나를 144 벌이 나눠 쓴다)
-    const inner = gridAtPath(g, [0, 4])!;
+    // 맨 위 구역 6 안의 구역 4 에 들어가 장치를 모두 누른다 (설계 하나를 19 × 7 = 133 벌이 나눠 쓴다)
+    const inner = gridAtPath(g, [6, 4])!;
     const all = inner.cells.flatMap((c, i) => (c ? [i] : []));
-    expect(pressZone(g, [0, 4], all)).toBe(true);
+    expect(pressZone(g, [6, 4], all)).toBe(true);
     close(g.last.fx.energy, base * (1 + (g.stats.auto_click_mult - 1) / copies));
-    expect(surgeMultAt(g, [0, 4], all[0])).toBe(g.stats.auto_click_mult);
-    expect(surgeMultAt(g, [0, 5], all[0])).toBe(1); // 옆 구역은 그대로
-    expect(pressZone(g, [0, 4], all)).toBe(false); // 0.1초 간격
+    expect(surgeMultAt(g, [6, 4], all[0])).toBe(g.stats.auto_click_mult);
+    expect(surgeMultAt(g, [6, 5], all[0])).toBe(1); // 옆 구역은 그대로
+    expect(pressZone(g, [6, 4], all)).toBe(false); // 0.1초 간격
     // 시간이 다 되면 풀린다
     for (let t = 0; t < 301; t += 1) tick(g, 1);
     expect(g.zoneSurge).toEqual([]);
     close(g.last.fx.energy, base);
-    // 칸 전체 가속: 맨 위 구역 3 (안에 구역 9벌) 전체
+    // 칸 전체 가속: 맨 위 구역 3 (안에 구역 7벌) 전체
     expect(surgeWhole(g, [], 3)).toBe(true);
-    close(g.last.fx.energy, base * (1 + (g.stats.auto_click_mult - 1) * 9 / copies));
-    // 한 단 안에서도: 구역 7 안의 구역 2 전체
-    expect(surgeWhole(g, [7], 2)).toBe(true);
-    close(g.last.fx.energy, base * (1 + (g.stats.auto_click_mult - 1) * 10 / copies));
-    expect(surgeWhole(g, [7, 2], 0)).toBe(false); // 구역이 아닌 칸은 아니다
+    close(g.last.fx.energy, base * (1 + (g.stats.auto_click_mult - 1) * 7 / copies));
+    // 한 단 안에서도: 구역 7 안의 구역 1 전체
+    expect(surgeWhole(g, [7], 1)).toBe(true);
+    close(g.last.fx.energy, base * (1 + (g.stats.auto_click_mult - 1) * 8 / copies));
+    expect(surgeWhole(g, [7, 1], 23)).toBe(false); // 구역이 아닌 칸은 아니다
     // 노드가 없으면 칸 전체 가속은 안 된다
     const h = SCENARIOS.zone3.make();
     expect(surgeWhole(h, [], 3)).toBe(false);
@@ -771,9 +774,10 @@ describe('공간 확장과 구역 (PRD 6장)', () => {
     const h = SCENARIOS.zone2.make();
     for (let s = 3; s <= 9; s++) {
       h.energy = 1e60; expect(buyNode(h, `expand_${s}`)).toBe(true);
-      const n = s + 1, m = Math.floor((n - 1) / 2);
+      // 한 변 s 육각 → 상자 2s − 1, 가운데 칸
+      const n = 2 * s - 1, m = Math.floor((n - 1) / 2);
       expect(midIndex(n)).toBe(m);
-      expect([h.main.size, h.main.cells.filter((c) => c).length, h.main.cells[m * n + m]?.design?.tier]).toEqual([n, 1, s - 1]);
+      expect([h.main.size, h.main.hex, h.main.cells.filter((c) => c).length, h.main.cells[m * n + m]?.design?.tier]).toEqual([n, s - 1, 1, s - 1]);
     }
   });
   it('구역 안에 놓으면 바로 내고 빼면 바로 돌려받는다. 수동 장치는 구역 안에, 기본 장치는 구역 화면에 놓을 수 없다', () => {
@@ -816,14 +820,15 @@ describe('공간 확장과 구역 (PRD 6장)', () => {
     run(g, 0.5);
     const base = g.last.fx.energy;
     g.energy = one * 3 + 1;
-    expect(E.fillPlan(g, top, 4)).toMatchObject({ empty: 8, over: 0, cost: one * 8, fit: 3 });
+    // 2단 판은 한 변 2 육각: 가운데와 둘레 6칸 (상자 3 × 3 의 귀퉁이 0 · 2 는 판 밖)
+    expect(E.fillPlan(g, top, 4)).toMatchObject({ empty: 6, over: 0, cost: one * 6, fit: 3 });
     expect(E.fillZones(g, top, 4)).toBe(3);
-    expect([0, 1, 2].every((i) => g.main.cells[i] === src)).toBe(true);
+    expect([1, 3, 5].every((i) => g.main.cells[i] === src)).toBe(true);
     g.energy = 1e9;
-    expect(E.fillZones(g, top, 4)).toBe(5);
-    expect(g.main.cells.every((c) => c === src)).toBe(true);
+    expect(E.fillZones(g, top, 4)).toBe(3);
+    expect(g.main.cells.every((c, i) => c === src || !inBoard(dimOf(g.main), i))).toBe(true);
     run(g, 0.5);
-    close(g.last.fx.energy, base * 9);
+    close(g.last.fx.energy, base * 7);
     expect(E.fillPlan(g, top, 4)).toMatchObject({ empty: 0, over: 0 });
   });
   it('구역 비우기는 안의 보관함에 든 재료까지 버린다 (돌면서 계속 쌓이니 먼저 비울 수 없다)', () => {
@@ -836,9 +841,9 @@ describe('공간 확장과 구역 (PRD 6장)', () => {
     expect([g.main.cells[4], g.rt[4], g.energy]).toEqual([null, null, e + worth]);
   });
   it('판 전체 복사는 천체 조립기 칸을 건너뛴다', () => {
-    const g = SCENARIOS.star.make();
-    expect(E.remove(g, top, [0, 1])).toBeNull();
-    expect(E.fillPlan(g, top, 2).cells).toEqual([0, 1]);
+    const g = SCENARIOS.star.make(), [a, b, c] = g.main.cells.flatMap((x, i) => (x?.kind === 'zone' ? [i] : []));
+    expect(E.remove(g, top, [a, b])).toBeNull();
+    expect(E.fillPlan(g, top, c).cells).toEqual([a, b]);
   });
   it('좌표와 이름', () => {
     expect([E.coordName(3, 4), E.coordName(10, 37)]).toEqual(['B2', 'H4']);
@@ -920,8 +925,8 @@ describe('장치 한도 (PRD 4.1)', () => {
     expect([E.deviceLimit(g, top), E.deviceLimit(g, inside(4)), E.limitedCount(E.gridAt(g, inside(4)))]).toEqual([Infinity, 24, 24]);
     expect(E.place(g, inside(4), 8 * 17 + 2, { kind: 'gen_up', rot: 0 })).toBe('limit');
     expect(E.place(g, inside(0), 144, { kind: 'gen_up', rot: 0 })).toBeNull();
-    expect(E.fillZones(g, top, 4)).toBe(8);
-    for (let i = 0; i < 9; i++) expect(E.limitedCount(E.gridAt(g, inside(i)))).toBe(24);
+    expect(E.fillZones(g, top, 4)).toBe(6);
+    for (const i of [1, 3, 4, 5, 6, 7, 8]) expect(E.limitedCount(E.gridAt(g, inside(i)))).toBe(24);
     expect([fillLevel(hydrogenZone(4, 4), 24), fillLevel(hydrogenZone(2, 2), 24), fillLevel(hydrogenZone(1), 24), fillLevel(hydrogenZone(4, 4), 64)]).toEqual([3, 2, 1, 2]);
   });
 });
@@ -1072,12 +1077,12 @@ describe('저장과 시나리오', () => {
     tick(g, 0.05); tick(h, 0.05);
     expect(h.energy).toBe(g.energy);
   });
-  it('9단 판(칸 3.3 × 10^14)도 한 틱이 가볍다', () => {
+  it('9단 판(칸 2.8 × 10^16)도 한 틱이 가볍다', () => {
     const g = SCENARIOS.depth9.make();
     const t = performance.now();
     run(g, 5);
     expect((performance.now() - t) / 100).toBeLessThan(8);
-    close(g.last.fx.made.hydrogen!, 8 * 100 * (3 * 4 * 5 * 6 * 7 * 8 * 9) ** 2 * 1e40);
+    close(g.last.fx.made.hydrogen!, 8 * PROD * 1e40);
   });
   it('ending: 태양이 완성된다', () => {
     const g = SCENARIOS.ending.make();
@@ -1176,16 +1181,16 @@ describe('천체 (PRD 11장)', () => {
   });
   it('천체 조립기가 든 구역을 복사하면 그 자리는 빈칸, 판 전체 복사는 그 칸을 건너뛴다. 판에 둘이 되는 길이 없다', () => {
     const g = SCENARIOS.halley.make(), top = E.mainPlace();
-    expect(E.fillPlan(g, top, 0).cells).not.toContain(5);
-    expect(E.pasteZone(g, top, 5, g.main.cells[0]!)).toBe('occupied');
+    expect(E.fillPlan(g, top, 1).cells).not.toContain(5);
+    expect(E.pasteZone(g, top, 5, g.main.cells[1]!)).toBe('occupied');
     // 1단 구역 안에 둔 칸 크기 조립기
     const b = new Builder(10, 1); b.add({ kind: 'gen_up' }, 0); b.add({ kind: 'celestial', span: 2 }, 22);
     const h = SCENARIOS.zone2.make();
     h.levels.celestial_assembler = 1; h.cel = { k: 2, got: {} };
-    h.main = { ...h.main, cells: h.main.cells.map((c, i) => (i === 0 ? zone(b.design()) : c)) };
-    expect(findCel(h)).toEqual({ path: [0], cell: 22 });
-    expect(E.pasteZone(h, top, 1, h.main.cells[0]!)).toBeNull();
-    expect(E.fillZones(h, top, 0)).toBeGreaterThan(0);
+    h.main = { ...h.main, cells: h.main.cells.map((c, i) => (i === 3 ? zone(b.design()) : c)) };
+    expect(findCel(h)).toEqual({ path: [3], cell: 22 });
+    expect(E.pasteZone(h, top, 1, h.main.cells[3]!)).toBeNull();
+    expect(E.fillZones(h, top, 3)).toBeGreaterThan(0);
     const count = (d: Design): number => d.cells.reduce((n, c) => n + (c?.kind === 'celestial' ? 1 : c?.design ? count(c.design) : 0), 0);
     expect(h.main.cells.reduce((n, c) => n + (c?.design ? count(c.design) : 0), 0)).toBe(1);
     expect(E.copy(b.design(), [0, 22])!.cells).toHaveLength(1);

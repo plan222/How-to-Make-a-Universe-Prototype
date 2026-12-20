@@ -1,5 +1,5 @@
 import { PRICE, isLimited, zoneDim, type Kind, type Res } from './data';
-import { COL_STEP, HEX_R, boardH, boardW, center, cornerDir, dim, dimCount, dimH, dimHex, dimW, hexDim, flower, flowerR, hexRoute, pathLength, portCorner, type Dim, type XY } from './hex';
+import { COL_STEP, HEX_R, cellCount, boardH, boardW, center, cornerDir, dim, dimCount, dimH, dimHex, dimW, hexDim, flower, flowerR, hexRoute, pathLength, portCorner, type Dim, type XY } from './hex';
 
 /** 포트가 놓이는 육각의 꼭짓점: 0 오른쪽 · 1 오른아래 · 2 왼아래 · 3 왼쪽 · 4 왼위 · 5 오른위 */
 export type Side = 0 | 1 | 2 | 3 | 4 | 5;
@@ -129,7 +129,7 @@ export const limitedDevices = memoDesign((d): number => d.cells.reduce((s, c) =>
 /** N단 구역에 들어가는 칸 수 */
 export function zoneCells(tier: number): number {
   let n = 1;
-  for (let t = 1; t <= tier; t++) n *= dimCount(zoneDim(t));
+  for (let t = 1; t <= tier; t++) n *= cellCount(zoneDim(t));
   return n;
 }
 const containsIn = (kind: Kind) => {

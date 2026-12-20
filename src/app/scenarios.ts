@@ -1,6 +1,6 @@
 // ?scenario=이름 으로 여는 상황들. 실제 저장은 건드리지 않는다.
 import { BASIC_KINDS, ELEMENTS, MADE, RECIPES, RESOURCES, STAR_GOAL, ZONE1_DIM, ZONE1_W, START_DIM, stageDim, zoneDim, type Amounts, type Kind, type Res } from '../core/data';
-import { RESULT, dimFields, intern, isStore, type Design, type Device, type Grid, type Wire } from '../core/design';
+import { RESULT, dimFields, intern, midCell, isStore, type Design, type Device, type Grid, type Wire } from '../core/design';
 import { CELESTIALS, SUN, celNeed } from '../core/celestial';
 import { madeRate, makeGame, newGame, newRuntime, refresh as refreshGame, START_CELL, statsOf, type Game } from '../core/game';
 import { NODE, NODES, type Levels } from '../core/tree';
@@ -78,7 +78,7 @@ export function hydrogenZone(lines: number, asms = lines, keep = false): Design 
 /** 한 단 아래 구역을 칸 전체에 깐다 (판 전체 복사와 같다). wire 면 모두 결과구로 모은다 */
 export function stack(inner: Design, wire = true): Design {
   const t = inner.tier + 1, b = new Builder(zoneDim(t), t);
-  for (let i = 0; i < b.cells.length; i++) { const c = b.add(zone(inner)); if (wire) b.wire([c], RESULT, 0); }
+  for (let i = 0; i < b.cells.length; i++) if (b.free(i)) { const c = b.add(zone(inner), i); if (wire) b.wire([c], RESULT, 0); }
   return b.design();
 }
 /** 판 단계 stage 의 판을 같은 구역으로 가득 채운다. first 는 1단 구역 */
@@ -86,7 +86,7 @@ function filled(stage: number, levels: Levels, first: Design, wire = false, skip
   let d = first;
   while (d.tier < stage - 1) d = stack(d, wire);
   const n = stageDim(stage), cells: (Device | null)[] = Array(dimCount(n)).fill(null);
-  for (let i = 0; i < cells.length; i++) if (!skip.includes(i)) cells[i] = zone(d);
+  for (let i = 0; i < cells.length; i++) if (!skip.includes(i) && inBoard(n, i)) cells[i] = zone(d);
   return makeGame({ main: { ...dimFields(n), cells, wires: [] }, levels, registered: ['proton', 'hydrogen'] });
 }
 
@@ -143,8 +143,8 @@ function elementBoard(): Game {
 
 /** 장기 페이스에서 태양이 완성될 때의 생산량 레벨 */
 const END_LEVEL = 40;
-/** 마지막 판(9단)의 한 칸에 태양 설계도. 나머지 구역은 모두 결과구로 수소를 내서 태양에 붓는다 */
-const STAR_CELL = 98;
+/** 마지막 판(9단, 한 변 9 육각)의 한 칸에 태양 설계도 (가운데 오른쪽 아래). 나머지 구역은 모두 결과구로 수소를 내서 태양에 붓는다 */
+const STAR_CELL = rel(zoneDim(9), midCell(zoneDim(9)), 1, 1);
 function starBoard(ready: number): Game {
   const levels = { ...Object.fromEntries(NODES.map((n) => [n.id, n.maxLevel])), quark_production: END_LEVEL, electron_production: END_LEVEL };
   const g = filled(9, levels, hydrogenZone(5), true, [STAR_CELL]);
@@ -194,8 +194,8 @@ function zoneGallery(): Game {
   const kids = [h, full.design(), half.design(), stuck.design()];
   const two = (k: Design) => { const b = new Builder(zoneDim(2), 2); b.wire([b.add(zone(k))], RESULT, 0); return b.design(); };
   const b = new Builder(stageDim(3));
-  kids.forEach((k, i) => b.add(zone(two(k)), i));
-  b.add(zone(stack(h)), 5); b.add(zone(stack(full.design())), 6);
+  kids.forEach((k) => b.add(zone(two(k))));
+  b.add(zone(stack(h))); b.add(zone(stack(full.design())));
   return makeGame({ main: b.grid(), levels: levelsFor('expand_3', 'storage', ...BASE), energy: 1e9, registered: ['proton', 'hydrogen'] });
 }
 
@@ -278,7 +278,7 @@ const LIST: Record<string, { text: string; make: () => Game }> = {
   halley: {
     text: '핼리 혜성: 3단 화면의 2단 구역 칸에 조립기, 63% (공간 확장 8)', make: () => {
       const g = filled(3, levelsFor('expand_3', 'recipe_carbon', 'recipe_oxygen', 'celestial_assembler', 'device_limit', 'quark_production:28', 'electron_production:28', ...BASE), hydrogenZone(8, 8), true, [5]);
-      const main = { ...g.main, cells: g.main.cells.slice(), wires: [...g.main.wires, { from: 1, to: 5, port: 0 }, { from: 4, to: 5, port: 2 }, { from: 9, to: 5, port: 1 }] };
+      const main = { ...g.main, cells: g.main.cells.slice(), wires: [...g.main.wires, { from: 1, to: 5, port: 0 }, { from: 6, to: 5, port: 2 }, { from: 10, to: 5, port: 1 }] };
       main.cells[5] = { kind: 'celestial', rot: 0 };
       const rt = g.rt.slice(); rt[5] = newRuntime();
       return makeGame({ ...g, main, rt, stage: 3, energy: 2e42, cel: { k: 8, got: partial(8, 0.63) }, celAt: [0, 60, 120, 180, 240, 300, 360, 420] });

@@ -452,7 +452,7 @@ export function fillPlan(g: Game, p: Place, from: number) {
   let empty = 0, over = 0, cost = 0, money = g.energy, fit = 0, fitCost = 0, stop = false;
   const cells: number[] = [];
   grid.cells.forEach((c, i) => {
-    if (i === from || sameZone(c, src) || overFail(g, p, c, i, src)) return;
+    if (i === from || !inBoard(dimOf(grid), i) || sameZone(c, src) || overFail(g, p, c, i, src)) return;
     const k = zoneCost(g, p, i, src);
     if (isEmptyZone(c)) empty++; else over++;
     cost += k;

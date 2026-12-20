@@ -2,7 +2,7 @@ import { useEffect, useReducer } from 'preact/hooks';
 import { KIND_NAME, RES_NAME, isLimited, isManualGen, type BasicKind, type Made, type Res } from '../core/data';
 import { isMade } from '../core/discoveries';
 import { dimOf, type Device } from '../core/design';
-import { dimH, dimW, viewCenter } from '../core/hex';
+import { dimH, dimW, inBoard, viewCenter } from '../core/hex';
 import * as E from '../core/edit';
 import { fmt, type Notation } from '../core/format';
 import { catchSky, newGame, tick, type Game } from '../core/game';
@@ -327,13 +327,13 @@ export class Store {
     if (!this.view.length) return false;
     const parent = E.gridAt(this.game, this.place, this.view.length - 1), n = parent.size, i = this.view[this.view.length - 1];
     const x = (i % n) + dx, y = Math.floor(i / n) + dy;
-    return x >= 0 && y >= 0 && x < n && y < (parent.h ?? n) && parent.cells[y * n + x]?.kind !== 'celestial';
+    return x >= 0 && y >= 0 && x < n && y < (parent.h ?? n) && inBoard(dimOf(parent), y * n + x) && parent.cells[y * n + x]?.kind !== 'celestial';
   }
   /** 같은 단의 다른 구역으로 바로 (구역 지도). 연출은 그쪽 방향으로 민다 */
   jump(k: number) {
     if (!this.view.length) return;
     const parent = E.gridAt(this.game, this.place, this.view.length - 1), n = parent.size, i = this.view[this.view.length - 1];
-    if (k === i || k < 0 || k >= parent.cells.length || parent.cells[k]?.kind === 'celestial') return;
+    if (k === i || !inBoard(dimOf(parent), k) || parent.cells[k]?.kind === 'celestial') return;
     this.go([...this.view.slice(0, -1), k], { kind: 'side', x: Math.sign((k % n) - (i % n)), y: Math.sign(Math.floor(k / n) - Math.floor(i / n)), n: 0 });
   }
   /** 같은 단의 옆 구역으로 (W A S D) */

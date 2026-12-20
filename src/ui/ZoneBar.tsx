@@ -6,7 +6,7 @@ import { analysisOf } from '../core/game';
 import { useStore } from '../app/store';
 import { ResIcon, num } from './bits';
 import { LEFT, SIDE_W, type Layout } from './layout';
-import { HEX_R, cornerDir, viewCenter } from '../core/hex';
+import { HEX_R, cellCount, cornerDir, inBoard, viewCenter } from '../core/hex';
 import { dimOf } from '../core/design';
 import { RES_COLOR } from '../render/colors';
 import { px } from './px';
@@ -56,7 +56,7 @@ export function ZoneBar({ l, port, setPort }: { l: Layout; port: number | null; 
           <dt>출력</dt><dd>{a.outsRes.some((r) => r) ? a.outsRes.map((r, k) => r && <span key={k}><ResIcon res={r} size={18} />{num(a.modes.reduce((x, m) => x + (m.outs[k] ?? 0), 0))}/초</span>) : <span>없음</span>}</dd>
           <dt>에너지</dt><dd><span><ResIcon res="energy" size={18} />{num(energy)}/초</span></dd>
           <dt>비용</dt><dd>{num(designPrice(d))}</dd>
-          <dt>{d.tier === 1 ? '장치' : '칸'}</dt><dd>{d.tier === 1 ? <span data-testid="zone-limit">장치 {E.limitedCount(d)} / {E.deviceLimit(g, p)}</span> : `${used} / ${d.cells.length}칸`}</dd>
+          <dt>{d.tier === 1 ? '장치' : '칸'}</dt><dd>{d.tier === 1 ? <span data-testid="zone-limit">장치 {E.limitedCount(d)} / {E.deviceLimit(g, p)}</span> : `${used} / ${cellCount(dimOf(d))}칸`}</dd>
         </dl>
         <button onClick={() => { const k = E.connectRest(g, p); s.toast(k ? `${k}개를 결과로 이었다` : '결과로 이을 출력이 없다'); s.notify(); }}>남은 출력 → 결과</button>
         {warn.length > 0 && <div class="warns">{warn.slice(0, 4).map((t) => <span key={t}>{t}</span>)}</div>}
@@ -80,7 +80,7 @@ export function ZoneMap({ l }: { l: Layout }) {
   const s = useStore(), g = s.game, p = s.place;
   const parent = E.gridAt(g, p, p.path.length - 1), here = p.path[p.path.length - 1], dm = dimOf(parent);
   // 칸 가운데들의 테두리 + 육각 반지름
-  const vs = parent.cells.map((_, i) => viewCenter(dm, i)), pad = HEX_R + 0.05;
+  const vs = parent.cells.flatMap((_, i) => (inBoard(dm, i) ? [viewCenter(dm, i)] : [])), pad = HEX_R + 0.05;
   const x0 = Math.min(...vs.map((v) => v.x)) - pad, y0 = Math.min(...vs.map((v) => v.y)) - pad;
   const w = Math.max(...vs.map((v) => v.x)) + pad - x0, h = Math.max(...vs.map((v) => v.y)) + pad - y0;
   const hex = (x: number, y: number) => [0, 1, 2, 3, 4, 5].map((k) => { const c = cornerDir(k); return `${x + c.x * HEX_R * 0.94},${y + c.y * HEX_R * 0.94}`; }).join(' ');
@@ -90,6 +90,7 @@ export function ZoneMap({ l }: { l: Layout }) {
       <h4>구역 지도<small>W A S D</small></h4>
       <svg viewBox={`${x0} ${y0} ${w} ${h}`} style={{ maxHeight: `${Math.max(160, innerHeight - l.y - 140)}px` }}>
         {parent.cells.map((c, i) => {
+          if (!inBoard(dm, i)) return null;
           const v = viewCenter(dm, i), cel = c?.kind === 'celestial', zone = c?.kind === 'zone' && c.design ? c : null;
           const out = zone ? analysisOf(g, zone.design!).outsRes.find((r) => r) : null;
           return (

@@ -1,6 +1,6 @@
 // 자원 · 조합법 · 장치 가격. 트리 노드 값은 여기가 아니라 Data/upgrade-tree.json 에 있다.
 
-import { dimH, dimW, flatDim, hexDim, type Dim } from './hex';
+import { dim, dimH, dimW, flatDim, hexDim, type Dim } from './hex';
 export const ELEMENTS = [
   'hydrogen', 'helium', 'lithium', 'beryllium', 'boron', 'carbon', 'nitrogen', 'oxygen', 'neon',
   'magnesium', 'silicon', 'sulfur', 'argon', 'calcium', 'titanium', 'chromium', 'iron',
@@ -98,9 +98,9 @@ export const GEN_RES: Partial<Record<Kind, Res>> = {
 export const isManual = (k: Kind) => k.startsWith('manual_');
 export const isManualGen = (k: Kind) => isManual(k) && !!GEN_RES[k];
 
-/** 시작 판은 한 변 5칸 육각(61칸, 양옆이 평평). 판 넓히기를 사면 한 변 7(127칸). 공간 확장 1 의 판(1단 구역)은 위아래가 평평한 육각 157칸 (17 × 13 상자) —
- *  화면이 가로로 넓어 칸이 크게 보인다 (ROADMAP B123 · B125, hex 브랜치 실험) */
-export const START_DIM = hexDim(5), WIDE_DIM = hexDim(7), ZONE1_DIM = flatDim(4);
+/** 시작 판은 8 × 6, 판 넓히기를 사면 12 × 9 (직사각). 공간 확장 1 의 판(1단 구역)부터 위아래가 평평한 육각 157칸 (17 × 13 상자) —
+ *  화면이 가로로 넓어 칸이 크게 보인다 (ROADMAP B109 · B125 · B127, hex 브랜치 실험) */
+export const START_DIM = dim(8, 6), WIDE_DIM = dim(12, 9), ZONE1_DIM = flatDim(4);
 export const ZONE1_W = dimW(ZONE1_DIM), ZONE1_H = dimH(ZONE1_DIM);
 /** 장치 한도에 세는 장치: 생성기 · 조립기 (수동 · 자동 모두). 물류 장치와 천체 조립기는 세지 않는다 (PRD 4.1) */
 export const isLimited = (k: Kind) => GEN_RES[k] !== undefined || k === 'assembler' || k === 'manual_assembler';
@@ -108,7 +108,7 @@ export const isLimited = (k: Kind) => GEN_RES[k] !== undefined || k === 'assembl
 export const MAX_STAGE = 9;
 /** N단 구역의 크기: 1단은 위아래가 평평한 육각 157칸, 그 위는 (N−1)단 구역을 한 변 N 육각으로 (2단 7 · 3단 19 · … · 9단 217, ROADMAP B124) */
 export const zoneDim = (tier: number): Dim => (tier <= 1 ? ZONE1_DIM : hexDim(tier));
-/** 판 단계 s 의 판 크기. 0 은 시작 판 (한 변 5 육각, 판 넓히기 뒤 한 변 7) */
+/** 판 단계 s 의 판 크기. 0 은 시작 판 8 × 6 (판 넓히기 뒤 12 × 9) */
 export const stageDim = (s: number, wide = false): Dim => (s === 0 ? (wide ? WIDE_DIM : START_DIM) : zoneDim(s));
 export const STAR_GOAL = 1e57;
 export const MANUAL_TIME = 1;

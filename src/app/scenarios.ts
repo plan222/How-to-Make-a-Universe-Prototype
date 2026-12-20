@@ -1,5 +1,5 @@
 // ?scenario=이름 으로 여는 상황들. 실제 저장은 건드리지 않는다.
-import { BASIC_KINDS, ELEMENTS, MADE, RECIPES, RESOURCES, STAR_GOAL, ZONE1_DIM, ZONE1_W, START_DIM, stageDim, zoneDim, type Amounts, type Kind, type Res } from '../core/data';
+import { BASIC_KINDS, ELEMENTS, MADE, RECIPES, RESOURCES, STAR_GOAL, ZONE1_DIM, ZONE1_W, stageDim, zoneDim, type Amounts, type Kind, type Res } from '../core/data';
 import { RESULT, dimFields, intern, midCell, isStore, type Design, type Device, type Grid, type Wire } from '../core/design';
 import { CELESTIALS, SUN, celNeed } from '../core/celestial';
 import { madeRate, makeGame, newGame, newRuntime, refresh as refreshGame, START_CELL, statsOf, type Game } from '../core/game';
@@ -143,7 +143,7 @@ function elementBoard(): Game {
 
 /** 장기 페이스에서 태양이 완성될 때의 생산량 레벨 */
 const END_LEVEL = 40;
-/** 마지막 판(9단, 한 변 9 육각)의 한 칸에 태양 설계도 (가운데 오른쪽 아래). 나머지 구역은 모두 결과구로 수소를 내서 태양에 붓는다 */
+/** 마지막 판(9단, 한 변 9 육각 구역 판)의 한 칸에 태양 설계도 (가운데 오른쪽 아래). 나머지 구역은 모두 결과구로 수소를 내서 태양에 붓는다 */
 const STAR_CELL = rel(zoneDim(9), midCell(zoneDim(9)), 1, 1);
 function starBoard(ready: number): Game {
   const levels = { ...Object.fromEntries(NODES.map((n) => [n.id, n.maxLevel])), quark_production: END_LEVEL, electron_production: END_LEVEL };
@@ -157,8 +157,9 @@ function starBoard(ready: number): Game {
 /** k 번째 천체를 만드는 중: 재료가 frac 만큼 찼다 */
 const partial = (k: number, frac: number): Amounts => Object.fromEntries(Object.entries(celNeed(k)).map(([r, n]) => [r, n * frac]));
 
-/** 시작 판(한 변 5 육각): 업 · 다운 수동 생성기를 가운데 핵자 조립기에 이었다 (조립기의 왼쪽 위 · 왼쪽 아래) */
-export const HAND_UP = rel(START_DIM, START_CELL, -1, -1), HAND_DOWN = rel(START_DIM, START_CELL, -1, 1);
+/** 8 × 6 시작 판: 업 · 다운 수동 생성기를 가운데 핵자 조립기에 이었다 (조립기의 왼쪽 위 · 왼쪽 아래) */
+const W0 = dimW(stageDim(0));
+export const HAND_UP = xy(W0, 2, 1), HAND_DOWN = xy(W0, 2, 3);
 function handBoard() {
   const b = new Builder(stageDim(0));
   b.add({ kind: 'manual_up' }, HAND_UP); b.add({ kind: 'manual_down' }, HAND_DOWN); b.add({ kind: 'manual_assembler' }, START_CELL);
@@ -222,11 +223,11 @@ function autoBoard(levels: Levels, energy: number, keep = false): Game {
 }
 
 /** 빅뱅 시나리오의 천체 조립기 자리: 핵자 조립기의 오른쪽 아래 */
-export const BIG_CEL = rel(START_DIM, START_CELL, 1, 0);
+export const BIG_CEL = xy(W0, 4, 3);
 /** 빅뱅 시나리오의 기초 보관함 자리 */
-const BIG_BOX = rel(START_DIM, START_CELL, 3, -2);
+const BIG_BOX = xy(W0, 6, 2);
 const LIST: Record<string, { text: string; make: () => Game }> = {
-  start: { text: '새 게임 (한 변 5 육각 판)', make: newGame },
+  start: { text: '새 게임 (8 × 6)', make: newGame },
   generators: {
     text: '생성기를 놓고 이은 직후 (기초 보관함 전)', make: () => {
       return makeGame({ ...handBoard(), levels: levelsFor('manual_quark_generator'), energy: 3, registered: ['proton'] });
@@ -261,7 +262,7 @@ const LIST: Record<string, { text: string; make: () => Game }> = {
   },
   gallery: { text: '모든 장치와 상태 모음', make: gallery },
   bigbang: {
-    text: '빅뱅 3분: 천체 조립기를 열고 시작 판에 설계도를 놓았다 (양성자 40%)', make: () => {
+    text: '빅뱅 3분: 천체 조립기를 열고 8 × 6 판에 설계도를 놓았다 (양성자 40%)', make: () => {
       const h = handBoard(), cells = h.main.cells.slice();
       cells[BIG_CEL] = { kind: 'celestial', rot: 0 }; cells[BIG_BOX] = { kind: 'manual_storage', rot: 0 };
       const rt = h.rt.slice(); rt[BIG_CEL] = newRuntime(); rt[BIG_BOX] = newRuntime(true);

@@ -3,7 +3,7 @@ import {
   type Amounts, type CostRes, type Kind, type Res, type Stats,
 } from './data';
 import { addAmounts, analyze, evaluate, type Env, type GridResult, type Override } from './analysis';
-import { boardH, boardW, cellAt, center, COL_STEP, dimCount, dimH, dimW, type Dim } from './hex';
+import { boardH, boardW, cellAt, center, COL_STEP, cubeDist, dimCount, dimH, dimW, inBoard, toCube, type Dim } from './hex';
 import { anchorOf, coverOf, dimFields, dimOf, emptyGrid, midCell, wireLength, hasCel, hasStorage, intern, isStore, outPick, type Design, type Device, type Grid, type Link } from './design';
 import { CEL_COUNT, SUN, celNeed, celWants } from './celestial';
 import { BIG } from './solver';
@@ -89,7 +89,7 @@ export interface Game {
   /** 지금까지 나타난 쿼크 묶음 수 (WAVES) */
   wave: number;
   void: Amounts;
-  /** 판 단계 = 지금까지 한 공간 확장 수 (PRD 6.1). 0 이면 시작 판 (육각 한 변 5, 판 넓히기 뒤 한 변 7) */
+  /** 판 단계 = 지금까지 한 공간 확장 수 (PRD 6.1). 0 이면 시작 판 8 × 6 (판 넓히기 뒤 12 × 9) */
   stage: number;
   /** 장치 가격 고정을 산 때 종류마다 판에 산 대수. 가격은 이 대수 너머로 오르지 않는다 (ROADMAP B114) */
   priceLock?: Partial<Record<Kind, number>>;
@@ -128,7 +128,7 @@ export const newRuntime = (free = false): Runtime => ({
   free, queue: [], making: -1, orders: 0, crafting: null, slots: [], stock: [], lock: {}, part: {}, buf: {}, store: {}, wait: 0, turn: 0, surge: 0,
 });
 
-/** 시작 조립기 자리 (시작 판 가운데) */
+/** 시작 조립기 자리 (8 × 6 판 가운데, 짝수라 조금 왼쪽 위) */
 export const START_CELL = midCell(START_DIM);
 
 export function newGame(): Game {
@@ -911,16 +911,26 @@ export const growOffset = (old: Dim, n: Dim) => ({ x: Math.floor((dimW(n) - dimW
 /** 판을 n 으로 넓혀 지금 판을 그 가운데에 그대로 펼친다 */
 function grow(g: Game, n: Dim) {
   const old = g.main, ow = old.size, w = dimW(n), { x: ox, y: oy } = growOffset(dimOf(old), n);
-  const at = (i: number) => (i < 0 ? i : (Math.floor(i / ow) + oy) * w + (i % ow) + ox);
+  const place = old.cells.map((_, i) => (Math.floor(i / ow) + oy) * w + (i % ow) + ox);
   const cells: (Device | null)[] = Array(dimCount(n)).fill(null), rt: (Runtime | null)[] = Array(dimCount(n)).fill(null);
-  old.cells.forEach((c, i) => { cells[at(i)] = c; rt[at(i)] = g.rt[i]; });
+  old.cells.forEach((c, i) => { if (inBoard(n, place[i])) { cells[place[i]] = c; rt[place[i]] = g.rt[i]; } });
+  // 새 판 밖으로 나간 칸(12 × 9 → 위아래가 평평한 육각의 왼쪽 두 귀퉁이)의 장치는 가장 가까운 빈 칸으로 옮긴다. 선은 칸 번호로 따라간다
+  old.cells.forEach((c, i) => {
+    if (inBoard(n, place[i])) return;
+    const from = toCube(n, place[i]);
+    let best = -1, bd = Infinity;
+    if (c) for (let j = 0; j < cells.length; j++) if (inBoard(n, j) && !cells[j] && !place.includes(j)) { const d = cubeDist(from, toCube(n, j)); if (d < bd) { bd = d; best = j; } }
+    place[i] = best;
+    if (best >= 0) { cells[best] = c; rt[best] = g.rt[i]; }
+  });
+  const at = (i: number) => (i < 0 ? i : place[i]);
   g.main = { ...dimFields(n), cells, wires: old.wires.map((x) => ({ ...x, from: at(x.from), to: at(x.to) })) };
   g.rt = rt;
   g.flights = g.flights.map((f) => ({ ...f, from: at(f.from), to: at(f.to) }));
   for (const l of g.loose) { l.x += ox * COL_STEP; l.y += oy; }
 }
 /** 공간 확장 한 번 (PRD 6.3). 지금까지의 판 전체가 새 판의 가운데 칸이 된다. 짝수면 조금 왼쪽 위.
- *  1 은 시작 판(육각 한 변 5 · 7)을 위아래가 평평한 157칸 판의 가운데에 그대로 펼친다. 2 부터는 판이 구역(벽 · 포트가 있는 설계)이 된다 */
+ *  1 은 시작 판(8 × 6 · 12 × 9)을 위아래가 평평한 157칸 판의 가운데에 그대로 펼친다 (12 × 9 의 왼쪽 두 귀퉁이는 판 밖이라 그 장치는 가장 가까운 빈 칸으로). 2 부터는 판이 구역(벽 · 포트가 있는 설계)이 된다 */
 export function expand(g: Game) {
   const s = g.stage + 1, old = g.main, n = stageDim(s);
   if (s === 1) grow(g, n);

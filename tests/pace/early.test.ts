@@ -1,4 +1,4 @@
-// 초반 페이스: 새 게임(육각 한 변 5)에서 공간 확장 2 까지 core 함수만으로 플레이하는 봇 (PRD 12.5)
+// 초반 페이스: 새 게임(8 × 6)에서 공간 확장 2 까지 core 함수만으로 플레이하는 봇 (PRD 12.5)
 // 실행: npm run pace
 import { expect, it } from 'vitest';
 import { PRICE, isManual, isManualGen, type BasicKind } from '../../src/core/data';

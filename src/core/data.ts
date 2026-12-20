@@ -1,6 +1,6 @@
 // 자원 · 조합법 · 장치 가격. 트리 노드 값은 여기가 아니라 Data/upgrade-tree.json 에 있다.
 
-import { dim, dimH, dimW, type Dim } from './hex';
+import { dimH, dimW, hexDim, type Dim } from './hex';
 export const ELEMENTS = [
   'hydrogen', 'helium', 'lithium', 'beryllium', 'boron', 'carbon', 'nitrogen', 'oxygen', 'neon',
   'magnesium', 'silicon', 'sulfur', 'argon', 'calcium', 'titanium', 'chromium', 'iron',
@@ -98,16 +98,16 @@ export const GEN_RES: Partial<Record<Kind, Res>> = {
 export const isManual = (k: Kind) => k.startsWith('manual_');
 export const isManualGen = (k: Kind) => isManual(k) && !!GEN_RES[k];
 
-/** 시작 판 가로 × 세로. 판 넓히기를 사면 WIDE, 공간 확장 1 의 판(1단 구역)은 ZONE1 (ROADMAP B109) */
-export const START_DIM = dim(8, 6), WIDE_DIM = dim(12, 9), ZONE1_DIM = dim(16, 12);
+/** 시작 판은 한 변 5칸 육각(61칸). 판 넓히기를 사면 한 변 7(127칸), 공간 확장 1 의 판(1단 구역)은 한 변 9(217칸) (ROADMAP B123, hex 브랜치 실험) */
+export const START_DIM = hexDim(5), WIDE_DIM = hexDim(7), ZONE1_DIM = hexDim(9);
 export const ZONE1_W = dimW(ZONE1_DIM), ZONE1_H = dimH(ZONE1_DIM);
 /** 장치 한도에 세는 장치: 생성기 · 조립기 (수동 · 자동 모두). 물류 장치와 천체 조립기는 세지 않는다 (PRD 4.1) */
 export const isLimited = (k: Kind) => GEN_RES[k] !== undefined || k === 'assembler' || k === 'manual_assembler';
 /** 마지막 판 단계 (공간 확장 9) */
 export const MAX_STAGE = 9;
-/** N단 구역의 크기: 1단은 16 × 12 칸, 그 위는 (N−1)단 구역을 (N+1) × (N+1) (PRD 6.1) */
+/** N단 구역의 크기: 1단은 한 변 9 육각, 그 위는 (N−1)단 구역을 (N+1) × (N+1) (PRD 6.1) */
 export const zoneDim = (tier: number): Dim => (tier <= 1 ? ZONE1_DIM : tier + 1);
-/** 판 단계 s 의 판 크기. 0 은 시작 판 8 × 6 (판 넓히기 뒤 12 × 9) */
+/** 판 단계 s 의 판 크기. 0 은 시작 판 (한 변 5 육각, 판 넓히기 뒤 한 변 7) */
 export const stageDim = (s: number, wide = false): Dim => (s === 0 ? (wide ? WIDE_DIM : START_DIM) : zoneDim(s));
 export const STAR_GOAL = 1e57;
 export const MANUAL_TIME = 1;

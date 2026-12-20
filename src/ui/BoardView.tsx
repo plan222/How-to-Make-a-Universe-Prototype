@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'preact/hooks';
 import { BASIC_STORAGE_CAP, GEN_RES, stageDim, RES_NAME, SYMBOL, isManual, isManualGen, type Res } from '../core/data';
 import { RESULT, anchorOf, dimOf, midCell, hasCel, hasOutput, inPorts, isResult, links, outPorts, portSideOf, outSide, portSide, resultId, supplyId, supplyPort, type Design, type Grid, type Wire } from '../core/design';
-import { HEX_R, clickDisk, boardH, boardW, cubeAdd, cubeSub, dimH, flowerR, fromCube, toCube, toView, fromView, viewCell, viewCenter } from '../core/hex';
+import { HEX_R, clickDisk, dimHex, inBoard, boardH, boardW, cubeAdd, cubeSub, dimH, flowerR, fromCube, toCube, toView, fromView, viewCell, viewCenter } from '../core/hex';
 import { mainProduct } from '../core/analysis';
 import { CELESTIALS, celNeed } from '../core/celestial';
 import { drawCel } from './celIcons';
@@ -86,7 +86,7 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
   const areaOf = (d: Drag) => {
     const x0 = Math.min(d.from.x, d.now.x), x1 = Math.max(d.from.x, d.now.x), y0 = Math.min(d.from.y, d.now.y), y1 = Math.max(d.from.y, d.now.y);
     const out: number[] = [];
-    for (let i = 0; i < grid().cells.length; i++) { const c = vc(i); if (c.x >= x0 && c.x <= x1 && c.y >= y0 && c.y <= y1) out.push(i); }
+    for (let i = 0; i < grid().cells.length; i++) { const c = vc(i); if (inBoard(dm, i) && c.x >= x0 && c.x <= x1 && c.y >= y0 && c.y <= y1) out.push(i); }
     if (!out.length) { const i = rawAt(d.now); if (i >= 0) out.push(i); }
     return out;
   };
@@ -489,7 +489,7 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
         g.main.cells.forEach((c, i) => { const t = c && acceptsItem(g, i, q) ? tileAt(i) : null; if (t) t.selected = glow; });
       }
     }
-    r.draw({ size, h: high, margin, time: now / 1000, grid: true, gridFade: boardFade(now), zone: store.zoneLevel, hover: hover >= 0 ? { x: hover % size, y: Math.floor(hover / size) } : null, tiles: [...tiles, ...extra], wires, pipes, items: items.map((x) => x.tile) });
+    r.draw({ size, h: high, hex: dimHex(dm), margin, time: now / 1000, grid: true, gridFade: boardFade(now), zone: store.zoneLevel, hover: hover >= 0 ? { x: hover % size, y: Math.floor(hover / size) } : null, tiles: [...tiles, ...extra], wires, pipes, items: items.map((x) => x.tile) });
 
     // 글자는 위에 겹친 2D 캔버스에 쓴다
     const cv = ctx.canvas;
@@ -714,7 +714,7 @@ export function BoardView({ cell, margin, onSupply }: { cell: number; margin: nu
   }
 
   return (
-    <div ref={boxRef} class="board" style={px({ width: span, height: spanH })} data-testid="board" data-size={size} data-high={high} data-margin={margin} data-view={store.view.join('.')} onWheel={wheel}>
+    <div ref={boxRef} class="board" style={px({ width: span, height: spanH })} data-testid="board" data-size={size} data-high={high} data-hex={dimHex(dm) ?? -1} data-margin={margin} data-view={store.view.join('.')} onWheel={wheel}>
       <canvas ref={glRef} style={px({ width: span, height: spanH, cursor: store.tool === 'select' && !store.mode ? 'default' : 'crosshair' })}
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={() => { if (!drag.current) mouse.current = null; }}
         onPointerCancel={() => { if (drag.current?.loose) drag.current.loose.held = false; drag.current = null; }} onContextMenu={(e) => e.preventDefault()} />

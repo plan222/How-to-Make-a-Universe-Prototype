@@ -8,19 +8,24 @@ export const HEX_R = 1 / Math.sqrt(3);
 /** 열 사이 가로 간격 */
 export const COL_STEP = 1.5 * HEX_R;
 export type XY = { x: number; y: number };
-/** 판 크기: 정사각이면 한 변, 아니면 가로 · 세로 칸 수 */
-export type Dim = number | { readonly w: number; readonly h: number };
+/** 판 크기: 정사각이면 한 변, 아니면 가로 · 세로 칸 수.
+ *  hex 가 있으면 육각 판이다: 반지름 hex(한 변 hex + 1)의 육각을 (2·hex + 1)² 상자에 담고, 상자에서 육각 밖 칸은 판이 아니다 (hex 브랜치 실험) */
+export type Dim = number | { readonly w: number; readonly h: number; readonly hex?: number };
 export const dimW = (n: Dim) => (typeof n === 'number' ? n : n.w);
 export const dimH = (n: Dim) => (typeof n === 'number' ? n : n.h);
-/** 칸 수 */
+/** 육각 판의 반지름 (가운데 칸에서 테두리 칸까지 거리). 직사각 판이면 undefined */
+export const dimHex = (n: Dim) => (typeof n === 'number' ? undefined : n.hex);
+/** 칸 배열의 길이 (육각 판은 상자 전체. 판 밖 칸은 늘 비어 있다) */
 export const dimCount = (n: Dim) => dimW(n) * dimH(n);
 /** 가로 w · 세로 h 의 판 크기. 같으면 수 하나 */
 export const dim = (w: number, h: number): Dim => (w === h ? w : { w, h });
-const dimKey = (n: Dim) => `${dimW(n)}x${dimH(n)}`;
+/** 한 변이 side 칸인 육각 판. 반지름은 side − 1 이고 짝수여야 가운데 칸이 짝수 열이라 상자에 꼭 맞는다 */
+export const hexDim = (side: number): Dim => { const R = side - 1, w = 2 * R + 1; return { w, h: w, hex: R }; };
+const dimKey = (n: Dim) => `${dimW(n)}x${dimH(n)}${dimHex(n) !== undefined ? `h${dimHex(n)}` : ''}`;
 
-/** 판의 가로 · 세로 크기 */
+/** 판의 가로 · 세로 크기 (육각 판은 가운데 열 높이 = 상자 높이) */
 export const boardW = (n: Dim) => 2 * HEX_R + (dimW(n) - 1) * COL_STEP;
-export const boardH = (n: Dim) => dimH(n) + (dimW(n) > 1 ? 0.5 : 0);
+export const boardH = (n: Dim) => dimH(n) + (dimW(n) > 1 && dimHex(n) === undefined ? 0.5 : 0);
 
 /** 칸 가운데 */
 export function center(n: Dim, i: number): XY {
@@ -41,8 +46,16 @@ export interface Cube { q: number; r: number }
 export const toCube = (n: Dim, i: number): Cube => { const w = dimW(n), x = i % w, y = Math.floor(i / w); return { q: x, r: y - (x - (x & 1)) / 2 }; };
 export const fromCube = (n: Dim, c: Cube): number => {
   const x = c.q, y = c.r + (x - (x & 1)) / 2, w = dimW(n);
-  return x < 0 || y < 0 || x >= w || y >= dimH(n) ? -1 : y * w + x;
+  if (x < 0 || y < 0 || x >= w || y >= dimH(n)) return -1;
+  const R = dimHex(n);
+  return R === undefined || hexOut(R, c) <= R ? y * w + x : -1;
 };
+/** 육각 판 가운데 칸(R, R)에서의 거리 */
+const hexOut = (R: number, c: Cube) => { const m = { q: R, r: R - (R - (R & 1)) / 2 }; return (Math.abs(c.q - m.q) + Math.abs(c.r - m.r) + Math.abs(c.q + c.r - m.q - m.r)) / 2; };
+/** 칸 i 가 판 안인가 (육각 판에서 상자 귀퉁이는 판 밖) */
+export const inBoard = (n: Dim, i: number) => i >= 0 && i < dimCount(n) && (dimHex(n) === undefined || hexOut(dimHex(n)!, toCube(n, i)) <= dimHex(n)!);
+/** 판 안 칸 수 */
+export const cellCount = (n: Dim) => { let k = 0; for (let i = 0; i < dimCount(n); i++) if (inBoard(n, i)) k++; return k; };
 export const cubeAdd = (a: Cube, b: Cube): Cube => ({ q: a.q + b.q, r: a.r + b.r });
 export const cubeSub = (a: Cube, b: Cube): Cube => ({ q: a.q - b.q, r: a.r - b.r });
 export const cubeDist = (a: Cube, b: Cube) => (Math.abs(a.q - b.q) + Math.abs(a.r - b.r) + Math.abs(a.q + a.r - b.q - b.r)) / 2;
@@ -117,6 +130,7 @@ function graph(n: Dim): Graph {
   const node = (p: XY) => { const k = keyOf(p); let i = g!.key.get(k); if (i === undefined) { i = g!.pts.length; g!.pts.push(p); g!.adj.push([]); g!.key.set(k, i); } return i; };
   const link = (a: number, b: number) => { if (!g!.adj[a].includes(b)) { g!.adj[a].push(b); g!.adj[b].push(a); } };
   for (let i = 0; i < dimCount(n); i++) for (let s = 0; s < 6; s++) {
+    if (!inBoard(n, i)) break;
     const [ka, kb] = sideCorners(s), a = node(corner(n, i, ka)), b = node(corner(n, i, kb)), m = node(sideMid(n, i, s));
     link(a, m); link(m, b);
   }

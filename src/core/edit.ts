@@ -8,7 +8,7 @@ import {
 import { CEL_COUNT, celNeed, celSpan, celViewTier } from './celestial';
 import { canRecipe, celBlocked, envOf, findCel, newRuntime, paidCount, refresh, repackSlots, storeBlocked, type Game } from './game';
 import { canDemolish, kindUnlocked } from './tree';
-import { center, cubeAdd, cubeSub, dimW, flower, flowerR, fromCube, toCube, type Dim } from './hex';
+import { center, cubeAdd, cubeSub, dimW, flower, flowerR, fromCube, inBoard, toCube, type Dim } from './hex';
 
 /** 보고 있는 곳. path 는 가장 높은 단의 판부터 고른 구역 칸들이다. 비면 판 전체 (PRD 6.4) */
 export interface Place { path: number[] }
@@ -101,7 +101,7 @@ export const limitLeft = (g: Game, p: Place) => deviceLimit(g, p) - limitedCount
 
 /** 칸 i 에 놓으면 차지하는 칸들. 판을 벗어나면 null */
 export function footprint(grid: Grid, i: number, d: Device): number[] | null {
-  if (i < 0 || i >= grid.cells.length) return null;
+  if (!inBoard(dimOf(grid), i)) return null;
   // 큰 천체 조립기는 i 를 가운데로 한 꽃모양 (PRD 11.4)
   const R = flowerR(d.span);
   return R ? flower(dimOf(grid), i, R) : [i];

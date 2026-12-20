@@ -14,7 +14,7 @@ export interface Tile {
 export interface Seg { ax: number; ay: number; bx: number; by: number; color: RGB; start: number; width: number; flow: number; alpha: number; dashed: number }
 export interface Scene {
   /** 판 가로 · 세로 칸 수 (h 가 없으면 정사각) */
-  size: number; h?: number; margin: number; time: number; grid: boolean;
+  size: number; h?: number; /** 육각 판의 반지름 (없으면 직사각 판) */ hex?: number; margin: number; time: number; grid: boolean;
   /** 판(격자 · 테두리)이 드러난 정도 0 ~ 1. 없으면 1 */
   gridFade?: number;
   /** 구역 격자 화면 */
@@ -142,7 +142,7 @@ export class Renderer {
     if (s.grid && (s.gridFade ?? 1) > 0) {
       gl.useProgram(grid);
       gl.uniform1f(this.u(grid, 'uFade'), s.gridFade ?? 1);
-      gl.uniform2f(this.u(grid, 'uSize'), s.size, s.h ?? s.size); gl.uniform1f(this.u(grid, 'uMargin'), s.margin); gl.uniform1f(this.u(grid, 'uZone'), s.zone ? 1 : 0);
+      gl.uniform2f(this.u(grid, 'uSize'), s.size, s.h ?? s.size); gl.uniform1f(this.u(grid, 'uMargin'), s.margin); gl.uniform1f(this.u(grid, 'uZone'), s.zone ? 1 : 0); gl.uniform1f(this.u(grid, 'uHex'), s.hex ?? -1);
       gl.uniform4f(this.u(grid, 'uHover'), s.hover?.x ?? 0, s.hover?.y ?? 0, s.hover ? 1 : 0, 0);
       gl.bindVertexArray(this.vao.quad); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }

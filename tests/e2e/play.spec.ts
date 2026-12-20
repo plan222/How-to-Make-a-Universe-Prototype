@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { dimOf, outSide, outSides, portPoint, portSideOf, wireRoute, type Grid } from '../../src/core/design';
-import { clickDisk, cornerDir, dim, flowerR, toView, viewCenter } from '../../src/core/hex';
+import { clickDisk, cornerDir, dim, flowerR, hexDim, toView, viewCenter } from '../../src/core/hex';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const errors: string[] = [];
@@ -19,14 +19,24 @@ const open = async (page: Page, scenario?: string) => {
 const boardOf = async (page: Page) => {
   const board = page.getByTestId('board'), b = (await board.boundingBox())!;
   const size = Number(await board.getAttribute('data-size')), high = Number(await board.getAttribute('data-high')), m = Number(await board.getAttribute('data-margin')), c = b.width / (size + m * 2);
-  return { b, size, high, dm: dim(size, high), m, c };
+  const hex = Number(await board.getAttribute('data-hex'));
+  return { b, size, high, dm: hex >= 0 ? hexDim(hex + 1) : dim(size, high), m, c };
 };
 /** 화면 좌표(판 왼쪽 위가 0, 칸 크기 1) → 화면 픽셀 */
 async function atView(page: Page, x: number, y: number) { const { b, m, c } = await boardOf(page); return { x: b.x + (x + m) * c, y: b.y + (y + m) * c }; }
+/** 시작 판(한 변 5 육각)의 칸은 옛 8 × 6 판 좌표로 적는다: 시작 조립기 (3, 2) 가 육각 판 가운데 (4, 4) 로 가게
+ *  세 축 좌표로 옮긴다 (시나리오의 HAND_UP · HAND_DOWN · BIG_CEL 과 같은 자리). 옛 (7, 5) 하나만 판 밖이다 */
+const OLD = (x: number, y: number) => { const q = x + 1, r = y - (x - (x & 1)) / 2 + 1; return [q, r + (q - (q & 1)) / 2] as const; };
+/** 1단 구역 판(한 변 9 육각, 17 × 17 상자)의 칸은 옛 16 × 12 판 좌표에 (2, 3) 을 더해 적는다 — 짝수 열만큼 옮겨 모양이 같다.
+ *  시나리오 auto · expand2 의 수소 줄이 (2, 3) 에서 시작한다 */
+const OLD1 = (x: number, y: number) => [x + 2, y + 3] as const;
+/** 판 크기에 맞는 옛 좌표 바꾸기 */
+const remap = (size: number, x: number, y: number) => (size === 9 ? OLD(x, y) : size === 17 ? OLD1(x, y) : ([x, y] as const));
 /** 칸 좌표 → 화면 픽셀. (x, y) 의 정수부는 칸 (열, 줄), 소수부는 그 칸 안의 자리 (0.5 가 가운데). 판 밖은 화면 좌표 그대로 */
 async function at(page: Page, x: number, y: number) {
   const { size, high, dm } = await boardOf(page);
   if (x < 0 || y < 0 || x >= size || y >= high) return atView(page, x, y);
+  { const [cx, cy] = remap(size, Math.floor(x), Math.floor(y)); x = cx + x - Math.floor(x); y = cy + y - Math.floor(y); }
   const c = viewCenter(dm, Math.floor(y) * size + Math.floor(x));
   return atView(page, c.x + (x - Math.floor(x) - 0.5) * 0.6, c.y + (y - Math.floor(y) - 0.5) * 0.6);
 }
@@ -38,7 +48,7 @@ const gridOf = (page: Page) => page.evaluate(() => { const s = (window as any).s
 async function link(page: Page, from: [number, number], to: [number, number] | { result: number }, out?: number) {
   // 판 전체에서는 떠 있는 팝업을 닫는다 (구역 안에서 Esc 는 한 단 위로 간다)
   if (!(await view(page))) await page.keyboard.press('Escape');
-  const g = await gridOf(page), n = g.size, i = Math.floor(from[1]) * n + Math.floor(from[0]), d = g.cells[i]!;
+  const g = await gridOf(page), n = g.size, [fx, fy] = remap(n, Math.floor(from[0]), Math.floor(from[1])), i = fy * n + fx, d = g.cells[i]!;
   const side = out !== undefined ? outSide(d, out) : d.io ? outSides(d)[0] : outSide(d, 0);
   const c = viewCenter(dimOf(g), i), dir = cornerDir(side), r = 0.36 + flowerR(d.span);
   const s = await atView(page, c.x, c.y), p = await atView(page, c.x + dir.x * r, c.y + dir.y * r);
@@ -121,7 +131,7 @@ test('초반 시나리오: 새 게임을 안내대로 끝까지 따라간다', a
     await closeCards(page);
     const left = await game(page, (g) => {
       // 두 번째 묶음만 중성자다
-      const slots = g.rt[19].slots, ups = g.wave === 2 ? 1 : 2, want = slots.filter((r: string) => r === 'up_quark').length < ups ? 'up_quark' : 'down_quark';
+      const slots = g.rt[40].slots, ups = g.wave === 2 ? 1 : 2, want = slots.filter((r: string) => r === 'up_quark').length < ups ? 'up_quark' : 'down_quark';
       const l = g.loose.find((x: any) => x.res === want);
       return { e: g.energy, x: l?.x, y: l?.y };
     });
@@ -144,7 +154,7 @@ test('초반 시나리오: 새 게임을 안내대로 끝까지 따라간다', a
   await expect(page.getByTestId('detail-btn')).toHaveCount(0);
   await expect(popup.getByRole('button', { name: '철거' })).toHaveCount(0);
   await popup.getByRole('button', { name: '옮기기' }).click(); await click(page, 4.5, 2.5);
-  expect(await game(page, (g) => g.main.cells[20]?.kind)).toBe('manual_assembler');
+  expect(await game(page, (g) => g.main.cells[32]?.kind)).toBe('manual_assembler');
 
   await page.keyboard.press('t'); await page.locator('[data-node=manual_quark_generator]').click(); await page.keyboard.press('t');
   expect(await game(page, (g) => g.loose.length)).toBe(0);
@@ -164,22 +174,22 @@ test('초반 시나리오: 새 게임을 안내대로 끝까지 따라간다', a
   // 좌클릭은 메뉴를 닫고 바로 만든다
   await click(page, 2.5, 1.5);
   await expect(popup).toHaveCount(0);
-  expect(await game(page, (g) => g.rt[10].making)).toBeGreaterThanOrEqual(0);
+  expect(await game(page, (g) => g.rt[21].making)).toBeGreaterThanOrEqual(0);
   // 끌어도 생성기는 움직이지 않는다
   await drag(page, [2.5, 1.5], [1.5, 0.5]);
-  expect(await game(page, (g) => g.main.cells[10]?.kind)).toBe('manual_up');
+  expect(await game(page, (g) => g.main.cells[21]?.kind)).toBe('manual_up');
   // 핵자 10개가 쌓일 때까지 두 생성기를 번갈아 누른다
   await expect.poll(async () => {
     for (const y of [1.5, 3.5]) await click(page, 2.5, y);
-    return game(page, (g) => g.rt[20].queue.length);
+    return game(page, (g) => g.rt[32].queue.length);
   }, { timeout: 60_000, intervals: [300] }).toBeGreaterThanOrEqual(10);
   await expect(guide).toContainText('‘기초 보관함’ 해금하기');
   await page.keyboard.press('t'); await page.locator('[data-node=basic_storage]').click(); await page.keyboard.press('t');
   await page.locator('[data-kind=manual_storage]').click(); await click(page, 5.5, 4.5); await page.keyboard.press('Escape');
   await expect(guide).toContainText('핵자 조립기를 우클릭해');
   await link(page, [4.5, 2.5], [5.5, 4.5]);
-  await game(page, (g) => { g.rt[20].queue.push('proton', 'proton'); });
-  await expect.poll(() => game(page, (g) => (g.rt[37].store.proton ?? 0) + (g.rt[37].store.neutron ?? 0)), { timeout: 8000 }).toBeGreaterThan(1);
+  await game(page, (g) => { g.rt[32].queue.push('proton', 'proton'); });
+  await expect.poll(() => game(page, (g) => (g.rt[60].store.proton ?? 0) + (g.rt[60].store.neutron ?? 0)), { timeout: 8000 }).toBeGreaterThan(1);
 
   // 확장 전에는 수동 쿼크 생성기를 더 놓지 못한다
   await expect(page.locator('[data-kind=manual_up]')).toBeDisabled();
@@ -197,12 +207,12 @@ test('초반 시나리오: 새 게임을 안내대로 끝까지 따라간다', a
   await expect(guide).toHaveCount(0);
   await expect(page.locator('[data-tool=demolish]')).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect.poll(() => game(page, (g) => g.rt[26].making)).toBe(-1);
+  await expect.poll(() => game(page, (g) => g.rt[39].making)).toBe(-1);
   await click(page, 2.9, 3.1);
-  expect(await game(page, (g) => g.rt[26].orders)).toBe(2);
-  const before = await game(page, (g) => g.rt[26].making);
+  expect(await game(page, (g) => g.rt[39].orders)).toBe(2);
+  const before = await game(page, (g) => g.rt[39].making);
   await click(page, 2.9, 3.1);
-  expect((await game(page, (g) => g.rt[26].making)) - before).toBeGreaterThan(0.19);
+  expect((await game(page, (g) => g.rt[39].making)) - before).toBeGreaterThan(0.19);
 
   await page.reload();
   await page.getByTestId('slot-pick').locator('[data-slot="0"] button.primary').click();
@@ -213,10 +223,11 @@ test('초반 시나리오: 새 게임을 안내대로 끝까지 따라간다', a
 test('떠 있는 쿼크는 반 칸 안을 눌러도 잡히고, 놓친 끌기는 영역 선택이 되지 않는다', async ({ page }) => {
   await open(page);
   // 쿼크 하나를 빈 칸 가운데에 세워 둔다
-  await game(page, (g) => { const l = g.loose[0]; l.x = 0.7; l.y = 0.7; l.vx = 0; l.vy = 0; g.loose = [l]; });
-  { const p = await atHex(page, 1.05, 0.75), q = await at(page, 3.5, 2.5); await page.mouse.move(p.x, p.y); await page.mouse.down(); await page.mouse.move(q.x, q.y, { steps: 8 }); await page.mouse.up(); }
+  // 옛 (0, 0) 자리 = 육각 판 (1, 1) 칸 가운데
+  await game(page, (g) => { const l = g.loose[0]; l.x = 1.44; l.y = 2; l.vx = 0; l.vy = 0; g.loose = [l]; });
+  { const p = await atHex(page, 1.79, 2.05), q = await at(page, 3.5, 2.5); await page.mouse.move(p.x, p.y); await page.mouse.down(); await page.mouse.move(q.x, q.y, { steps: 8 }); await page.mouse.up(); }
   await expect.poll(() => game(page, (g) => g.loose.length)).toBe(0);
-  expect(await game(page, (g) => g.rt[19].slots.length)).toBe(1);
+  expect(await game(page, (g) => g.rt[40].slots.length)).toBe(1);
   // 쿼크가 떠 있는 동안 빈 곳에서 조립기까지 끌어도 아무것도 고르지 않는다
   await game(page, (g) => { g.loose = [{ res: 'up_quark', x: 6.5, y: 6.5, vx: 0, vy: 0, age: 0 }]; });
   await drag(page, [0.3, 5.3], [3.5, 2.5]);
@@ -237,7 +248,7 @@ test('구간 2: 팝업에서 끊고, 포트를 끌어 잇고, 트리에서 고�
   expect(await game(page, (g) => g.main.wires.length)).toBe(2);
   // 장치를 끌면 옮겨지고 선이 따라온다
   await drag(page, [3.5, 2.5], [4.5, 0.5]);
-  expect(await game(page, (g) => [g.main.cells[19], g.main.cells[4]?.kind, g.main.wires.some((w: any) => w.to === 4)])).toEqual([null, 'manual_assembler', true]);
+  expect(await game(page, (g) => [g.main.cells[40], g.main.cells[14]?.kind, g.main.wires.some((w: any) => w.to === 14)])).toEqual([null, 'manual_assembler', true]);
   // 공허주머니는 손 클릭 자동화 다음이고, 수소 50 이 든다
   await game(page, (g) => { g.energy = 1300; g.void.hydrogen = 50; });
   await page.keyboard.press('t');
@@ -287,14 +298,14 @@ test('구간 3: 자동 수소 줄을 복제하지 않고 손으로 깐다', asyn
   // 그냥 끌면 하나만 놓고 배치가 끝난다
   await page.locator('[data-kind=gen_up]').click();
   await drag(page, [0.5, 5.5], [1.5, 5.5]);
-  expect(await game(page, (g) => [g.main.cells[80]?.kind, g.main.cells[81]])).toEqual(['gen_up', null]);
+  expect(await game(page, (g) => [g.main.cells[138]?.kind, g.main.cells[139]])).toEqual(['gen_up', null]);
   expect(await page.evaluate(() => (window as any).store.tool)).toBe('select');
   // 스페이스를 누른 채면 이어서 놓는다
   await page.locator('[data-kind=gen_up]').click();
   await fillDrag(page, [2.5, 5.5], [3.5, 5.5]);
   expect(await page.evaluate(() => (window as any).store.tool)).toBe('place');
   await page.keyboard.press('x'); await click(page, 3.5, 5.5);
-  // 업 둘(0, 5 · 2, 5) → 조립기(2, 7) 위 입력, 다운(0, 7) → 왼쪽 입력, 조립기 → 오른쪽 옆 공허주머니 입구
+  // (옛 좌표) 업 둘(0, 5 · 2, 5) → 조립기(2, 7) 위 입력, 다운(0, 7) → 왼쪽 입력, 조립기 → 오른쪽 옆 공허주머니 입구
   await page.locator('[data-kind=gen_down]').click(); await click(page, 0.5, 7.5);
   await page.locator('[data-kind=assembler]').click(); await click(page, 2.5, 7.5);
   await page.locator('[data-kind=void_in]').click(); await click(page, 4.5, 7.5);
@@ -306,10 +317,10 @@ test('구간 3: 자동 수소 줄을 복제하지 않고 손으로 깐다', asyn
   // 선은 칸을 차지하지 않는다. 선을 우클릭하면 끊긴다
   expect(await game(page, (g) => g.main.wires.every((w: any) => !('path' in w)))).toBe(true);
   const wires = await game(page, (g) => g.main.wires.length);
-  { const q = await wireMid(page, (w) => w.from === 80); await page.mouse.click(q.x, q.y, { button: 'right' }); }
+  { const q = await wireMid(page, (w) => w.from === 138); await page.mouse.click(q.x, q.y, { button: 'right' }); }
   expect(await game(page, (g) => g.main.wires.length)).toBe(wires - 1);
   await page.keyboard.press('x'); await click(page, 4.5, 7.5);
-  expect(await game(page, (g) => g.main.cells[116])).toBeNull();
+  expect(await game(page, (g) => g.main.cells[176])).toBeNull();
 });
 
 test('구간 4: 공간 확장 2 → 판 전체 복사 → 구역 안에서 결과로 잇기 → 구역 복사 · 비우기', async ({ page }) => {
@@ -331,7 +342,7 @@ test('구간 4: 공간 확장 2 → 판 전체 복사 → 구역 안에서 결�
   await expect(guide).toContainText('결과로 이어 보자');
   // B2 안에서 수소 조립기를 결과로 잇는다
   await click(page, 1.5, 1.5); await moved(page);
-  await expect(page.getByTestId('board')).toHaveAttribute('data-size', '16');
+  await expect(page.getByTestId('board')).toHaveAttribute('data-size', '17');
   await link(page, [4.5, 2.5], { result: 0 });
   await page.keyboard.press('Escape'); await moved(page);
   expect(await view(page)).toBe('');
@@ -378,14 +389,14 @@ test('천체: 빅뱅 3분에 낱개를 끌어 넣고, 완성하면 카드 · 보
   await open(page, 'bigbang');
   await expect(page.getByTestId('goal')).toContainText('빅뱅 3분');
   // 선을 떼어 두고 손으로 끌어 넣는다 (이어져 있으면 저절로 날아간다)
-  await page.evaluate(() => { const g = (window as any).store.game; g.main = { ...g.main, wires: g.main.wires.filter((w: any) => w.to !== 28) }; });
+  await page.evaluate(() => { const g = (window as any).store.game; g.main = { ...g.main, wires: g.main.wires.filter((w: any) => w.to !== 41) }; });
   await page.waitForTimeout(150);
-  await page.evaluate(() => { (window as any).store.game.rt[19].queue = ['proton']; });
+  await page.evaluate(() => { (window as any).store.game.rt[40].queue = ['proton']; });
   const before = await game(page, (g) => g.cel.got.proton);
-  await dragItem(page, 19, 0.284, 0.7, [4.5, 3.5]);
+  await dragItem(page, 40, 0.284, 0.7, [4.5, 3.5]);
   expect(await game(page, (g) => g.cel.got.proton)).toBe(before + 1);
-  await page.evaluate(() => { (window as any).store.game.cel.got = { proton: 70, neutron: 9 }; (window as any).store.game.rt[19].queue = ['neutron']; });
-  await dragItem(page, 19, 0.284, 0.7, [4.5, 3.5]);
+  await page.evaluate(() => { (window as any).store.game.cel.got = { proton: 70, neutron: 9 }; (window as any).store.game.rt[40].queue = ['neutron']; });
+  await dragItem(page, 40, 0.284, 0.7, [4.5, 3.5]);
   const card = page.getByTestId('cel-card');
   await expect(card).toContainText('빅뱅 3분');
   await expect(card).toContainText('수동 쿼크 생성기 종류마다 1대 더 무료');
@@ -399,12 +410,12 @@ test('천체: 빅뱅 3분에 낱개를 끌어 넣고, 완성하면 카드 · 보
   await expect(page.getByTestId('cel-detail')).toContainText('첫 빛');
   await page.locator('[data-act=cel-go]').click();
   await click(page, 0.5, 3.5);
-  expect(await game(page, (g) => g.main.cells[24]?.kind)).toBe('celestial');
+  expect(await game(page, (g) => g.main.cells[37]?.kind)).toBe('celestial');
 });
 
 test('천체: 보관함 여섯 꼭짓점 포트와 꽃모양 조립기', async ({ page }) => {
   await open(page, 'storage');
-  await menu(page, 2.5, 2.5);
+  await menu(page, 4.5, 3.5); // 보관함 (6, 6)
   const ports = page.getByTestId('store-ports');
   await expect(ports).toContainText('입력 1 · 출력 3');
   await expect(ports.locator('[data-side="1"] button', { hasText: '입력' })).toBeDisabled(); // 선이 이어진 포트
@@ -483,12 +494,12 @@ test('클릭 범위 강화: 장치를 누르면 둘레 두 겹(19칸)의 자동 
   // 자동 장치 하나를 누르면 범위 안 자동 장치가 모두 가속된다
   const { w, h, kinds } = await game(page, (g) => ({ w: g.main.size, h: g.main.h, kinds: g.main.cells.map((c: any) => c?.kind ?? null) as (string | null)[] }));
   const auto = (i: number) => ['gen_up', 'gen_down', 'gen_electron', 'assembler', 'void_out'].includes(kinds[i] ?? '');
-  const inBlock = (i: number) => clickDisk({ w, h }, i, 2).filter(auto);
+  const inBlock = (i: number) => clickDisk(h === undefined ? hexDim((w + 1) / 2) : { w, h }, i, 2).filter(auto);
   // 범위 안 자동 장치가 가장 많은 장치를 누른다
   const gen = kinds.map((_, i) => i).filter(auto).sort((a, b) => inBlock(b).length - inBlock(a).length)[0];
   const want = inBlock(gen);
   expect(want.length).toBeGreaterThan(1);
-  const p = await at(page, gen % w + 0.5, Math.floor(gen / w) + 0.5);
+  const p = await at(page, gen % w - 2 + 0.5, Math.floor(gen / w) - 3 + 0.5); // at 은 옛 좌표를 받는다
   await page.mouse.move(p.x, p.y);
   await page.screenshot({ path: 'test-results/click-range.png' });
   await page.mouse.down(); await page.mouse.up();
@@ -502,12 +513,12 @@ test('클릭 범위 강화: 빈 칸을 눌러도 둘레 장치가 눌린다', as
   expect(await game(page, (g) => g.stats.click_range)).toBe(2);
   // 자동 장치가 한 칸씩 띄워 놓인 판: 사이 빈 칸 (1, 1) 의 한 겹 안에 (0, 2) · (2, 2) 가 든다
   const { w, kinds } = await game(page, (g) => ({ w: g.main.size, kinds: g.main.cells.map((c: any) => c?.kind ?? null) }));
-  expect(kinds[w + 1]).toBeNull();
+  expect(kinds[4 * w + 3]).toBeNull(); // 옛 (1, 1) = (3, 4)
   const p = await at(page, 1.5, 1.5);
   await page.mouse.move(p.x, p.y);
   await page.screenshot({ path: 'test-results/click-range-empty.png' });
   await page.mouse.down(); await page.mouse.up();
-  expect(await game(page, (g) => g.rt.flatMap((r: any, i: number) => (r?.surge > 0 ? [i] : [])))).toEqual([2 * w, 2 * w + 2]);
+  expect(await game(page, (g) => g.rt.flatMap((r: any, i: number) => (r?.surge > 0 ? [i] : [])))).toEqual([5 * w + 2, 5 * w + 4]);
   expect(await page.evaluate(() => (window as any).store.sel)).toEqual([]);
 });
 
@@ -564,7 +575,7 @@ test('첫 발견 카드: 줄을 서서 하나씩, 도감에서 보기와 다시 
 test('끌어서 여럿을 고르고, 한꺼번에 옮기고 · 복사하고 · 철거한다 (구역이 생기기 전에도)', async ({ page }) => {
   await open(page, 'auto');
   // 자동 수소 줄 블록: 위 줄 (0 · 2 · 4, 0), 아래 줄 (0 · 2 · 4 · 6, 2)
-  const block = (x: number, y: number) => [[0, 0], [2, 0], [4, 0], [0, 2], [2, 2], [4, 2], [6, 2]].map(([a, b]) => (y + b) * 16 + x + a);
+  const block = (x: number, y: number) => [[0, 0], [2, 0], [4, 0], [0, 2], [2, 2], [4, 2], [6, 2]].map(([a, b]) => (y + b + 3) * 17 + x + a + 2); // 옛 좌표 + (2, 3)
   const kindsAt = (x: number, y: number) => game(page, `(g) => [${block(x, y).join(',')}].map((i) => g.main.cells[i]?.kind)` as any) as Promise<string[]>;
   await drag(page, [7.5, 2.5], [0.2, 0.2]);
   expect(await page.evaluate(() => (window as any).store.sel)).toEqual(block(0, 0));
@@ -574,13 +585,13 @@ test('끌어서 여럿을 고르고, 한꺼번에 옮기고 · 복사하고 · �
   // 고른 장치 하나를 끌면 모두 같은 간격으로 옮겨진다 (짝수 열만큼 옮기면 칸 배치도 같다). 선도 따라가 그대로 흐른다
   await drag(page, [2.5, 0.5], [4.5, 4.5]);
   expect(await kindsAt(2, 4)).toEqual(kinds);
-  expect(await game(page, (g) => g.main.cells.slice(0, 7).every((c: any) => !c))).toBe(true);
+  expect(await game(page, (g) => [53, 55, 57, 87, 89, 91, 93].every((i) => !g.main.cells[i]))).toBe(true);
   expect((await page.evaluate(() => (window as any).store.sel)).sort((a: number, b: number) => a - b)).toEqual(block(2, 4));
   await expect.poll(() => game(page, (g) => g.last.fx.energy)).toBeCloseTo(energyRate, 3);
   // 팝업 옮기기: 맨 앞 장치가 갈 칸을 누른다. 판 밖으로 나가면 옮기지 않는다
   await page.getByTestId('popup').getByRole('button', { name: '옮기기' }).click();
   await click(page, 12.5, 2.5);
-  expect(await game(page, (g) => g.main.cells[66]?.kind)).toBe(kinds[0]);
+  expect(await game(page, (g) => g.main.cells[123]?.kind)).toBe(kinds[0]);
   await click(page, 0.5, 8.5);
   expect(await kindsAt(0, 8)).toEqual(kinds);
   // 복사 · 붙여넣기도 처음부터 된다
@@ -610,8 +621,8 @@ test('장치 한도: 팔레트에 장치 n / 한도, 다 차면 카드가 흐려
   // 보관함은 세지 않는다
   await page.keyboard.press('Escape');
   await expect(page.locator('[data-kind=manual_storage]')).toBeEnabled();
-  await page.locator('[data-kind=manual_storage]').click(); await click(page, 7.5, 5.5);
-  expect(await game(page, (g) => g.main.cells[47]?.kind)).toBe('manual_storage');
+  await page.locator('[data-kind=manual_storage]').click(); await click(page, 6.5, 5.5);
+  expect(await game(page, (g) => g.main.cells[61]?.kind)).toBe('manual_storage');
   await expect(limit).toHaveText('장치 12 / 12');
 });
 
@@ -619,11 +630,11 @@ test('선: 포트는 평소 숨고 우클릭하면 보인다. 입력 포트에�
   await open(page, 'expand2');
   await page.locator('[data-kind=gen_up]').click(); await click(page, 9.5, 9.5);
   await page.locator('[data-kind=storage]').click(); await click(page, 13.5, 9.5); await page.keyboard.press('Escape');
-  const linked = () => game(page, (g) => g.main.wires.filter((w: any) => w.from === 153 && w.to === 157).length);
+  const linked = () => game(page, (g) => g.main.wires.filter((w: any) => w.from === 215 && w.to === 219).length);
   // 보관함 입력 포트(왼쪽 꼭짓점)에서 생성기로 끌어도 이어진다
-  const g = await gridOf(page), c = viewCenter(16, 157), d = cornerDir(3);
+  const g = await gridOf(page), c = viewCenter(hexDim(9), 219), d = cornerDir(3);
   const s0 = await atView(page, c.x, c.y), s1 = await atView(page, c.x + d.x * 0.36, c.y + d.y * 0.36), t = await at(page, 9.5, 9.5);
-  expect(g.cells[157]?.kind).toBe('storage');
+  expect(g.cells[219]?.kind).toBe('storage');
   // 마우스만 올려서는 포트가 열리지 않는다
   await page.mouse.move(s0.x, s0.y); await page.mouse.move(s1.x, s1.y, { steps: 3 }); await page.mouse.down();
   await page.mouse.move(t.x, t.y, { steps: 8 }); await page.mouse.up();
@@ -632,12 +643,12 @@ test('선: 포트는 평소 숨고 우클릭하면 보인다. 입력 포트에�
   await page.mouse.click(s0.x, s0.y, { button: 'right' }); await page.mouse.move(s1.x, s1.y, { steps: 3 }); await page.mouse.down();
   await page.mouse.move(t.x, t.y, { steps: 8 }); await page.mouse.up();
   expect(await linked()).toBe(1);
-  await expect.poll(() => game(page, (g) => g.rt[157].store.up_quark ?? 0)).toBeGreaterThan(0);
+  await expect.poll(() => game(page, (g) => g.rt[219].store.up_quark ?? 0)).toBeGreaterThan(0);
   // 철거 도구로 선을 누르면 끊긴다
   await page.keyboard.press('x');
-  { const q = await wireMid(page, (w) => w.from === 153); await page.mouse.click(q.x, q.y); }
+  { const q = await wireMid(page, (w) => w.from === 215); await page.mouse.click(q.x, q.y); }
   expect(await linked()).toBe(0);
-  expect(await game(page, (g) => [g.main.cells[153]?.kind, g.main.cells[157]?.kind])).toEqual(['gen_up', 'storage']);
+  expect(await game(page, (g) => [g.main.cells[215]?.kind, g.main.cells[219]?.kind])).toEqual(['gen_up', 'storage']);
   await page.keyboard.press('Escape');
   await link(page, [9.5, 9.5], [13.5, 9.5]);
   expect(await linked()).toBe(1);
@@ -650,7 +661,7 @@ test('천체 목표가 막힌 까닭을 말하고 누르면 그 노드로 트리
   const pick = page.getByTestId('hand-pick');
   await expect(pick.locator('[data-pick=auto]')).toHaveClass(/on/);
   await pick.locator('[data-pick=proton]').click();
-  expect(await game(page, (g) => g.main.cells[19].recipe)).toBe('proton');
+  expect(await game(page, (g) => g.main.cells[40].recipe)).toBe('proton');
   await expect(page.getByTestId('popup')).toContainText('양성자만 만든다');
   await page.keyboard.press('Escape');
   // 첫 빛은 수소가 든다. 아직 전자 · 수소를 안 열었다
@@ -676,10 +687,10 @@ test('천체가 목표여도 살 수 있는 큰 해금을 알리고, 핵자 하�
   await expect(page.getByTestId('cel-wait')).toContainText('핵자 조립기를 양성자로');
   // 핵자 조립기 출력이 보관함에도 가면 나뉜다고 알린다
   await link(page, [3.5, 2.5], [6.5, 2.5]);
-  expect(await game(page, (g) => g.main.wires.some((w: any) => w.from === 19 && w.to === 22))).toBe(true);
+  expect(await game(page, (g) => g.main.wires.some((w: any) => w.from === 40 && w.to === 34))).toBe(true);
   await expect(page.getByTestId('cel-wait')).toContainText('보관함으로도 나뉜다 — 빛나는 보관함 선을 우클릭해 끊기');
   // 빛나는 선을 우클릭해 끊으면 알림이 사라진다
-  { const q = await wireMid(page, (w) => w.from === 19 && w.to === 22); await page.mouse.click(q.x, q.y, { button: 'right' }); }
+  { const q = await wireMid(page, (w) => w.from === 40 && w.to === 34); await page.mouse.click(q.x, q.y, { button: 'right' }); }
   await expect(page.getByTestId('cel-wait')).not.toContainText('보관함으로도 나뉜다');
   await chip.click();
   await expect(page.locator('[data-node=device_limit]')).toHaveClass(/pulse/);
@@ -737,7 +748,7 @@ test('에너지 조절 패널: 시나리오에서 ` 키 · 설정으로 열고, 
 });
 
 test('구역 안: 판은 판 전체와 같은 크기, 요약은 왼쪽 · 지도는 오른쪽. 지도를 누르면 그 구역으로 간다', async ({ page }) => {
-  // 같은 16 × 12 판을 판 전체로 볼 때와 크기가 같다
+  // 같은 1단 구역 판(한 변 9 육각)을 판 전체로 볼 때와 크기가 같다
   await open(page, 'auto');
   const whole = await page.getByTestId('board').boundingBox();
   await open(page, 'zone2');
